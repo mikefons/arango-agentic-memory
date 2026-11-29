@@ -116,7 +116,13 @@ jobs:
         if: ${{ env.NODE_AUTH_TOKEN != '' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public
+        # A prerelease version (one with a "-" suffix) goes under the `next` dist-tag, so a
+        # plain `npm install` keeps resolving `latest`.
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [[ "$VERSION" == *-* ]]; then TAG=next; else TAG=latest; fi
+          echo "Publishing $VERSION under dist-tag $TAG"
+          npm publish --access public --tag "$TAG"
 
   image:
     name: Container image — build, SBOM, (gated) push
