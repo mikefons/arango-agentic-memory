@@ -25,11 +25,21 @@ service + ArangoDB). See [`api.md`](api.md) for the request contract and
 (the module-level `app = create_app()` boots the schema + write worker on startup).
 
 **Container & probes.** The image (`core/Dockerfile`) is digest-pinned, runs as a
-**non-root** user (uid 10001), and has a Docker `HEALTHCHECK` on `/health`. Two probes:
+**non-root** user (uid 10001), and has a Docker `HEALTHCHECK` on `/health`. Both probes below ask
+the database over their own connection and answer within about 1.5 s: if it hasn't replied by
+then, `/health` reports `arango: false` and `/ready` returns `503`. A probe waits at most 3 s
+to connect and 3 s for an answer. A call that gets no answer isn't repeated; one whose
+connection breaks or is refused (an idle connection reset by the far end, for example) is tried
+once more. Two probes:
 - **liveness → `GET /health`** — always `200` when the process is up (never gated on the
   DB), so a DB blip can't restart the pod.
 - **readiness → `GET /ready`** — `200` when the DB is reachable, **`503`** when not, so
   the orchestrator stops routing traffic without restarting. Both are public (no auth).
+
+**Deploys.** Have the platform wait for the new instance before it moves traffic to it, or
+requests fail while the app starts (about 15 s on the hosted core). On Railway, set the
+service's healthcheck path to `/ready`. Railway checks the port in the `PORT` variable and the
+image listens on 8080, so set `PORT=8080` too; a failing check marks the deploy failed.
 
 **Multiple instances.** The API is stateless, so scale out by running N instances
 against the **same** ArangoDB — required: `WRITE_QUEUE_BACKEND=arango` (the in-memory
@@ -58,13 +68,17 @@ need no API keys.
 | `ARANGO_BEARER_TOKEN` | — | ArangoGraph token (overrides basic auth) |
 | `ARANGO_TLS_VERIFY` | `true` | `true`/CA-path for HTTPS; ignored for http |
 | `ARANGO_TARGET` | `local` | `local` \| `arangograph` (informational) |
+| `ARANGO_REQUEST_TIMEOUT` | `60` | seconds to wait for the database's answer |
+| `ARANGO_CONNECT_TIMEOUT` | `10` | seconds for connecting and for sending the request (never more than the one above); a failed attempt is tried again. Raise it if large write batches go over a slow link |
+| `ARANGO_MAX_IDLE_SECONDS` | `30` | a pooled connection idle for longer is reopened before use, because a proxy or load balancer may have dropped it without saying so; `0` reuses it however long it has waited |
+| `ARANGO_SLOW_CALL_SECONDS` | `5` | log any database call that takes at least this long; `0` turns that off. See *Slow or failed database calls* |
 
 **Providers** (all default `fake` → keyless)
 | Var | Default | Real option |
 |---|---|---|
 | `EMBEDDING_PROVIDER` (+ `OPENAI_API_KEY`, `EMBEDDING_MODEL`) | `fake` | `openai` |
 | `GENERATION_PROVIDER` (+ `ANTHROPIC_API_KEY`, `BACKGROUND_MODEL`, `BACKGROUND_THINKING`) | `fake` | `anthropic` (`claude-haiku-5-5`; `BACKGROUND_THINKING=false` sends `thinking: disabled` for these short calls — set `true` for a model that rejects it, e.g. Opus 5.5 / Sonnet 5.5) |
-| `EXTRACTION_PROVIDER` | `fake` | `spacy` \| `gliner` \| `haiku` \| `layered` (need the `extraction` extra) |
+| `EXTRACTION_PROVIDER` | `fake` | `spacy` \| `gliner` \| `haiku` \| `layered`. The core image includes `spacy` and its small English model; elsewhere install the `extraction-spacy` extra (`make spacy-model` for the model). `gliner` and `layered` need the `extraction` extra, which the image doesn't have. `spacy` drops quantities and times (dates, money, percentages, counts) a short fixed list of business shorthand (ARR, NRR, LOI, CFO, CRM, IP, Q&A, FY/quarter labels and the like) and the document words "Management" and "Letter of Intent" when they are the whole name, with or without an article. It trims a possessive ending, trailing shorthand ("Acme CFO" → "Acme") and an unclosed bracket ("Acme (Series" → "Acme"), splits a name at CEO, CFO, COO or CTO when two or more words follow ("Acme CFO Jane Doe" → "Acme" and the person "Jane Doe"; a company named that way, such as "Acme COO Advisory Group", is split too), splits a comma list whose parts are each two words or more, and reads a spaced dash or slash as a sentence break |
 | `EXTRACTION_CONCURRENCY` | `8` | threads for per-memory extraction in the batched graph pass (IN-7) — **LLM extraction only** (`haiku`, or `layered` with its Haiku tier); raise it there, it's the wall. CPU-bound extractors (`fake`/`spacy`/`gliner`) ignore it and run sequentially: threads just contend for the GIL (spaCy, one 413-turn question: 2m14s at 8 vs 42s at 1). A custom extractor is threaded unless it sets `io_bound = False` |
 | `MEMORY_MODE` | `lite` | `full` (adds HyDE + adaptive gate + prospective indexing) |
 
@@ -109,7 +123,7 @@ query relevance, so it stays down-weighted), `RRF_VECTOR_WEIGHT` (1.0 — lower 
 vector arm hurts on your corpus: it ranks by proximity to the *query*, which is only
 relevance when the query resembles the answer; full mode's HyDE is the intended fix),
 `RRF_BM25_WEIGHT` (1.0 — the reference relevance arm; rarely changed in production, exposed so a
-benchmark can isolate one arm, e.g. set it to 0 for the vector-only baseline in the HX-2 recall
+benchmark can isolate one arm, e.g. set it to 0 for the vector-only baseline in the RCV-1 recall
 curve),
 `ADAPTIVE_GATE` (`true` — full mode only:
 spend an LLM call to skip retrieval when the turn needs no memory; set `false` when every
@@ -133,6 +147,10 @@ lifecycle: `DECAY_LAMBDA` (0.02),
 `DECAY_FLOOR` (0.1),
 `CONSOLIDATION_MENTION_THRESHOLD` (5), `DREAM_BREAKER_THRESHOLD` (0.5),
 `DREAM_DISTILL_MAX_MENTIONS` (20 — most recent memories one entity summary reads),
+`MERGE_SHORT_FORMS` (`false` — Dream State merges a one-word entity name into the one longer name
+that begins with it, "Ridgeline" into "Ridgeline Ventures", and later writes of the short name
+follow; no LLM call. Types are ignored, so it can join different things, and there is no undo.
+Each pass logs `short names merged` with the number newly merged. See DESIGN §12),
 `FACT_SUPERSESSION` (`false` — GX-2: Dream State links a memory to the older statements it updates,
 one LLM call per new memory with candidates, and retrieval ranks current statements above stale
 ones; also `opts.supersession`), `SUPERSESSION_MIN_SIMILARITY` (0.5 — embedding cosine an older
@@ -145,10 +163,19 @@ share an entity or a number with the new memory),
 `ONTOLOGY_MIN_SUPPORT` (3); working memory: `WORKING_SESSION_TTL_SECONDS` (3600),
 `WORKING_CAPACITY` (7), `TOPIC_SHIFT_THRESHOLD` (0.7), `TOPIC_EWA_ALPHA` (0.5),
 `WEIGHT_EWA_ALPHA` (0.5), `WEIGHT_LAMBDA` (0.02); embedding cache:
-`EMBEDDING_CACHE` (`true`), `EMBEDDING_CACHE_SIZE` (10000); conflict: `ENTITY_MERGE_THRESHOLD` (0.9),
+`EMBEDDING_CACHE` (`true`), `EMBEDDING_CACHE_SIZE` (10000); entity vector cache:
+`ENTITY_VECTOR_CACHE_MB` (64; 0 = off — without the entity ANN index, each batched write scans
+the tenant's entities, and this keeps their embeddings in the core's memory so a scan downloads
+only new or re-embedded ones. About 12 KB per entity at 1536 dimensions, so 64 MB holds about
+5,000, shared by all tenants, least recently used first out. An embedding edited in place without
+changing its model, version or `reembedded_at` is not noticed until restart); conflict: `ENTITY_MERGE_THRESHOLD` (0.9),
 `ENTITY_FLAG_THRESHOLD` (0.6); durable writes: `WRITE_MAX_RETRIES` (5),
 `WRITE_BACKOFF_BASE` (0.5), `WRITE_QUEUE_BACKEND` (`memory`; set `arango` in prod),
-`WRITE_LEASE_SECONDS` (60), `WRITE_BATCH_SIZE` (1; see Batch commit below); security: `REDACT_PII` (`true`), `API_KEYS` (unset = auth
+`WRITE_LEASE_SECONDS` (60), `WRITE_BATCH_SIZE` (1; see Batch commit below),
+`WRITE_WORKER_CONCURRENCY` (1; see Parallel agent groups below); connections:
+`ARANGO_POOL_SIZE` (16; database connections leased to concurrent requests, the same again
+for the `arango` write queue, and up to the same again for running retrieval arms in parallel when
+the vector index is on; further requests wait for one); security: `REDACT_PII` (`true`), `API_KEYS` (unset = auth
 open), `OIDC_ISSUER` (unset = JWT off; see Authentication below), `MAX_REQUEST_BYTES`
 (1 MiB), `RATE_LIMIT_PER_MINUTE` (0 = off); scaling: `REDIS_URL` (unset = per-instance
 limiter + cache; see Optional shared layer).
@@ -234,11 +261,37 @@ test burst this took the database calls from 31 per write to 1.3.
 - **Documented difference.** Within one batch, two differently named but similar *new* entities
   are not merged until consolidation (exact-name repeats still merge); the edge weight folds once
   per batch. See `write_entities_many`.
-- **Observability.** `/health` `latency_ms` gains `write_many.embed`, `.existing`, `.insert` and
-  `.entities` (and inside it `write_many.entities.extract`, `.embed`, `.pool` (the candidate
-  fetch), `.match`, `.increment`, `.upsert`, `.edges` and `.relate`), one sample per batch. The `write` key then holds one sample per batch (its `count`
-  is the number of writes it covered), not per write.
+- **Observability.** `/health` `latency_ms` gains `write_many.embed`, `.insert` (episodes and
+  memories, one statement) and `.entities` (and inside it `write_many.entities.extract`, `.embed`,
+  `.pool` (the candidate fetch), `.match`, `.increment`, `.upsert` and `.edges` (the `mentions`,
+  `produced_by` and `relates_to` edges, one statement)), one sample per batch. The `write` key then
+  holds one sample per batch (its `count` is the number of writes it covered), not per write.
 - The lease (`WRITE_LEASE_SECONDS`) must outlast a whole batch, not one write; 60 s is ample.
+
+### Parallel agent groups (`WRITE_WORKER_CONCURRENCY`)
+A batch round commits one `store_many` per agent, one after another, and each call costs a fixed
+number of database round trips (about 2 s on Railway to ArangoGraph). Four agents writing at once
+therefore drain in about four calls' time. Set `WRITE_WORKER_CONCURRENCY` to the number of agents
+you expect to write together (2–4 is typical, max 16) and the groups in a round commit in
+parallel instead, each on its own database connection. It only helps with `WRITE_BATCH_SIZE` above
+1, and a round with a single agent in it runs as before.
+
+- **Order.** One agent's writes always run in order on one thread; the round is acked after every
+  group has finished.
+- **Conflicts.** Groups that touch the same entity or edge at the same moment can hit an ArangoDB
+  write-write conflict or unique-key violation. A graph write (entities and their edges) is retried
+  where it conflicts, with backoff, up to 8 attempts; if all fail, the log says
+  `graph write still conflicting` and that write's entity links may be missing. A conflict elsewhere
+  retries the whole batch up to three times (`batch hit a write conflict; retrying`), then falls
+  back to per-intent commits. Replaying a write whose turn is already stored never rebuilds its
+  graph.
+- **Failure handling.** If a group raises (for example the database dropped while dead-lettering),
+  the other groups finish first, then the round is released and committed again.
+- **Extractors.** A CPU-bound extractor (spaCy, GLiNER, the fake one) is serialised by a lock;
+  I/O-bound ones (Haiku) run concurrently. The embedder must tolerate concurrent calls, as it
+  already does when request threads embed queries while the worker embeds writes.
+- **Connections.** Each pool thread opens its own connection, so the core holds up to
+  `WRITE_WORKER_CONCURRENCY` more connections to the database.
 
 ### Queue backend (`WRITE_QUEUE_BACKEND`)
 - **`memory`** (default) — in-process; fast and zero-config for dev/CI. Intents that
@@ -305,6 +358,12 @@ docs (defaults 64 × 40 = 2 560), and the read path self-heals to BM25 until the
 factor exists because IVF trains one centroid per list — building at exactly `n_lists`
 docs gives ~one point per centroid, which returns garbage (the `n_lists ≪ corpus` rule).
 Keep `VECTOR_N_LISTS` well below your expected corpus.
+
+Request paths cache the index state per process for 60 s, so crossing the threshold, or a
+rebuild run from another process (`ops vector-rebuild`), can take that long to be noticed. A
+build the database rejects is logged as `vector index build rejected` and retried after 10
+minutes. While the index is unavailable, lite retrieval skips the query embedding unless fact
+keys are on.
 
 ```bash
 python -m arango_memory.ops vector-rebuild        # drop + recreate the index
@@ -390,7 +449,7 @@ RERANKER_PROVIDER=local make benchmark DATASET=musique.json MODE=lite RERANK=--r
 Compare `recall-frac` / all-hops `Recall@k` against the un-reranked baseline on the same
 dataset (the reranker is CPU-heavy — expect higher latency; it's off the lite hot path).
 
-### Running the LongMemEval benchmark (HX-1, §23)
+### Running the LongMemEval benchmark (LME-1, §23)
 
 Where LoCoMo/MuSiQue score *retrieval* recall, LongMemEval scores **end-to-end answer
 accuracy** — the metric the long-term-memory field reports. Bring-your-own
@@ -449,7 +508,7 @@ finishes, and **`--resume`** (same `ARANGO_DB`) skips scored questions and purge
 interrupted one — a DB outage an hour in costs one question, not the run. Keep checkpoints out
 of `/tmp` (a reboot clears it); `core/bench_runs/` is gitignored for this.
 
-### Recall vs corpus size (HX-2)
+### Recall vs corpus size (RCV-1)
 
 The chart of the project's thesis: does fusion hold recall as an open corpus grows while
 vector-only degrades? Uses a **pooled** MuSiQue corpus (one tenant). Fixes a probe set and grows
@@ -473,7 +532,7 @@ training threshold (`vector_n_lists × vector_train_factor`, default 2,560 docs)
 deferred, so all three arms read as BM25 — the size-degradation signal only exists past that point;
 (2) a 3,075-doc single-tenant corpus is **not** large enough to show pure-vector ANN decay — properly
 probed, the vector arm leads there. The thesis chart needs a much larger corpus (10k–100k+); the
-smaller sweep is a plumbing/tuning check, not the competitive figure. See DESIGN §23 (HX-2).
+smaller sweep is a plumbing/tuning check, not a result to quote. See DESIGN §23 (RCV-1).
 With `RERANKER_PROVIDER=fake` the run uses the keyless token-overlap stand-in (CI/plumbing
 only, not a real quality signal).
 
@@ -517,18 +576,29 @@ the `store_p50` column should stay roughly flat instead of climbing.
 - **`GET /health`** — liveness + DB reachability + vector-arm state + process-global
   latency (`{status, arango, vector, mode, latency_ms}`). `vector` is `trained` /
   `deferred` (corpus below the training threshold → BM25-only) / `unknown` (DB
-  unreachable). `latency_ms` holds p50/p95/p99 (ms) over
+  unreachable). `write_worker` is `running` while the background write worker's thread is alive and
+  `stopped` if it is not (queued writes then pile up undrained until a restart; the response
+  stays `200`). `latency_ms` holds p50/p95/p99 (ms) over
   a rolling window per operation (`retrieval.lite`, `retrieval.full`, `write`),
   for checking tail latency against the §23 targets (**core retrieval p99 ≤ 200ms;
   lite end-to-end ≤ 250ms**) without an OTEL exporter. Empty until traffic flows;
   it's a rolling **in-process** window, so it's per-instance.
+  Reads are split into per-stage keys, one sample per read: `retrieve.embed` (query
+  embedding), `.bm25`, `.vector_check`, `.vector`, `.facts`, `.graph`, `.fuse` (RRF + recency),
+  `.rerank`, `.mmr`, `.supersession`, `.entities`, `.neighbors`, `.assemble` and `.access` (the
+  spaced-repetition refresh write). A stage that did not run for a read has no sample.
   `write` is split into per-stage keys, one sample per write, so you can see where a commit's
   time goes: `write.redact`, `write.episode`, `write.embed`, `write.session`, `write.memory`,
   `write.entities`, and inside it `write.entities.extract`, `.embed`, `.candidates` (entity
   resolution lookups), `.match`, `.upsert`, `.edges`, `.relations` and `.relate`. A stage that did
-  not run for a write (for example `session`, or `entities` for an `extract=false` write) has no
-  sample for it. The stage keys do not sum exactly to `write`: the nested `write.entities.*` keys
-  are part of `write.entities`.
+  not run for a write (for example `session`, or `entities` for an `extract=false` write or a turn
+  with no entities) has no sample for it. The turn and its entity names are embedded in one call,
+  timed as `write.embed`; `write.entities.embed` appears only for direct `write_entities` callers.
+  `write.entities.extract` runs before the embedding and is not part of `write.entities`; the other
+  `write.entities.*` keys are. The stage keys do not sum exactly to `write`.
+  On the API, `retrieve.access` is written after the response is sent, so it is not part of the
+  request's `retrieval.<mode>` time; a failed write is logged and counted as `degraded`
+  (`op="access"`); the access log line's `duration_ms` still includes it. With the vector index on, `retrieve.bm25`, `.vector` and `.facts` overlap.
 - **`GET /v1/stats?tenant_id=`** — per-tenant collection counts.
 - **OTEL spans** — emitted around `memory.write` / `memory.retrieve`; **no-op
   unless** an OpenTelemetry provider is configured in the host process.
@@ -634,6 +704,34 @@ sample followed by errors.
 
 For anything write-durability or degradation related, see [§15](DESIGN.md) and the
 **Durable write path** section above.
+
+**Slow or failed database calls.** The core warns about both, with the method, path, seconds
+and, for an AQL query, the first 120 characters of its text. Bind values, documents and host
+names are left out of these two lines.
+
+| Log line | Meaning |
+|---|---|
+| `database call failed … reason=ConnectTimeout` | No connection could be made within `ARANGO_CONNECT_TIMEOUT` |
+| `database call failed … reason=ReadTimeout` | The request went out and no answer came within `ARANGO_REQUEST_TIMEOUT` |
+| `database call failed … reason=ConnectionError` | The connection broke (`cause` says how; `TimeoutError` = the request couldn't be sent in time) |
+| `slow database call … status=…` | The call was answered, after `ARANGO_SLOW_CALL_SECONDS` or more |
+
+A failed line is per attempt, and the client may try again, so one can be followed by success.
+urllib3 also retries a failed connect inside an attempt and prints its own `Retrying (…)`
+warning, which does name the host. With the defaults, an unreachable database takes over two
+minutes to raise an error.
+
+**What is sent again.** After a broken connection the driver sends the request again, even if
+the database had already received it. A request for a cursor's next batch is the exception: it
+raises `CursorBatchLost`, because asking twice would skip rows. Writes are sent again too, and
+the ones that count recognise it: entity mention counts and beliefs, relationship
+corroboration and tool-step use counts carry an id per write, and each such document keeps its
+last 16 in an `ops` field, so a repeat changes nothing. A repeated batch insert still builds
+its graph links, a repeated queue claim takes the same intents, and a repeated enqueue is
+ignored. Two narrow cases remain: a memory's `access_count` can go up twice, and a queued
+write can be added again if a worker finishes it before the resent enqueue arrives (a stored
+turn is then recognised as a duplicate; a tool step is counted again). Counts returned by
+`forget` can be low after a resend, though the deletion is done.
 
 ---
 

@@ -17,6 +17,7 @@ from typing import Any, cast
 from arango.cursor import Cursor
 from arango.database import StandardDatabase
 
+from ..ingest.vector_cache import entity_vectors
 from ..models import utcnow_iso
 from ..schema.collections import EDGE_COLLECTIONS, drop_vector_index
 
@@ -51,6 +52,17 @@ _REMOVE_DOCS = """
 FOR doc IN @@coll
   FILTER doc.tenant_id == @tenant_id AND (@agent_id == null OR doc.agent_id == @agent_id)
   REMOVE doc IN @@coll
+  RETURN 1
+"""
+
+
+# A short name merged into a purged entity stands on its own again: later writes of it would
+# otherwise go to an entity that no longer exists.
+_UNMERGE = """
+FOR doc IN entities
+  FILTER doc.tenant_id == @tenant_id AND doc.merged_into IN @keys
+  UPDATE doc WITH { invalid_at: null, merged_into: null,
+                    merged_mentions: null, merged_reliability: null } IN entities
   RETURN 1
 """
 
@@ -110,5 +122,9 @@ def purge(db: StandardDatabase, *, tenant_id: str, agent_id: str | None = None) 
             db, _REMOVE_DOCS, **{"@coll": coll, "tenant_id": tenant_id, "agent_id": agent_id}
         )
 
+    gone = [i.split("/", 1)[1] for i in ids if i.startswith("entities/")]
+    _run(db, _UNMERGE, tenant_id=tenant_id, keys=gone)
+
     drop_vector_index(db)
+    entity_vectors.drop((db.name, tenant_id))  # this process's copy (PF-1h)
     return counts

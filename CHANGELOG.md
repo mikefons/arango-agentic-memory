@@ -13,6 +13,42 @@ are versioned together and released from this repository.
 
 ### Added
 
+- `GET /v1/entities/merges` lists the short names merged into longer ones, with memories using
+  each name, so a merge can be judged. A merge is listed even when no sample is found, and
+  marked if the longer entity has since been retired. A credential bound to agents sees only
+  their memories.
+  Moved memory links now record the short name's entity (`merged_short`).
+- Merging short entity names, behind `MERGE_SHORT_FORMS` (default off). Dream State merges a
+  one-word name into the one longer name that begins with it ("Ridgeline" into "Ridgeline
+  Ventures"), moving its counts and links, and later writes of the short name follow.
+  `/v1/dream` reports the number as `merged`, and the core logs it (`short names merged`) before
+  any model call. There is no undo; see DESIGN §12.
+- The spaCy extractor no longer makes one entity of two names set apart by a spaced slash or a
+  comma ("Acme Foods, Globex Retail"), trims trailing business shorthand from a name ("Acme
+  CFO" becomes "Acme"), and drops "Management" and "Letter of Intent" when they stand alone,
+  with or without an article ("a Letter of Intent"). It also cuts a name at a bracket the model
+  left unclosed ("Acme (Series" becomes "Acme"), and splits a name at CEO, CFO, COO or CTO when
+  two or more words follow ("Acme CFO Jane Doe" becomes "Acme" and the person "Jane Doe").
+  Entities already stored are not changed.
+- The core logs every database call that fails, and every one that takes
+  `ARANGO_SLOW_CALL_SECONDS` (default 5, 0 = off) or longer, with the kind of failure, the
+  path, the time taken and the start of the query text (never bind values, documents or the
+  host). Connecting and sending a request now give up after `ARANGO_CONNECT_TIMEOUT` (default
+  10 s, previously the 60 s request timeout) and are tried again; waiting for the answer is
+  unchanged. See ops.md "Slow or failed database calls".
+- The core image includes spaCy and its `en_core_web_sm` model (pinned by hash), so
+  `EXTRACTION_PROVIDER=spacy` works there. The default stays `fake`, which doesn't load it. The
+  `extraction-spacy` extra is now bounded to `spacy<3.9`, the model's minor version. The image's
+  installed Python environment grows by about 190 MB.
+- `WRITE_WORKER_CONCURRENCY` (default 1 = off): the write worker commits the agent groups of one
+  claimed round in parallel, each on its own DB connection, instead of one after another. An
+  agent's writes stay in order, a conflict between groups that write the same entity retries the
+  batch, and a failing group lets the others finish before the round is released. Pair it with
+  `WRITE_BATCH_SIZE` above 1. See ops.md "Parallel agent groups".
+- Per-stage read timers on `/health`: `latency_ms` now also reports `retrieve.embed`, `.bm25`,
+  `.vector_check`, `.vector`, `.facts`, `.graph`, `.fuse`, `.rerank`, `.mmr`, `.supersession`,
+  `.entities`, `.neighbors`, `.assemble` and `.access`, one sample per read, so a slow read can
+  be traced to its stage. No behaviour change.
 - Batch commit for the write worker (`WRITE_BATCH_SIZE`, default 1 = off). The worker claims up
   to that many queued writes in one round trip, commits each tenant+agent group through the bulk
   `store_many` path, and acks them together, cutting the database round trips per write from about
@@ -67,6 +103,60 @@ are versioned together and released from this repository.
 
 ### Changed
 
+- Entity names ignore a possessive ending: "Vertex Foods'" and "Acme's" are "Vertex Foods" and
+  "Acme". So a name that ends that way by nature ("Sotheby's") loses it too.
+- The spaCy extractor no longer makes entities of a fixed list of business shorthand (ARR, CEO,
+  CFO, COO, CRM, CTO, EBITDA, ERP, GAAP, IP, KPI, LOI, MRR, MSA, NDA, NRR, Q&A, SOW, SaaS) or of
+  period labels (FY2025, Q4). The match is exact, so longer names containing one and other
+  acronyms are kept. Entities already stored stay.
+- One name is now one entity per tenant, whatever type the extractor gave it: names match ignoring
+  case, spacing and a trailing legal suffix ("Acme", "ACME Inc."), including between new entities
+  in one batch. Before, each type made its own entity. The entity keeps its first typed form. A new
+  entity's key is derived from its tenant and name. Duplicates already stored are not merged. Two
+  different things that share a name now share an entity.
+- The spaCy extractor no longer makes entities of dates, times, money, percentages, quantities or
+  numbers, and reads a spaced dash ("Acme — revenue") as a sentence break, which helps it find the
+  name before the dash. Graphs and benchmark numbers produced with `spacy` before this differ.
+- The batched write keeps entity embeddings in memory (`ENTITY_VECTOR_CACHE_MB`, default 64, 0 =
+  off). Without the entity ANN index (as on ArangoGraph), resolving a batch downloaded every
+  entity's embedding in the tenant; now only new ones come back. At 1536 dimensions with 90 ms of
+  database delay: 2,000 entities went from 1.1 s and 65 MB per batch to 0.15 s and 0.2 MB. The
+  core uses up to that much more memory.
+- A batched write makes about half the database requests (4 instead of 8 for a batch with no
+  semantic merges): episodes and memories are recorded in one statement, and the three kinds of
+  graph edge in another. Both are all-or-nothing, so a failed edge write is now an error rather
+  than silently skipped. On `/health`, `write_many.existing` and `write_many.entities.relate` are
+  gone; `.insert` and `.entities.edges` cover them.
+- `/v1/retrieve` and `/v1/prime` record memory access after sending the response, one database
+  round trip less per request. An access update can be lost if the process dies in between. Library
+  callers still write it inline. Requires `fastapi>=0.118.0`.
+- A one-by-one write embeds the turn and its entity names in one provider call instead of two.
+  Entity extraction now runs before the embedding; if it fails, the memory is still stored.
+- With the vector index on, the API runs the BM25, vector and fact arms in parallel on extra
+  database connections (up to `ARANGO_POOL_SIZE` more).
+- Retrieval reads far less: the arms no longer return stored embeddings (6.7 MB → 0.31 MB per
+  retrieve, median, at 1536 dimensions). They are fetched only for MMR when `MMR_LAMBDA` is below
+  1.0.
+- The vector-index state is cached for 60 s on request paths, and a rejected index build (as on
+  ArangoGraph) is retried and logged once per 10 minutes instead of on every request. An index
+  built by *another* process can take up to 60 s to be picked up.
+- With the vector index unavailable and fact keys off, lite retrieval no longer embeds the query.
+- The core now serves requests in parallel (PF-1a). Handlers that call the database or a model ran
+  on the event loop, so one request at a time was served; they now run in a threadpool, each on its
+  own leased database connection (`ARANGO_POOL_SIZE`, default 16; the durable queue keeps a second
+  pool). `/health` and `/ready` have their own connection and no longer wait behind requests.
+  Measured through a 90 ms database round trip: 8 concurrent retrieves went from 7.1 s to 1.2 s,
+  and `/health` during them from 7.0 s to about 0.2 s. Inline (`sync`) writes, and the maintenance
+  routes (Dream, salience, community, ontology, forget, seed, supersede), still run one at a time
+  per process. Concurrent access-count updates on one memory are now ignored rather than raising a
+  write conflict. `core/scripts/latency_bench.py` reproduces the measurement.
+- Retrieval no longer spends time on MMR diversity it doesn't use. With the default
+  `MMR_LAMBDA=1.0` the diversity weight is zero, but `_mmr` still computed every pairwise cosine in
+  pure Python over full embeddings. At `1.0` it now sorts by relevance only (same selection order,
+  same tie-breaking); below `1.0` it keeps a running max cosine per candidate instead of
+  recomputing against every pick. On synthetic 1536-d candidates, 100 candidates and k=40:
+  4.5 s to under 1 ms at `1.0`, and 0.25 s at `0.7`. Selection is unchanged (an oracle test checks
+  it against the original formulation, ties and negative cosines included).
 - LongMemEval harness (DESIGN §23 rev 104):
   - It answers with a LongMemEval prompt in place of the hallucination benchmark's
     "context only, else decline" prompt, which caused 25 of 32 misses.
@@ -87,12 +177,47 @@ are versioned together and released from this repository.
     `disabled` (Opus 5.5, Sonnet 5.5).
   - The `anthropic` floor rises to `>=0.47.0`, the first SDK version with the `thinking` parameter.
   - The diligence-room demo defaults to `claude-haiku-5-5`.
-  - The Graphiti benchmark runner stays on Haiku 4.5, because graphiti-core sends `temperature`,
-    which Haiku 5.5 rejects.
   - Benchmark figures recorded before this change (LongMemEval 0.633, GX-2's 0.659) used Haiku
     4.5 as answerer and judge. Re-baseline before comparing.
 
 ### Fixed
+
+- A request is no longer sent on a database connection that has sat idle for longer than
+  `ARANGO_MAX_IDLE_SECONDS` (default 30, 0 = off); the connection is opened again first. Idle
+  connections can be dropped on the way without notice, and a request on one was then reset or
+  hung until a timeout.
+- A write sent again after a dropped connection no longer counts twice. Entity, relationship
+  and tool-step counts carry an id per write and ignore a repeat (documents gain an `ops` field
+  with the last 16 ids, episodes written in batches an `op` field). A repeated batch insert no
+  longer leaves its turns without graph links, a repeated queue claim takes the same intents,
+  and a repeated enqueue no longer reports a unique constraint violation. No migration needed.
+- A dropped connection can no longer skip rows from a query result. Asking a cursor for its
+  next batch was sent again after a broken connection, and the database answered with the batch
+  after the lost one, without an error. That request now raises `CursorBatchLost`, except on
+  cursors opened with `allow_retry` (the entity fetch is), which get the same batch again.
+- urllib3 no longer resends a request by itself after errors such as a TLS connection ending
+  early; the driver's own, logged, resend handles them.
+- `/health` and `/ready` no longer report the database unreachable because one connection to
+  it had been dropped: a probe call whose connection breaks or is refused is tried once
+  more. A call that times out is still not repeated.
+- A database read that timed out is logged as `ReadTimeout` for `GET` calls too, not as
+  `ConnectionError`.
+- `/health` and `/ready` no longer stall behind a database call that gets no answer. Probes queued
+  one behind another, and the default transport retried each timed-out read (with a 60 s request
+  timeout, minutes in all). They now use their own connection with one 3 s attempt per call, share
+  a check in progress, and answer within about 1.5 s, reporting `arango: false` (`/ready`: 503)
+  if the database hasn't replied by then.
+
+- A write conflict while writing entities no longer drops them. The batch was rerun, found its
+  turns already stored and skipped the graph, so the memories were saved with no entity links and
+  nothing reported it (the one-by-one retry did the same). Each graph write is now retried where it
+  conflicts. Links already lost this way are not restored.
+
+- The write worker no longer dies on a transient error. A DB error while claiming or acking a batch
+  (or while dead-lettering) used to kill the background thread for good, so every queued write sat
+  undrained until the process restarted, with nothing in `/health` to show it. The worker now logs the
+  error with its traceback, hands the leased writes back, backs off (up to 30 s) and carries on.
+  `/health` gains `write_worker: "running" | "stopped"`.
 
 - JWT auth: a bearer token with an unknown `kid` made the core refetch the issuer's JWKS before
   the token was authenticated, so unauthenticated requests with random `kid`s could keep the IdP
@@ -274,7 +399,7 @@ from the `v0.1.0` tag.
 - **LongMemEval end-to-end validation** (`eval/longmemeval.py`, stratified-90, real
   `openai` embeddings + `anthropic` answerer/judge): the graph earns its keep — substrate
   (BM25+vector) **0.411** → product (graph ON + reranker) **0.522**, of which the entity
-  graph is +0.089 and the reranker +0.022. Extractor rung (HX-1d): the **haiku LLM
+  graph is +0.089 and the reranker +0.022. Extractor rung (LME-1d): the **haiku LLM
   extractor** lifts it further to **0.589** (+0.067 over spaCy), so `haiku` is the
   accuracy-max extractor while spaCy stays the keyless default. See DESIGN §23.
 - **Paired rerank-scoring evaluation** (RQ-3) in the LongMemEval harness:
@@ -357,7 +482,7 @@ from the `v0.1.0` tag.
 - **Vector retrieval under-probed the trained index.** `settings.n_probe` was defined but never
   passed to `APPROX_NEAR_COSINE`, so once a tenant's Faiss IVF index trained it searched ArangoDB's
   default of a single cell — losing ~30% recall versus the exact pre-training scan (surfaced by the
-  HX-2 recall-vs-corpus sweep: the vector arm collapsed to 0.40 recall-frac at 3,075 docs). The
+  RCV-1 recall-vs-corpus sweep: the vector arm collapsed to 0.40 recall-frac at 3,075 docs). The
   query now passes `{nProbe: settings.n_probe}`; recovery is ~0.41 → ~0.61 recall-frac at the
   default (`n_probe=10`), and nProbe is nearly free (retrieval latency is embedding-round-trip-bound).
 - **`store_many(extract=True)` double-counted the graph on replay.** The batched graph pass fed

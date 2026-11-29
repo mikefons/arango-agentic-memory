@@ -6,7 +6,8 @@ so `mention_count` stays stable). For each extracted entity:
       ≥ merge_threshold → treat as the same entity (bump its mention_count)
       ≥ flag_threshold  → create, but mark `needs_review` for Dream State (§13)
       otherwise         → create
-  - UPSERT by natural key (tenant, name, label) so exact repeats just increment.
+  - One entity per tenant and name (`name_key`: type and legal suffix ignored), so a
+    repeated name just increments.
 Then write `mentions` (memory→entity), `produced_by` (entity→episode), and
 `relates_to` (entity↔entity co-occurrence) edges, all idempotently.
 
@@ -19,9 +20,13 @@ full scan (fine at small N). The merge/flag decision itself is unchanged.
 
 from __future__ import annotations
 
+import hashlib
 import math
+import re
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, cast
 
 from arango.cursor import Cursor
@@ -31,29 +36,36 @@ from ..config import settings
 from ..embedding import Embedder
 from ..embedding_cache import embed_batch_cached
 from ..models import utcnow_iso
-from ..schema.collections import ensure_vector_index
+from ..repeats import new_op
+from ..schema.collections import forget_vector_state, vector_index_ready
 from ..telemetry import StageTimer, metrics
 from ..telemetry.logging import logger
+from .conflicts import retry_on_conflict
 from .extract import (
     ExtractedEntity,
     ExtractedRelation,
     Extractor,
     cooccurring_pairs,
     is_io_bound,
+    strip_possessive,
 )
 from .temporal import parse_explicit_time
+from .vector_cache import Entry, entity_vectors
 
 # A corroborating mention bumps mention_count, accumulates the source's
 # reliability, and recomputes belief = confidence_prior × (1 − (1−base)^Σreliability) (§8/§12).
+# A new entity's key comes from its name (`_entity_key`), so two writers that meet the same
+# new name at once collide on it and the loser, retried, corroborates the winner's.
 _UPSERT_ENTITY = """
-UPSERT { tenant_id: @tenant_id, name: @name, label: @label }
-INSERT @doc
-UPDATE {
+UPSERT { _key: @key }
+INSERT MERGE(@doc, { ops: [@op] })
+UPDATE ((@op IN NOT_NULL(OLD.ops, [])) ? {} : {
   mention_count: OLD.mention_count + 1,
   reliability_sum: NOT_NULL(OLD.reliability_sum, 0) + @rel,
   belief: OLD.confidence * (1 - POW(1 - @base, NOT_NULL(OLD.reliability_sum, 0) + @rel)),
-  accessed_at: @now
-}
+  accessed_at: @now,
+  ops: SLICE(PUSH(NOT_NULL(OLD.ops, []), @op), -16)
+})
 IN entities
 RETURN NEW._key
 """
@@ -61,8 +73,24 @@ RETURN NEW._key
 _FETCH_EXISTING = """
 FOR e IN entities
   FILTER e.tenant_id == @tenant_id
-  RETURN { key: e._key, name: e.name, label: e.label, embedding: e.embedding }
+  RETURN { key: e._key, name: e.name, label: e.label, embedding: e.embedding,
+           invalid: e.invalid_at != null, merged_into: e.merged_into }
 """
+
+# `_FETCH_EXISTING` for a caller that holds some embeddings already (`vector_cache`): @known maps
+# a stamp to the keys cached under it, and only the others' embeddings come back.
+_FETCH_UNCACHED = """
+FOR e IN entities
+  FILTER e.tenant_id == @tenant_id
+  // ingestion_time: a purged and re-created entity reuses its key but is a new embedding
+  LET stamp = CONCAT_SEPARATOR(
+    "|", e.embedding_model, e.embedding_version, e.reembedded_at, e.ingestion_time)
+  LET cached = HAS(NOT_NULL(@known[stamp], {}), e._key)
+  RETURN { key: e._key, name: e.name, label: e.label, stamp: stamp, cached: cached,
+           embedding: cached ? null : e.embedding, invalid: e.invalid_at != null,
+           merged_into: e.merged_into }
+"""
+_SCAN_BATCH_SIZE = 10_000  # rows per cursor page: cached rows are small, so fewer round trips
 
 # SC-1b: top-k nearest existing entities to a query vector, via the Faiss IVF index —
 # O(k) candidate generation instead of the O(N) full tenant scan above. Same shape as
@@ -73,7 +101,8 @@ FOR e IN entities
   LET score = APPROX_NEAR_COSINE(e.embedding, @qvec, {nProbe: @nprobe})
   SORT score DESC
   LIMIT @topk
-  RETURN { key: e._key, name: e.name, label: e.label, embedding: e.embedding }
+  RETURN { key: e._key, name: e.name, label: e.label, embedding: e.embedding,
+           invalid: e.invalid_at != null, merged_into: e.merged_into }
 """
 
 # IN-6: the union of top-k nearest existing entity KEYS across a chunk of query vectors, in ONE
@@ -96,7 +125,8 @@ FOR qvec IN @qvecs
 _FETCH_BY_KEYS = """
 FOR e IN entities
   FILTER e._key IN @keys
-  RETURN { key: e._key, name: e.name, label: e.label, embedding: e.embedding }
+  RETURN { key: e._key, name: e.name, label: e.label, embedding: e.embedding,
+           invalid: e.invalid_at != null, merged_into: e.merged_into }
 """
 
 _TENANT_ENTITY_COUNT = """
@@ -110,12 +140,13 @@ _ANN_QVEC_CHUNK = 64
 _INCREMENT = """
 FOR e IN entities
   FILTER e._key == @key
-  UPDATE e WITH {
+  UPDATE e WITH ((@op IN NOT_NULL(e.ops, [])) ? {} : {
     mention_count: e.mention_count + 1,
     reliability_sum: NOT_NULL(e.reliability_sum, 0) + @rel,
     belief: e.confidence * (1 - POW(1 - @base, NOT_NULL(e.reliability_sum, 0) + @rel)),
-    accessed_at: @now
-  } IN entities
+    accessed_at: @now,
+    ops: SLICE(PUSH(NOT_NULL(e.ops, []), @op), -16)
+  }) IN entities
 """
 
 # A relates_to edge corroborated by another episode: bump the count, accumulate
@@ -123,8 +154,8 @@ FOR e IN entities
 # from a later assertion wins (last-writer). mentions/produced_by stay idempotent.
 _RELATE = """
 UPSERT { _key: @key }
-INSERT @doc
-UPDATE {
+INSERT MERGE(@doc, { ops: [@op] })
+UPDATE ((@op IN NOT_NULL(OLD.ops, [])) ? {} : {
   corroboration: NOT_NULL(OLD.corroboration, 1) + 1,
   reliability_sum: NOT_NULL(OLD.reliability_sum, 0) + @rel,
   belief: 1 - POW(1 - @base, NOT_NULL(OLD.reliability_sum, 0) + @rel),
@@ -133,10 +164,57 @@ UPDATE {
   weight: @w_alpha + (1 - @w_alpha) * NOT_NULL(OLD.weight, @w_alpha)
           * EXP(@w_neg_lam * DATE_DIFF(NOT_NULL(OLD.last_seen, @now), @now, "s") / 86400.0),
   relationship: @relationship,
-  last_seen: @now
-}
+  last_seen: @now,
+  ops: SLICE(PUSH(NOT_NULL(OLD.ops, []), @op), -16)
+})
 IN relates_to
 """
+
+
+# Company forms that don't tell two names apart ("Acme", "Acme Inc.", "Acme, LLC").
+_LEGAL_SUFFIX = re.compile(
+    r"[\s,]+(?:inc|incorporated|llc|llp|ltd|limited|corp|corporation|plc|gmbh)\.?$"
+)
+
+
+def name_key(name: str) -> str:
+    """What makes two entity names the same one: the words, ignoring case, spacing, a
+    possessive ending and a trailing legal suffix. The extractor's type is deliberately not
+    part of it, since one name often comes back with different types."""
+    folded = strip_possessive(" ".join(name.casefold().split())) or name.casefold()
+    return _LEGAL_SUFFIX.sub("", folded).strip(" .,") or folded
+
+
+def _entity_key(tenant_id: str, name: str) -> str:
+    raw = f"{tenant_id}\x1f{name_key(name)}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
+def _by_name(pool: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    index: dict[str, list[dict[str, Any]]] = {}
+    for row in pool:
+        index.setdefault(name_key(row["name"]), []).append(row)
+    return index
+
+
+def _name_match(rows: list[dict[str, Any]], label: str) -> str | None:
+    """The key of the existing entity a name belongs to, from the rows sharing its
+    `name_key`: the same label first, then any live one. A deprecated entity is only taken
+    for its own label (the exact entity coming back). A name merged into a longer one
+    (`lifecycle.short_forms`) belongs to that one, whatever the type."""
+    usable = [
+        r for r in rows
+        if not r.get("merged_into") and (r["label"] == label or not r.get("invalid"))
+    ]
+    if not usable:
+        return min((r["merged_into"] for r in rows if r.get("merged_into")), default=None)
+    best = min(usable, key=lambda r: (r["label"] != label, bool(r.get("invalid")), r["key"]))
+    return cast(str, best["key"])
+
+
+def _resolved(row: Mapping[str, Any]) -> str:
+    """The entity a matched row stands for: itself, or the one it was merged into."""
+    return cast(str, row.get("merged_into") or row["key"])
 
 
 def _cos(a: list[float], b: list[float]) -> float:
@@ -186,7 +264,9 @@ def _best_match_many(
 
     dim = len(qvecs[0])
     q = _unit(np.asarray(qvecs, dtype=np.float64))
-    p = _unit(np.asarray([row.get("embedding") or [0.0] * dim for row in pool], dtype=np.float64))
+    vectors = (row.get("embedding") for row in pool)  # a list, or an array from the cache
+    p = _unit(np.asarray(
+        [[0.0] * dim if v is None or len(v) == 0 else v for v in vectors], dtype=np.float64))
     sims = q @ p.T  # (N, M) cosine
 
     # Exclude a query's own (name, label). Map tuples → dense ids for exact (collision-free)
@@ -210,7 +290,7 @@ def _use_ann(db: StandardDatabase, tenant_id: str, *, dimensions: int) -> bool:
     scales with the other tenants sharing the collection; the exact tenant scan costs only the
     tenant's own count. Gating on the collection's count alone (the index lifecycle's concern)
     is what OOM-killed a many-tenant eval database (DESIGN §7, SC-1b)."""
-    if not ensure_vector_index(
+    if not vector_index_ready(
         db, dimensions=dimensions, n_lists=settings.entity_vector_n_lists,
         train_factor=settings.entity_vector_train_factor, collection="entities",
     ):
@@ -239,16 +319,54 @@ def _resolution_pool(
             rows = db.aql.execute(_FETCH_BY_KEYS, bind_vars={"keys": list(keys)})
             return list(cast(Cursor, rows))
         except Exception as exc:  # noqa: BLE001 — ANN fault → scan, never break ingest
+            forget_vector_state(db, "entities")  # the index may have been dropped
             logger.warning("entity ANN resolution failed; scanning",
                            extra={"reason": type(exc).__name__, "detail": str(exc)})
-    return list(cast(Cursor, db.aql.execute(_FETCH_EXISTING, bind_vars={"tenant_id": tenant_id})))
+    return _scan_pool(db, tenant_id)
 
 
-def _edge_doc(key: str, from_id: str, to_id: str, now: str, **extra: Any) -> dict[str, Any]:
+def _scan_pool(db: StandardDatabase, tenant_id: str) -> list[dict[str, Any]]:
+    """Every entity of the tenant with its embedding, reusing the cached ones (PF-1h)."""
+    max_bytes = settings.entity_vector_cache_mb * 1024 * 1024
+    if max_bytes <= 0:
+        cur = db.aql.execute(_FETCH_EXISTING, bind_vars={"tenant_id": tenant_id})
+        return list(cast(Cursor, cur))
+    import numpy as np
+
+    scope = (db.name, tenant_id)
+    held = entity_vectors.get(scope)
+    known: dict[str, dict[str, int]] = {}
+    for key, (stamp, _) in held.items():
+        known.setdefault(stamp, {})[key] = 1
+    bind: dict[str, Any] = {"tenant_id": tenant_id, "known": known}
+    # allow_retry: a batch lost to a dropped connection can be asked for again (`transport`)
+    cur = cast(Cursor, db.aql.execute(
+        _FETCH_UNCACHED, bind_vars=bind, batch_size=_SCAN_BATCH_SIZE, allow_retry=True,
+    ))
+    rows = list(cur)
+    if cur.id is not None:  # such a cursor stays on the server until closed or expired
+        cur.close(ignore_missing=True)
+    entry: Entry = {}
+    for row in rows:
+        if row["cached"]:
+            row["embedding"] = held[row["key"]][1]
+        elif row["embedding"]:
+            row["embedding"] = np.asarray(row["embedding"], dtype=np.float64)
+        else:
+            continue  # nothing to cache; it scores as a zero vector
+        entry[row["key"]] = (row["stamp"], row["embedding"])
+    entity_vectors.put(scope, entry, max_bytes)
+    return rows
+
+
+def _edge_doc(
+    key: str, from_id: str, to_id: str, now: str, tenant_id: str, **extra: Any
+) -> dict[str, Any]:
     return {
         "_key": key,
         "_from": from_id,
         "_to": to_id,
+        "tenant_id": tenant_id,
         "ingestion_time": now,
         "valid_time": now,          # defaults to ingestion_time (§4; explicit parse → 3e)
         "valid_time_explicit": False,
@@ -259,10 +377,17 @@ def _edge_doc(key: str, from_id: str, to_id: str, now: str, **extra: Any) -> dic
 
 
 def _edge(
-    db: StandardDatabase, collection: str, key: str, from_id: str, to_id: str, **extra: Any
+    db: StandardDatabase,
+    collection: str,
+    key: str,
+    from_id: str,
+    to_id: str,
+    tenant_id: str,
+    **extra: Any,
 ) -> None:
-    doc = _edge_doc(key, from_id, to_id, utcnow_iso(), **extra)
-    db.collection(collection).insert(doc, overwrite_mode="ignore", silent=True)
+    doc = _edge_doc(key, from_id, to_id, utcnow_iso(), tenant_id, **extra)
+    retry_on_conflict(
+        lambda: db.collection(collection).insert(doc, overwrite_mode="ignore", silent=True))
 
 
 def _relate(
@@ -271,6 +396,7 @@ def _relate(
     key: str,
     from_id: str,
     to_id: str,
+    tenant_id: str,
     relationship: str,
     rel: float,
     base: float,
@@ -282,6 +408,7 @@ def _relate(
         "_key": key,
         "_from": from_id,
         "_to": to_id,
+        "tenant_id": tenant_id,
         "relationship": relationship,
         "corroboration": 1,
         "reliability_sum": rel,
@@ -294,12 +421,20 @@ def _relate(
         "last_seen": now,
     }
     bind: dict[str, Any] = {
-        "key": key, "doc": doc, "relationship": relationship,
+        "key": key, "doc": doc, "relationship": relationship, "op": new_op(),
         "rel": rel, "base": base, "now": now,
         "w_alpha": settings.weight_ewa_alpha,
         "w_neg_lam": -settings.weight_lambda,
     }
-    db.aql.execute(_RELATE, bind_vars=bind)
+    retry_on_conflict(lambda: db.aql.execute(_RELATE, bind_vars=bind))
+
+
+def extract_entities(
+    extractor: Extractor, content: str, timer: StageTimer
+) -> list[ExtractedEntity]:
+    """The extractor's entities for one memory, timed as `<timer>.extract`."""
+    with timer.stage("extract"):
+        return list(extractor.extract(content))
 
 
 def write_entities(
@@ -313,15 +448,20 @@ def write_entities(
     extractor: Extractor,
     embedder: Embedder,
     source_reliability: float = 1.0,
+    extracted: list[ExtractedEntity] | None = None,
+    vectors: Mapping[str, list[float]] | None = None,
 ) -> list[str]:
     """Extract, dedupe/flag, persist entities + edges. Returns resolved entity keys.
+
+    A caller that already ran the extractor passes `extracted`, and `vectors` (by name) if
+    it embedded the names too; whatever is missing is computed here.
 
     `source_reliability` (0..1) weights how much this episode corroborates each
     fact: it accumulates into `reliability_sum` and drives `belief` (§8/§12).
     """
     timer = StageTimer("write.entities")  # per-write sums → /health write.entities.<stage>
-    with timer.stage("extract"):
-        extracted = extractor.extract(content)
+    if extracted is None:
+        extracted = extract_entities(extractor, content, timer)
     if not extracted:
         timer.record()
         return []
@@ -359,24 +499,34 @@ def write_entities(
 
     # Embed all distinct entity names up front — one provider call for the misses
     # (§16 batch embedding), keeping per-name cache semantics intact.
-    with timer.stage("embed"):
-        vec_by_name = embed_batch_cached(
-            embedder, [ent.name for ent in extracted], tenant_id=tenant_id
-        )
+    if vectors is None:
+        with timer.stage("embed"):
+            vectors = embed_batch_cached(
+                embedder, [ent.name for ent in extracted], tenant_id=tenant_id
+            )
 
+    key_by_name_key: dict[str, str] = {}  # one corroboration per name in this episode
     for ent in extracted:
-        vec = vec_by_name[ent.name]
+        nk = name_key(ent.name)
+        if (seen := key_by_name_key.get(nk)) is not None:
+            key_by_entity[(ent.name, ent.label)] = seen
+            key_by_name.setdefault(ent.name, seen)
+            continue
+        vec = vectors[ent.name]
         with timer.stage("candidates"):
             candidates = _candidates(vec)
         with timer.stage("match"):
+            same = _name_match(_by_name(candidates).get(nk, []), ent.label)
             match, sim = _best_match(vec, candidates, exclude=(ent.name, ent.label))
+            if same is None and match is not None and sim >= settings.entity_merge_threshold:
+                same = _resolved(match)  # semantic duplicate under another name
 
-        if match is not None and sim >= settings.entity_merge_threshold:
-            # Semantic duplicate of a differently-named entity → merge into it.
-            inc_bind: dict[str, Any] = {"key": match["key"], "now": now, "rel": rel, "base": base}
+        if same is not None:
+            inc_bind: dict[str, Any] = {
+                "key": same, "now": now, "rel": rel, "base": base, "op": new_op()}
             with timer.stage("upsert"):
-                db.aql.execute(_INCREMENT, bind_vars=inc_bind)
-            key = cast(str, match["key"])
+                retry_on_conflict(partial(db.aql.execute, _INCREMENT, bind_vars=inc_bind))
+            key = same
         else:
             needs_review = match is not None and sim >= settings.entity_flag_threshold
             detected += int(needs_review)
@@ -385,27 +535,29 @@ def write_entities(
                 rel, base,
             )
             up_bind: dict[str, Any] = {
-                "tenant_id": tenant_id,
-                "name": ent.name,
-                "label": ent.label,
+                "key": doc["_key"],
                 "doc": doc,
                 "now": now,
                 "rel": rel,
                 "base": base,
+                "op": new_op(),
             }
             with timer.stage("upsert"):
-                cursor = cast(Cursor, db.aql.execute(_UPSERT_ENTITY, bind_vars=up_bind))
+                cursor = cast(Cursor, retry_on_conflict(
+                    partial(db.aql.execute, _UPSERT_ENTITY, bind_vars=up_bind)))
                 key = cast(str, next(iter(cursor)))
 
+        key_by_name_key[nk] = key
         key_by_entity[(ent.name, ent.label)] = key
         key_by_name.setdefault(ent.name, key)
         with timer.stage("edges"):
             _edge(
-                db, "mentions", f"{memory_key}__{key}", f"memories/{memory_key}", f"entities/{key}"
+                db, "mentions", f"{memory_key}__{key}", f"memories/{memory_key}",
+                f"entities/{key}", tenant_id,
             )
             _edge(
                 db, "produced_by", f"{key}__{episode_key}",
-                f"entities/{key}", f"episodes/{episode_key}",
+                f"entities/{key}", f"episodes/{episode_key}", tenant_id,
             )
 
     # One relation per entity pair (typed relationship wins over co-occurrence),
@@ -432,7 +584,8 @@ def write_entities(
         for (lo, hi), relationship in pairs.items():
             _relate(
                 db, key=f"{lo}__{hi}", from_id=f"entities/{lo}", to_id=f"entities/{hi}",
-                relationship=relationship, rel=rel, base=base, now=now, valid_time=explicit_vt,
+                tenant_id=tenant_id, relationship=relationship, rel=rel, base=base, now=now,
+                valid_time=explicit_vt,
             )
 
     if detected:
@@ -458,6 +611,7 @@ def _entity_doc(
 ) -> dict[str, Any]:
     confidence = 1.0
     return {
+        "_key": _entity_key(tenant_id, ent.name),
         "name": ent.name,
         "label": ent.label,
         "tenant_id": tenant_id,
@@ -483,7 +637,7 @@ def _entity_doc(
         "created_at": now,
         "accessed_at": now,
         "needs_review": needs_review,
-        "conflict_with": match["key"] if needs_review and match else None,
+        "conflict_with": _resolved(match) if needs_review and match else None,
         "schema_version": "0.1.0",
     }
 
@@ -518,16 +672,16 @@ class _EntityAccum:
 # function of the reliability *sum*, §8/§12).
 _BULK_UPSERT_ENTITY = """
 FOR row IN @rows
-  UPSERT { tenant_id: @tenant_id, name: row.name, label: row.label }
-  INSERT row.doc
-  UPDATE {
+  UPSERT { _key: row.key }
+  INSERT MERGE(row.doc, { ops: [@op] })
+  UPDATE ((@op IN NOT_NULL(OLD.ops, [])) ? {} : {
     mention_count: OLD.mention_count + row.count,
     reliability_sum: NOT_NULL(OLD.reliability_sum, 0) + row.rel_sum,
     belief: OLD.confidence * (1 - POW(1 - @base, NOT_NULL(OLD.reliability_sum, 0) + row.rel_sum)),
-    accessed_at: @now
-  }
+    accessed_at: @now,
+    ops: SLICE(PUSH(NOT_NULL(OLD.ops, []), @op), -16)
+  })
   IN entities
-  RETURN { name: row.name, label: row.label, key: NEW._key }
 """
 
 # Bulk increment (semantic-merge targets): add each batch total to an existing entity by key.
@@ -535,29 +689,41 @@ _BULK_INCREMENT = """
 FOR row IN @rows
   FOR e IN entities
     FILTER e._key == row.key
-    UPDATE e WITH {
+    UPDATE e WITH ((@op IN NOT_NULL(e.ops, [])) ? {} : {
       mention_count: e.mention_count + row.count,
       reliability_sum: NOT_NULL(e.reliability_sum, 0) + row.rel_sum,
       belief: e.confidence * (1 - POW(1 - @base, NOT_NULL(e.reliability_sum, 0) + row.rel_sum)),
-      accessed_at: @now
-    } IN entities
+      accessed_at: @now,
+      ops: SLICE(PUSH(NOT_NULL(e.ops, []), @op), -16)
+    }) IN entities
 """
 
-# Bulk relates_to upsert: same shape as _RELATE, but corroboration/reliability accumulate the
-# batch totals. The EWA weight is folded once (Δt≈0 within a batch — a recency heuristic).
-_BULK_RELATE = """
+# A batch's edges in one round trip, all or nothing: insert the mentions and produced_by edges
+# (idempotent), and upsert relates_to. That upsert has the same shape as _RELATE, but
+# corroboration/reliability accumulate the batch totals. The EWA weight is folded once (Δt≈0
+# within a batch — a recency heuristic).
+_BULK_EDGES = """
+LET mentioned = (
+  FOR doc IN @mentions
+    INSERT doc INTO mentions OPTIONS { overwriteMode: "ignore" }
+)
+LET produced = (
+  FOR doc IN @produced
+    INSERT doc INTO produced_by OPTIONS { overwriteMode: "ignore" }
+)
 FOR row IN @rows
   UPSERT { _key: row.key }
-  INSERT row.doc
-  UPDATE {
+  INSERT MERGE(row.doc, { ops: [@op] })
+  UPDATE ((@op IN NOT_NULL(OLD.ops, [])) ? {} : {
     corroboration: NOT_NULL(OLD.corroboration, 1) + row.corr,
     reliability_sum: NOT_NULL(OLD.reliability_sum, 0) + row.rel_sum,
     belief: 1 - POW(1 - @base, NOT_NULL(OLD.reliability_sum, 0) + row.rel_sum),
     weight: @w_alpha + (1 - @w_alpha) * NOT_NULL(OLD.weight, @w_alpha)
             * EXP(@w_neg_lam * DATE_DIFF(NOT_NULL(OLD.last_seen, @now), @now, "s") / 86400.0),
     relationship: row.relationship,
-    last_seen: @now
-  }
+    last_seen: @now,
+    ops: SLICE(PUSH(NOT_NULL(OLD.ops, []), @op), -16)
+  })
   IN relates_to
 """
 
@@ -577,9 +743,9 @@ def write_entities_many(
     result equals calling `write_entities` per memory (DESIGN §8). Returns memory_key → keys.
 
     Two documented, benign differences from the sequential path: (1) intra-batch *semantic* dedup
-    of two differently-named-but-similar NEW entities is left to consolidation — exact-name repeats
-    still merge via the upsert key; (2) the EWA edge weight (a recency heuristic, not a correctness
-    invariant) folds once per batch (Δt≈0)."""
+    of two differently-named-but-similar NEW entities is left to consolidation — names with the
+    same `name_key` are still one entity; (2) the EWA edge weight (a recency heuristic, not a
+    correctness invariant) folds once per batch (Δt≈0)."""
     if not memories:
         return {}
     timer = StageTimer("write_many.entities")  # /health write_many.entities.<stage>
@@ -621,106 +787,106 @@ def write_entities_many(
     with timer.stage("embed"):
         vec_by_name = embed_batch_cached(embedder, names, tenant_id=tenant_id)
 
-    # 2. accumulate per distinct (name, label) across the batch.
-    accum: dict[tuple[str, str], _EntityAccum] = {}
+    # 2. accumulate per distinct name (`name_key`) across the batch. The first typed form
+    #    stands for the name: it is what a new entity is called.
+    accum: dict[str, _EntityAccum] = {}
     for mem, ents, _rels, vt in per_mem:
-        for ent in {(e.name, e.label): e for e in ents}.values():  # per-memory dedup
-            nl = (ent.name, ent.label)
-            a = accum.get(nl)
+        in_memory: dict[str, ExtractedEntity] = {}  # per-memory dedup
+        for ent in ents:
+            kept = in_memory.setdefault(name_key(ent.name), ent)
+            if kept.label == "Concept" and ent.label != "Concept":
+                in_memory[name_key(ent.name)] = ent
+        for nk, ent in in_memory.items():
+            a = accum.get(nk)
             if a is None:
-                a = accum[nl] = _EntityAccum(ent=ent, vec=vec_by_name[ent.name], valid_time=vt)
+                a = accum[nk] = _EntityAccum(ent=ent, vec=vec_by_name[ent.name], valid_time=vt)
+            elif a.ent.label == "Concept" and ent.label != "Concept":
+                a.ent, a.vec = ent, vec_by_name[ent.name]
             a.count += 1
             a.rel_sum += mem.source_reliability
             a.mem_refs.append((mem.memory_key, mem.episode_key))
 
-    # 3. resolve distinct entities against existing DB entities — one candidate-pool fetch +
-    #    one vectorized (numpy) match, instead of a lookup + a Python cosine per entity (IN-6).
-    #    The per-entity ANN query / O(cardinality²) scan loop was the graph-on ingest wall a
-    #    real (high-cardinality) extractor exposed; folding it into a batch keeps it ~O(N·M)
-    #    matmul in C. Belief/corroboration still fold by sum, so the result is unchanged.
-    nls = list(accum.keys())
-    qvecs = [accum[nl].vec for nl in nls]
+    # 3. resolve distinct entities against existing DB entities — one candidate-pool fetch,
+    #    then by name, else one vectorized (numpy) match, instead of a lookup + a Python cosine
+    #    per entity (IN-6). The per-entity ANN query / O(cardinality²) scan loop was the
+    #    graph-on ingest wall a real (high-cardinality) extractor exposed; folding it into a
+    #    batch keeps it ~O(N·M) matmul in C. Belief/corroboration still fold by sum.
+    nks = list(accum.keys())
+    qvecs = [accum[nk].vec for nk in nks]
     with timer.stage("pool"):  # the candidate fetch: index-state check + ANN/scan query
         use_ann = _use_ann(db, tenant_id, dimensions=embedder.dimensions)
         pool = _resolution_pool(db, tenant_id, qvecs, use_ann=use_ann)
     with timer.stage("match"):
-        matches = _best_match_many(qvecs, pool, exclude=nls)
+        named = _by_name(pool)
+        matches = _best_match_many(
+            qvecs, pool, exclude=[(accum[nk].ent.name, accum[nk].ent.label) for nk in nks])
 
-    key_by_nl: dict[tuple[str, str], str] = {}
+    key_by_nk: dict[str, str] = {}
     increments: dict[str, list[float]] = {}  # existing key -> [count, rel_sum]
-    own: dict[tuple[str, str], tuple[_EntityAccum, dict[str, Any] | None, bool]] = {}
+    own: dict[str, tuple[_EntityAccum, dict[str, Any] | None, bool]] = {}
     detected = 0
-    for nl, (match, sim) in zip(nls, matches, strict=True):
-        a = accum[nl]
-        if match is not None and sim >= settings.entity_merge_threshold:
-            key_by_nl[nl] = cast(str, match["key"])
-            inc = increments.setdefault(cast(str, match["key"]), [0.0, 0.0])
+    for nk, (match, sim) in zip(nks, matches, strict=True):
+        a = accum[nk]
+        same = _name_match(named.get(nk, []), a.ent.label)
+        if same is None and match is not None and sim >= settings.entity_merge_threshold:
+            same = _resolved(match)  # semantic duplicate under another name
+        if same is not None:
+            key_by_nk[nk] = same
+            inc = increments.setdefault(same, [0.0, 0.0])
             inc[0] += a.count
             inc[1] += a.rel_sum
         else:
             needs_review = match is not None and sim >= settings.entity_flag_threshold
             detected += int(needs_review)
-            own[nl] = (a, match, needs_review)
+            own[nk] = (a, match, needs_review)
 
     # 4. bulk increment semantic-merge targets.
     if increments:
         inc_rows = [{"key": k, "count": c, "rel_sum": r} for k, (c, r) in increments.items()]
-        inc_bind: dict[str, Any] = {"rows": inc_rows, "now": now, "base": base}
+        inc_bind: dict[str, Any] = {
+            "rows": inc_rows, "now": now, "base": base, "op": new_op()}
         with timer.stage("increment"):
-            db.aql.execute(_BULK_INCREMENT, bind_vars=inc_bind)
+            retry_on_conflict(lambda: db.aql.execute(_BULK_INCREMENT, bind_vars=inc_bind))
 
-    # 5. bulk upsert own entities → resolved keys.
+    # 5. bulk upsert own entities, under the keys their names give them.
     if own:
         up_rows: list[dict[str, Any]] = []
-        for (name, label), (a, match, needs_review) in own.items():
+        for nk, (a, match, needs_review) in own.items():
             doc = _entity_doc(a.ent, a.vec, tenant_id, agent_id, embedder, now,
                               needs_review, match, a.valid_time, a.rel_sum, base)
             doc["mention_count"] = a.count  # INSERT carries the batch total (UPDATE adds it)
-            up_rows.append({"name": name, "label": label, "doc": doc,
+            up_rows.append({"key": doc["_key"], "doc": doc,
                             "count": a.count, "rel_sum": a.rel_sum})
+            key_by_nk[nk] = doc["_key"]
         up_bind: dict[str, Any] = {
-            "rows": up_rows, "tenant_id": tenant_id, "now": now, "base": base}
+            "rows": up_rows, "now": now, "base": base, "op": new_op()}
         with timer.stage("upsert"):
-            cur = cast(Cursor, db.aql.execute(_BULK_UPSERT_ENTITY, bind_vars=up_bind))
-            for row in cur:
-                key_by_nl[(row["name"], row["label"])] = row["key"]
+            retry_on_conflict(lambda: db.aql.execute(_BULK_UPSERT_ENTITY, bind_vars=up_bind))
 
-    name_to_key: dict[str, str] = {}
-    for (name, _label), key in key_by_nl.items():
-        name_to_key.setdefault(name, key)
-
-    # 6. bulk-insert mention + produced_by edges.
+    # 6. build the mention + produced_by edges.
     mention_edges: list[dict[str, Any]] = []
     produced_edges: list[dict[str, Any]] = []
-    for nl, a in accum.items():
-        key = key_by_nl[nl]
+    for nk, a in accum.items():
+        key = key_by_nk[nk]
         for mkey, ekey in a.mem_refs:
             mention_edges.append(_edge_doc(
-                f"{mkey}__{key}", f"memories/{mkey}", f"entities/{key}", now))
+                f"{mkey}__{key}", f"memories/{mkey}", f"entities/{key}", now, tenant_id))
             produced_edges.append(_edge_doc(
-                f"{key}__{ekey}", f"entities/{key}", f"episodes/{ekey}", now))
+                f"{key}__{ekey}", f"entities/{key}", f"episodes/{ekey}", now, tenant_id))
             result[mkey].append(key)
-    with timer.stage("edges"):
-        if mention_edges:
-            db.collection("mentions").insert_many(
-                mention_edges, overwrite_mode="ignore", silent=True)
-        if produced_edges:
-            db.collection("produced_by").insert_many(
-                produced_edges, overwrite_mode="ignore", silent=True)
-
     # 7. aggregate relates_to across the batch (typed wins; co-occurrence capped per memory).
     pair_accum: dict[tuple[str, str], dict[str, Any]] = {}
     for mem, ents, rels, vt in per_mem:
         mpairs: dict[tuple[str, str], str] = {}
         for r in rels:
-            ka, kb = name_to_key.get(r.source), name_to_key.get(r.target)
+            ka, kb = key_by_nk.get(name_key(r.source)), key_by_nk.get(name_key(r.target))
             if not ka or not kb or ka == kb:
                 continue
             lo, hi = sorted((ka, kb))
             mpairs[(lo, hi)] = r.relationship
         for left, right in cooccurring_pairs(ents, max_pairs=settings.graph_max_pairs_per_turn):
-            ka = key_by_nl.get((left.name, left.label))
-            kb = key_by_nl.get((right.name, right.label))
+            ka = key_by_nk.get(name_key(left.name))
+            kb = key_by_nk.get(name_key(right.name))
             if not ka or not kb or ka == kb:
                 continue
             lo, hi = sorted((ka, kb))
@@ -732,25 +898,28 @@ def write_entities_many(
             pa["corr"] += 1
             pa["rel_sum"] += mem.source_reliability
             pa["relationship"] = relationship  # last assertion wins (mirrors the sequential path)
-    if pair_accum:
-        rel_rows: list[dict[str, Any]] = []
-        for (lo, hi), pa in pair_accum.items():
-            vt = pa["vt"]
-            doc = {
-                "_key": f"{lo}__{hi}", "_from": f"entities/{lo}", "_to": f"entities/{hi}",
-                "relationship": pa["relationship"], "corroboration": pa["corr"],
-                "reliability_sum": pa["rel_sum"], "belief": 1 - (1 - base) ** pa["rel_sum"],
-                "ingestion_time": now, "valid_time": vt or now,
-                "valid_time_explicit": vt is not None, "invalid_at": None,
-                "weight": settings.weight_ewa_alpha, "last_seen": now,
-            }
-            rel_rows.append({"key": f"{lo}__{hi}", "doc": doc, "corr": pa["corr"],
-                             "rel_sum": pa["rel_sum"], "relationship": pa["relationship"]})
-        rel_bind: dict[str, Any] = {
-            "rows": rel_rows, "base": base, "now": now,
-            "w_alpha": settings.weight_ewa_alpha, "w_neg_lam": -settings.weight_lambda}
-        with timer.stage("relate"):
-            db.aql.execute(_BULK_RELATE, bind_vars=rel_bind)
+    rel_rows: list[dict[str, Any]] = []
+    for (lo, hi), pa in pair_accum.items():
+        vt = pa["vt"]
+        doc = {
+            "_key": f"{lo}__{hi}", "_from": f"entities/{lo}", "_to": f"entities/{hi}",
+            "tenant_id": tenant_id, "relationship": pa["relationship"],
+            "corroboration": pa["corr"],
+            "reliability_sum": pa["rel_sum"], "belief": 1 - (1 - base) ** pa["rel_sum"],
+            "ingestion_time": now, "valid_time": vt or now,
+            "valid_time_explicit": vt is not None, "invalid_at": None,
+            "weight": settings.weight_ewa_alpha, "last_seen": now,
+        }
+        rel_rows.append({"key": f"{lo}__{hi}", "doc": doc, "corr": pa["corr"],
+                         "rel_sum": pa["rel_sum"], "relationship": pa["relationship"]})
+
+    # 8. write all three kinds of edge.
+    edge_bind: dict[str, Any] = {
+        "mentions": mention_edges, "produced": produced_edges,
+        "rows": rel_rows, "base": base, "now": now, "op": new_op(),
+        "w_alpha": settings.weight_ewa_alpha, "w_neg_lam": -settings.weight_lambda}
+    with timer.stage("edges"):
+        retry_on_conflict(lambda: db.aql.execute(_BULK_EDGES, bind_vars=edge_bind))
 
     if detected:
         metrics.emit("conflict", detected=detected)

@@ -39,7 +39,7 @@ Status: ✅ shipped · 🔄 built, merge pending · ✖ closed (won't do). Unmar
 | 5 | MA-5 | Handoff eval (A writes → B retrieves, scored) ✅ | M | MA-1, MA-2 |
 | 6 | MA-6 | Docs: multi-agent orchestration guide ✅ | S | MA-1..3 |
 | 7 | MA-7 | Per-agent key binding + insight-tier write protection ✅ | S | — |
-| 8 | MA-8 | Vector-index reliability + resume P1 benchmark ✅ (infra; the run itself is user-executed) | M | — |
+| 8 | MA-8 | Vector-index reliability + resume P1 benchmark ✅ (infra) | M | — |
 | 9 | RQ-1 | Multi-hop query decomposition / iterative retrieval ✅ — opt-in, benchmark-dependent (helps on MuSiQue) | L | — |
 | 10 | BX-1 | Benchmark expansion: MuSiQue multi-evidence dataset + metric ✅ | M | — |
 | 11 | RQ-2 | Close the retrieval-content gap (diagnostic → cross-encoder reranker) ✅ — +0.135 recall | L | — |
@@ -49,17 +49,18 @@ Status: ✅ shipped · 🔄 built, merge pending · ✖ closed (won't do). Unmar
 | 15 | RT-1 | Expose `candidate_pool` as a config + API knob (open-corpus tuning) ✅ | S | — |
 | 16 | RQ-3 | Rerank scoring: replace vs rank-blend vs event-time-aware (paired LongMemEval) ✅ — **replace stays** | M | RQ-2b, IN-4 |
 | 17 | CW-1 | Port the CrewAI shim to crewai ≥ 1.10 unified memory ✅ — hybrid backend + paired embedder | M | — |
-| 18 | MCP-1 | MCP OAuth authorization flow 🔄 — built in #262, merging after the v0.1.0 tag | M | #255 |
+| 18 | MCP-1 | MCP OAuth authorization flow 🔄 — built in #262, not yet merged | M | #255 |
 | 19 | MCP-2 | Packaged MCP HTTP deployment ✅ — one image runs core or MCP; recipes; hosted service not deployed | S | #255 |
 | 20 | MCP-3 | Legacy HTTP+SSE transport — ✖ closed, won't do (no client needs it) | S | #255 |
 | 21 | IMG-1 | Move the image to a newer Python ✅ — 3.14; Grype exception removed | S | — |
 | 22 | OBS | Obsidian adapter: vault ingestion, plugin, example vault (OBS-1–3) | L | — |
-| 23 | GX-1 | Entity summaries in `/v1/retrieve` (Graphiti's ENTITIES section) 🔄 — built in #266, off by default; **benchmark deferred** | S | — |
+| 23 | GX-1 | Entity summaries in `/v1/retrieve` 🔄 — built in #266, off by default; **benchmark deferred** | S | — |
 | 24 | GX-2 | Memory-level fact supersession + `as_of` retrieval (the scoped newness signal RQ-3 called for) 🔄 — built, off by default | L | — |
 | 25 | GX-3 | Fact retrieval arm over typed-relation statements (needs an LLM/GLiREL extractor) | L | GX-2 |
 | 26 | LM-1 | Neighbour expansion: inject the turns next to each hit (`opts.neighbor_turns`) 🔄 — built, off by default; answer accuracy not yet measured | S | — |
 | 27 | FK-1 | Fact-augmented keys: Dream-extracted facts per memory, matched by two extra retrieval arms 🔄 — built, off by default; measured, no accuracy gain | M | — |
-| 28 | WQ-1 | Write queue throughput: batch commit (WQ-1b) ✅ drains a burst in seconds, not minutes; worker pool (WQ-1a) not needed | M | — |
+| 28 | WQ-1 | Write queue throughput: batch commit (WQ-1b, #291) drains a burst in seconds, not minutes; parallel agent groups (WQ-1a, #301) ✅ — both off by default | M | — |
+| 29 | PF-1 | Request latency: handlers off the event loop, no embeddings in arm results, cached vector-index state, batch writes on, fewer round trips (PF-1a–h) | L | WQ-1 |
 
 Recommended sequence: **MA-1 → MA-2 → MA-3 → MA-4 → MA-5 → MA-6**, with MA-7/MA-8
 schedulable any time (no dependencies on the others). MA-1…MA-8 are **shipped**. **RQ-1**
@@ -126,17 +127,17 @@ which is exactly what `multi-session` recall (0.067 on LongMemEval) needs.
 | 2 | IN-2 | Batched graph pass (Phase 2) + memoized index probe ✅ | graph ON at benchmark scale | M |
 | 3 | IN-3 | Cap co-occurrence fan-out ✅ (`graph_max_pairs_per_turn`) | speed **+ graph quality** (revisit `RRF_GRAPH_WEIGHT`) | S |
 | 4 | IN-4 | Metadata-as-fields (dates) surfaced at assembly ✅ | recovers the date-noise recall regression | S |
-| 5 | IN-5 | Re-run stratified LongMemEval with the graph ON | harness ✅; substrate-only **0.411** recorded; graph-on run confounded by `fake` extractor → **HX-1b** | — |
-| 6 | HX-1b | Legitimate graph-on LongMemEval (real extractor + reranker) ✅ | **0.522 vs 0.411 substrate (+0.111)**; multi-session 0.067→0.267; every type up | S |
+| 5 | IN-5 | Re-run stratified LongMemEval with the graph ON | harness ✅; substrate-only **0.411** recorded; graph-on run confounded by `fake` extractor → **LME-1b** | — |
+| 6 | LME-1b | Legitimate graph-on LongMemEval (real extractor + reranker) ✅ | **0.522 vs 0.411 substrate (+0.111)**; multi-session 0.067→0.267; every type up | S |
 | 7 | IN-6 | Batch entity resolution (the read loop IN-2 left unbatched) ✅ | graph-on ingest minutes→seconds; unblocks haiku rung + prod graph | M |
-| 8 | HX-1c | Isolate graph vs reranker (graph-OFF + real reranker run) ✅ | split the +0.111: **graph +0.089, reranker +0.022** (0.411→0.433→0.522) | S |
+| 8 | LME-1c | Isolate graph vs reranker (graph-OFF + real reranker run) ✅ | split the +0.111: **graph +0.089, reranker +0.022** (0.411→0.433→0.522) | S |
 | 9 | IN-7 | Concurrent per-memory extraction (thread pool) ✅ | LLM-extraction wall gone: haiku ingest overnight→~1h; prod-viable | S |
-| 10 | HX-1d | The haiku extractor rung (does extractor quality beat spaCy 0.522?) ✅ | **haiku 0.589 vs spaCy 0.522 (+0.067)**; verdict: LLM extraction pays on accuracy, spaCy stays the default (~$45/1h vs keyless secs) | S |
+| 10 | LME-1d | The haiku extractor rung (does extractor quality beat spaCy 0.522?) ✅ | **haiku 0.589 vs spaCy 0.522 (+0.067)**; verdict: LLM extraction pays on accuracy, spaCy stays the default (~$45/1h vs keyless secs) | S |
 
-**Recommended sequence: IN-1 → IN-3 → IN-2 → IN-4 → IN-5 → HX-1b.** IN-1 removes the reason
+**Recommended sequence: IN-1 → IN-3 → IN-2 → IN-4 → IN-5 → LME-1b.** IN-1 removes the reason
 `extract=False` exists; IN-3 is small and lifts graph quality; IN-2 makes the graph affordable
 at scale; IN-4 fixes the date-encoding regression; IN-5 wired + ran it (substrate-only 0.411 recorded,
-but the graph-on run was confounded by the `fake` extractor); **HX-1b** produces the real graph-on
+but the graph-on run was confounded by the `fake` extractor); **LME-1b** produces the real graph-on
 number worth publishing, with a real extractor + reranker.
 
 ### IN-1 — `store_many()` bulk record path
@@ -222,9 +223,9 @@ The substrate-only number is recorded: **0.411** overall (DESIGN §23). The grap
 however, is **not** a valid measurement: `EXTRACTION_PROVIDER` defaulted to `fake`, so `--extract`
 built the graph with the FakeExtractor (every capitalized span → a `Concept` node). That junk graph
 *lowered* accuracy to 0.367 — a confound, not the product number. The real graph-on test moves to
-**HX-1b** (needs a real extractor). IN-5's affordability + wiring goal is done; the measurement isn't.
+**LME-1b** (needs a real extractor). IN-5's affordability + wiring goal is done; the measurement isn't.
 
-### HX-1b — Legitimate graph-on LongMemEval (real extractor + real reranker)  ✅
+### LME-1b — Legitimate graph-on LongMemEval (real extractor + real reranker)  ✅
 
 **Result (2026-08-14, DESIGN §23).** Graph ON (`EXTRACTION_PROVIDER=spacy`) + real reranker
 (`RERANKER_PROVIDER=local`), stratified-90: **0.522 overall vs 0.411 substrate (+0.111, +27% rel)**.
@@ -270,7 +271,7 @@ and the clearest signal of whether the graph earns its cost here.
 **Success.** A recorded, un-confounded graph-on table + a one-line verdict: does the real entity
 graph raise LongMemEval accuracy over the fusion substrate, and on which question-types.
 
-### HX-1c — Isolate graph vs reranker (attribution run)  ✅
+### LME-1c — Isolate graph vs reranker (attribution run)  ✅
 
 > **Update (2026-11-19, DESIGN §23 rev 108):** the graph's +0.089 did not reproduce. With the graph
 > arm off, evidence recall@20 is identical on every question of both held-out sets (0.941, 0.938).
@@ -280,10 +281,10 @@ graph raise LongMemEval accuracy over the fusion substrate, and on which questio
 
 **Result (2026-08-14, DESIGN §23).** One graph-OFF + real-reranker run splits the +0.111:
 substrate 0.411 → **+reranker 0.433** → **+graph 0.522**. **The graph is the dominant lever: +0.089
-(~80%) is the entity graph, +0.022 (~20%) is the reranker** — the differentiator does the heavy lifting,
+(~80%) is the entity graph, +0.022 (~20%) is the reranker** — the graph does the heavy lifting,
 not the off-the-shelf cross-encoder. (Overall split is robust; per-type n=15 deltas are noisy.)
 
-**Why.** The HX-1b product number (0.522 vs 0.411, +0.111) flips **two** switches at once — the
+**Why.** The LME-1b product number (0.522 vs 0.411, +0.111) flips **two** switches at once — the
 entity graph *and* a real reranker (the substrate baseline's `--rerank` was a no-op `fake`). So the
 +0.111 is the combined product gain; we can't yet say how much is the graph vs the cross-encoder.
 
@@ -292,10 +293,10 @@ entity graph *and* a real reranker (the substrate baseline's `--rerank` was a no
 the graph-on rung fast now), so this is a quick add. Same stratified-90 slice/model.
 - reranker-only Δ = (this run) − 0.411 substrate.
 - graph-only Δ ≈ 0.522 product − (this run).
-Record both deltas in DESIGN §23 next to the HX-1b table.
+Record both deltas in DESIGN §23 next to the LME-1b table.
 
 **Success.** A three-row picture — substrate / +reranker / +reranker+graph — that attributes the
-+0.111 across the two levers, closing the one open caveat on the HX-1b result.
++0.111 across the two levers, closing the one open caveat on the LME-1b result.
 
 ### IN-7 — Concurrent per-memory extraction  ✅
 
@@ -306,7 +307,7 @@ now runs under a bounded thread pool (`ThreadPoolExecutor`, `EXTRACTION_CONCURRE
 `map` preserves order so the downstream accumulation is byte-identical (the IN-2 equality property
 holds — verified by `test_write_entities_many` in CI). `HaikuExtractor`'s cache upgraded to a
 thread-safe per-text dict so concurrent `extract`/`extract_relations` can't clobber and double the
-(paid) LLM calls (`test_extract.py`). Collapses wall-time for LLM tiers — turns the HX-1d haiku run
+(paid) LLM calls (`test_extract.py`). Collapses wall-time for LLM tiers — turns the LME-1d haiku run
 from an overnight job into ~an hour, and makes `haiku` viable in production, not just benchmarks.
 
 **Follow-up (2026-09): the pool is I/O-bound extractors only.** The original note claimed the pool
@@ -357,7 +358,7 @@ client-side parallelism/batching. Outcome per example:
 
 No further work scheduled; the sweep is closed. (All four outcomes recorded in CHANGELOG.)
 
-### HX-1d — The haiku extractor rung (does extractor quality beat spaCy's 0.522?)  ✅ (#232)
+### LME-1d — The haiku extractor rung (does extractor quality beat spaCy's 0.522?)  ✅ (#232)
 
 **Done (2026-09-11).** Result recorded in DESIGN §23 (rev 91): **haiku 0.589 vs spaCy 0.522 —
 +0.067 (+13% relative).** Six of seven types up; only `single-session-user` down one question
@@ -386,7 +387,7 @@ folds by sum so batched == per-item (proven by the existing `test_write_entities
 harness in CI, plus a new pure-function `test_best_match_many`). numpy promoted to a core dep.
 Speeds up *future* graph-on runs only — an in-flight run on the old code is unaffected.
 
-**Problem — found during the HX-1b spacy run.** With a real extractor, graph-on ingestion is back
+**Problem — found during the LME-1b spacy run.** With a real extractor, graph-on ingestion is back
 near the pre-IN wall: **~7.5 min/question** (≈11 h for the stratified-90, local ArangoDB, CPU-bound).
 IN-1/IN-2 batched the graph *writes* (bulk upsert/insert/relate) but **not** the entity *resolution
 reads*. In `write_entities_many` (`ingest/entities.py` step 3, ~L511) resolution is still **one lookup
@@ -418,7 +419,7 @@ and the real-graph run is not — the cost was hiding in the read loop, not the 
 `core/tests/test_write_entities_many.py` (equality still holds + a cardinality/perf smoke),
 DESIGN §8/§23 (note the resolution batching alongside IN-2).
 
-**Success.** Graph-on ingestion drops from ~minutes/question to seconds; the HX-1b spacy run finishes
+**Success.** Graph-on ingestion drops from ~minutes/question to seconds; the LME-1b spacy run finishes
 in well under an hour; `test_write_entities_many` still shows batched == per-item. Unblocks the `haiku`
 rung (the LLM-extraction cost stays, but the resolution wall is gone) and makes graph-on viable in
 production, not just benchmarks.
@@ -739,9 +740,9 @@ Tests: `test_authz_agents.py` + JWT-parity cases (all in-process, CI-gated). Doc
 ## MA-8 — Vector-index reliability + resume P1 benchmark
 
 **Problem.** The brain's retrieval quality is its IQ, and the vector arm is currently
-the weak leg: the P1 LoCoMo run is paused on a still-undiagnosed `retrieve degraded`
-(see memory: `benchmark-run-state`), and the live demo's vector arm is degraded because
-ArangoGraph can't pass `--vector-index`. Real-embedding quality is demonstrated nowhere.
+the weak leg: the P1 LoCoMo run is paused on a still-undiagnosed `retrieve degraded`,
+and the vector arm is also degraded on a managed database that can't pass
+`--vector-index`. Real-embedding quality is demonstrated nowhere.
 
 **Scope (bundles the three improvement PRs already identified while troubleshooting).**
 1. **Compose hardening:** raise `vm.max_map_count` automatically (privileged init
@@ -755,7 +756,7 @@ ArangoGraph can't pass `--vector-index`. Real-embedding quality is demonstrated 
 4. **Resume the benchmark** per the saved checklist (clean single arango, mmap fix,
    `down -v`, n_lists=16, capture the real AQL error if it persists) → complete the
    §23 lite run, record results in DESIGN.
-5. **Managed-deploy note:** document the ArangoGraph limitation and the supported
+5. **Managed-deploy note:** document the managed-database limitation and the supported
    posture (BM25+graph lite mode) in `ops.md` / `orchestration.md`.
 
 **Files.** `docker-compose.yml`, `core/src/arango_memory/eval/*.py`,
@@ -766,15 +767,15 @@ DESIGN §7/§23.
 MODE=lite` completes without manual sysctl or password surgery; any failure prints a
 real error string; §23 report recorded.
 
-**Shipped (infra + reliability; the run itself is user-executed).** (1) compose
+**Shipped (infra + reliability).** (1) compose
 `sysctl-init` raises `vm.max_map_count` before arangod; (2) the eval/ops CLIs call
 `configure_logging()` and the degrade path now logs `str(exc)` (the real AQL reason), not
 just the class name; (3) `vector_n_lists` 256→**64** + new `vector_train_factor` (**40**)
 defers index creation to `n_lists × factor` docs via `vector_training_threshold`, so IVF
 centroids train on enough points; (4) `/health` reports `vector: trained|deferred|unknown`;
 (5) `ops vector-diag` surfaces the raw failure; docs cover the `n_lists ≪ corpus` rule, the
-rebuild-needed-on-`n_lists`-change gotcha, the resume checklist, and the ArangoGraph
-BM25+graph posture. **Deferred (needs the user's machine):** the actual LoCoMo §23 run +
+rebuild-needed-on-`n_lists`-change gotcha, the resume checklist, and the managed-database
+BM25+graph posture. **Deferred:** the actual LoCoMo §23 run +
 recording results — everything above de-risks it. All CI-gated (338 core tests pass,
 including new threshold/health/diag coverage).
 
@@ -1350,17 +1351,16 @@ server; HTTP mode today is a `pip install "arango-memory[mcp]"` + run-it-yoursel
 
 **Scope.** Include the `mcp` extra in the image (or publish a second tag) so the same image can run
 `python -m arango_memory.mcp --transport http --host 0.0.0.0 --allowed-hosts …`; document a
-reverse-proxy/TLS recipe; optionally add it as a Railway service beside the live core (needs the
-core in enforced mode — it is — and a public `--allowed-hosts`).
+reverse-proxy/TLS recipe; optionally run it as a second service beside the core (needs the
+core in enforced mode and a public `--allowed-hosts`).
 
 **Outcome.** The image now syncs the `mcp` extra (+1.5 MB; runtime + `mcp` audits clean), so one
 image runs the core (default command) or the MCP server
 (`python -m arango_memory.mcp --transport http`). Along the way: the venv goes first on `PATH` (bare
 `python` in the container was the base image's), the healthcheck URL is configurable, the MCP HTTP
 server has an unauthenticated `/health`, and its port falls back to `PORT`. There is a
-`docker compose --profile mcp` service, Caddy TLS + Railway recipes in `docs/adapters/mcp.md`, and a
-CI smoke test of the MCP role. **Not done:** actually deploying a hosted MCP service beside the live
-core — that's an infrastructure decision, left to the owner.
+`docker compose --profile mcp` service, Caddy TLS + platform recipes in `docs/adapters/mcp.md`, and a
+CI smoke test of the MCP role. **Not done:** deploying a hosted MCP service.
 
 ### MCP-3 — Legacy HTTP+SSE transport (conditional)  ✖ closed — won't do
 
@@ -1405,12 +1405,11 @@ both image roles boot healthy, and an MCP round-trip works. CI runs the core job
 
 ---
 
-## GX — Ideas taken from Graphiti (from the 2026-10 comparison, DESIGN §23 rev 97)
+## GX — Retrieval and supersession improvements (from the 2026-10 re-measure, DESIGN §23 rev 97)
 
-Three Graphiti designs aimed at our weakest LongMemEval types (stratified-90, 2026-10-03:
+Three designs aimed at our weakest LongMemEval types (stratified-90, 2026-10-03:
 preference 0.267, multi-session 0.533, temporal 0.600, knowledge update 0.667; overall 0.633).
-We take the designs, not Graphiti's synchronous per-episode LLM pipeline (~$5 per question
-measured). Any LLM work runs batched in Dream State or in the opt-in extraction tier.
+Any LLM work runs batched in Dream State or in the opt-in extraction tier.
 
 ### GX-1 — Entity summaries in the retrieved context  🔄 (code in #266; benchmark deferred)
 
@@ -1426,7 +1425,7 @@ arango-memory-longmemeval lme.json --rerank --extract --dream \
   --checkpoint bench_runs/gx1/run.jsonl
 ```
 - **Cost:** ~$25–35 in Haiku (Dream summaries ~250k input tokens/question with the cap, plus
-  answer and judge for both variants) and ~1h. This is a user spend decision.
+  answer and judge for both variants) and ~1h.
 - **Decision rule:** flip the default on if `replace+entities` beats `replace` on accuracy
   (paired McNemar) without losing on single-session types. Record the result in DESIGN §23.
 - **Expectation:** modest. About half of the 11 preference misses are the answerer saying "I
@@ -1528,7 +1527,7 @@ in order:
 
 Original scope note:
 
-Graphiti stores facts with valid/invalid times, and a contradicting fact closes the old one.
+The idea: facts carry valid/invalid times, and a contradicting fact closes the old one.
 RQ-3 found a global newness prior hurts temporal reasoning, but that a newness signal
 scoped to conflicting statements of the same fact is what knowledge-update needs. That is this
 mechanism. Today supersession is entity-level, decided in Dream State
@@ -1538,7 +1537,7 @@ an `as_of` retrieve filter. Measure with the RQ-3 ordering metric plus accuracy.
 
 ### LM-1 — Neighbour expansion  🔄 (built; off by default)
 
-From the LongMemEval assessment (DESIGN §23 rev 104), not from Graphiti. Retrieval ranks single
+From the LongMemEval assessment (DESIGN §23 rev 104). Retrieval ranks single
 turns; the answer to a retrieved question is often in the next turn.
 
 **Built.** `RETRIEVE_NEIGHBOR_TURNS` / `opts.neighbor_turns` (default 0) injects the turns
@@ -1553,7 +1552,7 @@ none of the ten stable misses gains evidence.
 
 **Open.**
 - Answer accuracy: three `--answer-only` passes of `replace,replace+neighbors` on both ingests,
-  about $1.20. This is a user spend decision.
+  about $1.20.
 - Whether to turn it on by default depends on that run and on the extra context being worth it.
 - Whole-session expansion reaches more multi-session evidence but needs about 18,000 tokens.
 
@@ -1584,20 +1583,20 @@ hundred multi-session questions to settle, so it is closed as won't-do.
 
 ### GX-3 — Fact retrieval arm
 
-Graphiti searches short fact sentences rather than raw turns, which gathers scattered
+Searching short fact sentences rather than raw turns would gather scattered
 multi-session evidence. Our GLiREL/Haiku extractors already produce typed relations, but only as
 graph edges. Scope: render them as fact sentences, embed them, and add a fourth arm to the
 fusion. Only active when an LLM or GLiREL extractor is configured, so the keyless default is unchanged.
 
-### WQ-1 — Write queue throughput  ✅ (WQ-1b shipped; WQ-1a not needed)
+### WQ-1 — Write queue throughput  ✅ (WQ-1b and WQ-1a shipped)
 
-> **Status (2026-11-20):** WQ-1b (batch commit, #291) shipped and measured on the hosted core;
-> both Diligence Room flush barriers now drain. See **Results** at the end of this section. WQ-1a
-> (a worker pool) is not needed for the demo and stays unbuilt unless a workload shows the batched
-> single worker as the limit.
+> **Status:** WQ-1b (batch commit, #291) shipped and was measured on the hosted core on
+> 2026-11-20, when both Diligence Room flush barriers drained. See **Results** at the end of this
+> section. WQ-1a (parallel agent groups) wasn't needed for that result; it was built later (#301)
+> and is off by default.
 
 **Problem.** The durable write worker (`ingest/worker.py`) is one daemon thread that commits one
-intent at a time. On the hosted core (Railway + ArangoGraph) a commit takes about 2.6 s at p50
+intent at a time. On the hosted core a commit takes about 2.6 s at p50
 (1.5 s on a quiet core), so a burst of N async writes takes about N × 2 s to drain. Every `store`
 caller that does not pass `sync: true` pays this, and `/v1/flush` can only wait for it.
 
@@ -1669,7 +1668,7 @@ not free, and the number has to be measured, not assumed.
 
 A single database call costs about 90 ms (`write.episode` is two calls at 177 ms, `write.memory`
 one at 91 ms). A claim makes about 25 of them one after another, so roughly 2.3 s of the 2.9 s is
-waiting on the network between the Railway core and ArangoGraph, and the embedding calls are the
+waiting on the network between the core and the database, and the embedding calls are the
 other ~15%. Extraction and matching cost nothing (the extractor is cheap and local). The measured
 drain rate agrees: the Diligence Room's flush lines showed 91 and 85 writes still queued after
 30 s, about 0.35–0.4 writes/s.
@@ -1692,9 +1691,18 @@ helps a single agent's burst, which sharding cannot. **So WQ-1b goes first.**
   the bulk graph pass (DESIGN §8 / `write_entities_many`): semantic dedup of two differently named
   but similar **new** entities inside one batch is left to consolidation, and the edge weight folds
   once per batch.
-- **WQ-1a — worker pool (second, only if still needed).** `WRITE_WORKER_CONCURRENCY` (default 1).
-  N threads, each with its own connection, routed by a stable hash of `(tenant_id, agent_id)` so
-  per-agent order holds. `stop()` joins all threads and releases any leased intents (`nack`).
+- **WQ-1a — parallel agent groups (built behind a setting).** `WRITE_WORKER_CONCURRENCY` (default
+  1 = serial). The worker still claims one round of up to `WRITE_BATCH_SIZE` intents, then splits it
+  into one unit per `(tenant_id, agent_id)` and commits the units in parallel on a thread pool, each
+  thread on its own DB connection. An agent's writes stay in order on one thread, and the round is
+  acked only after every unit finishes. This replaced the hash-routing sketch: with four agents a
+  stable hash into four workers collides about nine times in ten, so some agents would still drain
+  one after another. A CPU-bound extractor is wrapped in a lock (its calls run one at a time while
+  the database round trips overlap). Concurrent groups that write the same entity or edge can hit a
+  write-write conflict or a unique-key violation (seen locally with four agents mentioning the same
+  people); the batch retries up to three times before it falls back to per-intent commits. If any
+  unit raises, the others finish first, then the whole round is released and retried (commits are
+  idempotency-keyed).
 - **Observability.** The `write.*` stage timers (#289). Add gauges for queue depth, oldest-intent
   age and worker utilisation on `/health`. The flush response already returns `pending`, and the
   Diligence Room logs it (#287).
@@ -1720,13 +1728,14 @@ A→B→C never has a dangling `prev_step_key`; sharded routing is stable; two w
 same intent; shutdown releases leased intents; an injected unique-key conflict retries and
 converges.
 
-**Rollout.** Ship with the defaults at 1. Set `WRITE_BATCH_SIZE=16` on the Railway core, run the
+**Rollout.** Ship with the defaults at 1. Set `WRITE_BATCH_SIZE=16` on the hosted core, run the
 Diligence Room live, and read the flush log lines (`drained` or `N still queued`), the step timings
 and `/health` `write.*`. Remove the demo's flush-cap workarounds only after that run is clean.
+(Reviewed after it and kept: see PF-1b's follow-ups.)
 
 **Size.** WQ-1b: M (about 200 lines plus tests). WQ-1a: M, only if the batch result says so.
 
-**Results (2026-11-20, hosted core: Railway + ArangoGraph; one live Diligence Room run each, so
+**Results (2026-11-20, hosted core; one live Diligence Room run each, so
 read the numbers as one sample, not a benchmark).**
 
 | | single `store()` per write | batch commit (#291) | batch commit, larger batches |
@@ -1738,8 +1747,8 @@ read the numbers as one sample, not a benchmark).**
 
 (The first run of the original >5-minute baseline, with sequential specialists, is the starting
 point; the table starts after the specialists were parallelised in #284.) The red-team and
-synthesis now read a fully written room. I did not record the exact `WRITE_BATCH_SIZE` of the third
-run; it produced 8 batches for about 105 claims, against 15 for the second.
+synthesis now read a fully written room. The exact `WRITE_BATCH_SIZE` of the third
+run was not recorded; it produced 8 batches for about 105 claims, against 15 for the second.
 
 Where one batch's time goes (p50 over 8 batches, ~2.4 s total): entity pass 1556 ms (66%) =
 `pool` 521 + `upsert` 291 + `embed` 216 + `edges` 182 + `relate` 157 + `increment` 92 (2 of 8
@@ -1753,13 +1762,588 @@ batches) + `match` 2 + `extract` 0.2; then `insert` 437, claim `embed` 273, `exi
 3. Default `WRITE_BATCH_SIZE=1` unchanged: existing worker/queue tests pass. Met.
 4. Unit tests for `claim_many`/`ack_many`, routing, fallback and session/working intents. Met.
 
-**What is left, and why it is small now.** The write path is no longer the limit: of the ~58 s run,
-about 36 s is the three LLM calls (specialists 3.8 s, red-team 12.6 s, synthesis 20.0 s) and about
-19 s is the two flush waits. Remaining candidates, in order of value:
-1. **Entity-resolution candidate fetch (`write_many.entities.pool`, ~0.5 s a batch).** From the
-   code it checks the vector index and counts the tenant's entities, and with an untrained index
-   then pulls every existing entity row with its embedding. It grows with every run in the same
-   room. Split the timer (index check / count / fetch), cache the index-state check, and look at
-   fetching without embeddings. Worth maybe 0.3–0.4 s a batch and a few seconds off the first flush.
-2. **The LLM stages** (synthesis 20 s, red-team 12.6 s) are now most of the run.
-3. **WQ-1a (worker pool)**: only if a workload outgrows the single batched worker.
+**What was left on 2026-11-20.** Of the ~58 s run, about 36 s was the three LLM calls
+(specialists 3.8 s, red-team 12.6 s, synthesis 20.0 s) and about 19 s the two flush waits.
+WQ-1a was built afterwards (#301), and the remaining request costs are covered in PF-1.
+
+---
+
+## PF-1 — Request latency: concurrency, payload and round trips
+
+**Why.** Measured 2026-11-25 on `bench_fresh` (a 565-memory tenant, 1536-dim vectors) through a
+TCP proxy that adds the ~90 ms per database call that WQ-1 measured between the hosted core
+and its database. Python's own CPU is about 5% of a request: 51 ms of a 1.1 s retrieve, and 26 ms of
+spaCy in a 1.5 s write. The rest is waiting on the database and the embedding API, one call after
+another. That is also why a rewrite in another language is out of scope (see the end).
+
+| Finding | Measured |
+|---|---|
+| Every route handler is `async def` but calls python-arango and the embedding API synchronously, and the image runs one uvicorn process. The core serves one request at a time. | 8 concurrent retrieves: 7.1 s (1.3 s with the handlers in the threadpool). `/health` during them: 7.0 s (0.2 s). |
+| Every retrieval arm returns each row's embedding. Nothing reads them at the default `mmr_lambda=1.0`. | 5.6 MB per retrieve with them, 0.18 MB without |
+| `vector_check` asks the database whether the vector index exists on every retrieve. On a managed database that doesn't allow vector indexes, that is up to 4 calls, including a failed `add_index` once there are 2,560 memories. Entity resolution does the same on `entities` for every write. | 96 ms p50 |
+| The access write (`reset_access`) runs before the response is sent. | 101 ms p50 |
+| A one-by-one write makes ~25 database calls and 2 embedding calls. The batch path exists but is off (`WRITE_BATCH_SIZE=1`). | 1.5 s per write. 24 writes: 42.6 s one by one, 3.9 s in batches of 12. |
+
+Retrieve stage p50s: vector 343, bm25 187, graph 139, access 101, vector_check 96 ms. Embed: 0 ms
+when cached, up to ~700 ms on a miss.
+
+**On the hosted core** the vector arm is off, so a retrieve today runs these steps in a row:
+1. Embed the query. The vector is unused, because the vector arm is off.
+2. bm25 (1 call).
+3. vector_check (1–4 calls).
+4. graph (1 call).
+5. access (1 call).
+
+PF-1a, c, d and e leave only bm25 → graph.
+
+### PF-1a — Move the handlers off the event loop (PR 1)  ✅ #303
+
+- **Handlers.** Route handlers that touch the database, embedder, generator or extractor become plain
+  `def`. FastAPI then runs them in its threadpool (anyio, 40 threads). `/v1/flush` stays `async`,
+  because it sleeps between polls, and runs `pending_count` and `force_view_sync` through
+  `anyio.to_thread.run_sync`.
+- **Database handles.** python-arango's docs say its `requests.Session` "may not always be
+  thread-safe", and this codebase already gives each thread its own connection (the write worker,
+  `test_concurrency`). Request threads therefore get handles from a small pool of leased handles,
+  each with its own `ArangoClient`.
+  - Built as `DatabasePool.lease()` (`ArangoMemoryClient.pool()`) in `client.py` and passed to
+    handlers by a `get_db` dependency. This replaces about 20 `client.db` uses in `api/app.py`.
+  - Why a pool rather than `threading.local`: anyio retires a thread after 10 s idle, so
+    per-thread clients would reconnect (TCP + TLS to the database) after every quiet spell.
+  - Size: new setting `ARANGO_POOL_SIZE`, default 16. When every handle is out, a request waits
+    for one.
+  - `/health` and `/ready` keep a handle of their own, so they never wait behind load.
+- **Write queue.** `ArangoQueue` drives one shared connection under a `threading.Lock`. Once
+  handlers run in parallel, every `enqueue` (~90 ms) would queue behind the others and behind the
+  worker's claims. Each queue call should lease a handle instead, and the lock goes. Claims stay
+  atomic in the database (`OPTIONS {exclusive}`).
+- **Shared state the event loop used to serialise.** Audit each piece and lock it where needed:
+  - `embedding_cache`: an `OrderedDict` LRU with no lock. Concurrent `move_to_end` / `popitem`
+    can raise.
+  - The extractor on the `sync` write path: spaCy would run in request threads and the worker at
+    once. Wrap it in the existing `_SerializedExtractor` unless it is I/O-bound.
+  - `QueryCache`: only its hit counters can race, which is harmless.
+  - `LatencyRecorder` and the rate limiter already lock.
+- **Measurement script.** Commit the analysis's delay proxy and load test as
+  `core/scripts/latency_bench.py`: proxy, concurrent retrieves, `/health` probe, and stage p50s
+  from `/health`. Every PF PR then reports the same numbers.
+- **Tests.**
+  - A structural test: no route endpoint is a coroutine, except an allowlist (`/health`,
+    `/ready`, `/v1/flush`, `/v1/store`, `/v1/step`).
+  - A behaviour test with a patched `retrieve` that blocks: two concurrent retrieves must overlap
+    on different handles, and `/health` answers while they run.
+  - The existing API, sync/flush and concurrency tests pass unchanged.
+- **Acceptance.** On the 90 ms proxy: 8 concurrent retrieves in ≤ 1.5 s wall, and `/health` p95
+  under that load < 300 ms. Single-request latency unchanged within 10%.
+- **Size.** M: ~150 lines plus tests, most of it the mechanical handle change.
+- **Result (2026-11-25, 90 ms proxy, `latency_bench.py`).** 8 concurrent retrieves: 1.19 s wall
+  (median of 5 rounds, max 1.37 s). `/health` under load: p95 231 ms (idle 198 ms). A single
+  retrieve: 804 ms p50.
+- **Built beyond the scope above.** `/v1/store` and `/v1/step` stay `async` and push their calls to
+  a thread, so a queued write holds no database slot. The wait for a connection happens on the event
+  loop, so it holds no thread. Inline commits run one at a time, and so do the maintenance routes
+  (they were never written to race each other). `reset_access` ignores write conflicts.
+
+### PF-1b — Turn on batch writes on the hosted core (config, no PR)  ✅ on at 64
+
+- **Status.** Both variables are set on the hosted core (2026-11-26). At batch 16
+  the flush did not get faster; at 64, the same day, it took 8.3 s, and 7.8 s after #311
+  (results below). Closed on 2026-11-26 with no dead letters; the flush is faster than the 14.8 s
+  baseline but short of the "few seconds" first expected.
+- Set `WRITE_BATCH_SIZE=16` (now 64, see below) and `WRITE_WORKER_CONCURRENCY=4` (one per
+  Diligence Room specialist) on the hosted core. Both are built and tested (WQ-1b #291, WQ-1a #301) and off by default. With
+  spaCy, the worker already serialises extraction across groups.
+- **When.** This can happen before PF-1a.
+- **Verify.** Run the Diligence Room live and check:
+  - `flush:specialists` (14.8 s on 2026-11-20) drops to a few seconds;
+  - `/health` shows the `write_many.*` timers;
+  - there are zero dead letters.
+
+  Then follow WQ-1's rollout note: remove the demo's flush-cap workarounds only after a clean run.
+- Whether to make 16 / 4 the defaults in `config.py` is a separate decision.
+
+**Result (2026-11-26, one live run on a hard-reset room).** Verdict "pass", 10 contradictions,
+about 100 claims.
+
+| step | 2026-11-20 | 2026-11-26 |
+|---|---|---|
+| specialists (slowest of 4) | 3.8 s | 4.5 s |
+| `flush:specialists` | 14.8 s | 16.6 s, drained |
+| consolidate | 0.6 s | 0.7 s |
+| red-team | 12.6 s | 7.6 s |
+| `flush:redteam` | 4.2 s | 4.6 s, drained |
+| synthesis | 20.0 s | 12.3 s |
+
+| check | result |
+|---|---|
+| `write_many.*` timers on `/health` | yes: 11 batched commits, about 9 claims each |
+| `flush:specialists` drops to a few seconds | no |
+| `/health` responsive | 184 checks over 7 minutes, no errors, p95 345 ms, max 1.3 s |
+| zero dead letters | not checked (logs not read) |
+
+The red-team and synthesis changes can't be credited to this work: model response times are part
+of both.
+
+Why the live flush was no faster than the 14.8 s baseline (inferred): that baseline probably
+already had batching on, since at the one-by-one rate WQ-1 measured (about 0.4 writes/s) 104
+claims could not have drained that fast. So "a few seconds" assumed too much.
+
+**Local replay (2026-11-26).** About 100 claims from four agents arriving over 4.5 s, as in the
+live run, into the `arango` queue and write worker through the 90 ms delay proxy: OpenAI
+embeddings, `fake` extractor, scratch database. Drain time runs from the first write to an empty
+queue, two runs per setting. The harness was a one-off script and is not in the repository.
+
+| `WRITE_BATCH_SIZE` | `WRITE_WORKER_CONCURRENCY` | drain |
+|---|---|---|
+| 16 | 1 | 30.0–31.1 s |
+| 16 (hosted setting) | 4 | 16.4–16.8 s |
+| 32 | 4 | 11.1–11.7 s |
+| 64 | 4 | 7.5–7.7 s |
+| 128 | 4 | 7.4–7.7 s |
+
+- **The batch size is the limit.** A batched commit took about 1.4 s whether it held 2 claims or
+  11. A round claims at most `WRITE_BATCH_SIZE` and splits them by agent, so 16 means many rounds
+  of small commits: 8 rounds at 16, 3 at 64.
+- **Concurrency works.** 4 roughly halved the drain, and each round held two to four agents. This
+  corrects the first reading of the live run, that parallel commits helped little.
+- **The first claim goes alone.** An idle worker takes the first write by itself and commits it
+  one by one, about 2.4 s before the next round can start. A short wait before claiming could
+  fix this (code, not built).
+- No dead letters. Some runs had one or two batch calls fail with a write conflict (error 1200)
+  and "succeed" on retry. That retry skipped the entity step, so those batches lost their entity
+  links: a bug, since fixed (graph writes now retry in place).
+- Hosted batches are slower (about 2.2 s against 1.4 s), so expect a longer drain there.
+
+**Hosted run at 64 (2026-11-26, hard-reset room, concurrency 4).** Run with
+`WRITE_BATCH_SIZE=64`. Verdict "pass", 11 contradictions, 104 claims.
+
+| step | batch 16 | batch 64 |
+|---|---|---|
+| specialists (slowest of 4) | 4.5 s | 3.5 s |
+| `flush:specialists` | 16.6 s | 8.3 s, drained |
+| consolidate | 0.7 s | 0.6 s |
+| red-team | 7.6 s | 7.9 s |
+| `flush:redteam` | 4.6 s | 4.6 s, drained |
+| synthesis | 12.3 s | 10.4 s |
+| batched commits | 11 | 7 |
+
+`/health`: 67 checks over 150 s, no errors, p95 329 ms, max 448 ms. One run at each setting.
+The flush is now below the 14.8 s baseline but not yet "a few seconds". A batched commit on
+the hosted core takes seconds (the `write_many` stage p50s sum to about 2.8 s), so the next
+gain would come from fewer database calls per commit.
+
+**Fewer calls per batch (✅ #311).** Episodes, memories and the replay check are one statement, and
+the three edge collections another: 8 database requests per batch become 4 (plus one when a batch
+merges into existing entities). Both statements were checked on a local cluster, in a OneShard
+database and in one with collections on different DB servers: same graph as before, and a write
+conflict in one collection left nothing behind in the others. Local replay through the 90 ms
+proxy, three runs each:
+
+| `WRITE_BATCH_SIZE` | drain before | drain after | per batch commit |
+|---|---|---|---|
+| 16 | 16.6–17.4 s | 13.9–15.2 s | about 1.4 → 1.0 s |
+| 64 | 7.7–9.2 s | 6.9–8.5 s | about 1.7 → 1.3 s |
+
+**Hosted run after #311 (2026-11-26, hard-reset room, batch 64, concurrency 4).** Verdict
+"pass", 11 contradictions, 102 claims, 7 batched commits, both flushes drained, 342 relationship
+edges in the room's graph. One run, against the earlier run at 64.
+
+| | before | after |
+|---|---|---|
+| `flush:specialists` | 8.3 s | 7.8 s |
+| `flush:redteam` | 4.6 s | 4.8 s |
+| record turns (`existing` + `insert` → `insert`), p50 | 99 + 667 ms | 549 ms |
+| write edges (`edges` + `relate` → `edges`), p50 | 200 + 177 ms | 193 ms |
+| `write_many.entities.pool` p50 | 637 ms | 559 ms |
+| `write_many.entities` p50 | 1673 ms | 1547 ms |
+
+`/health`: 67 checks over 150 s, no errors, p95 345 ms, max 426 ms. Excluding the embedding
+calls, the stage p50s add to about 0.3 s less per batch. The flush difference is too small to
+show from one run each. Dead letters and write conflicts: see the log check below.
+
+The largest cost left in a batch is the entity step (about 1.5 s). The candidate fetch within it
+downloads the tenant's entity embeddings on every batch (PF-1h).
+
+**Dead letters (2026-11-26): none.** The deploy logs of the day's nine deployments
+(12:10–19:51 UTC, all three live runs, 341 `/v1/store` requests, all 200) have no
+`write dead-lettered`, `batch commit failed`, `batch hit a write conflict`,
+`graph write still conflicting` or `write worker iteration failed` line, and no other warning or
+error from the core. So no run lost entity links to the conflict bug fixed in #310. The logs
+don't show whether concurrency 4 is in effect.
+
+**Follow-ups (not part of this item).**
+- The demo's flush-cap workarounds (WQ-1 rollout note): reviewed 2026-11-27 after the clean run,
+  and kept. The flush barrier waits at most 30 s and then carries on (#195), which still stops a
+  stuck flush from stalling a durable run; recent flushes took about 8 s or less. The claim caps
+  and model-call timeout (#194) are for a model call that wedged, not for write speed. The core
+  timeouts and the single retry of the briefing read only act when something is slow.
+  `DILIGENCE_SYNC_WRITES` stays off and has not been re-tested.
+- The hosted extractor: ✅ **spaCy since 2026-11-27** (#318). Before that the core ran `fake`
+  (extraction took 0.2 ms and every entity was a `Concept`, including words such as "No" and
+  "Dec"), because the image had no other extractor.
+  - **Image change (#318).** On 21 hand-written demo-style
+    claims, spaCy as it was found 22 of 33 expected name mentions and made entities of dates and
+    figures (41 distinct); with those dropped and a spaced dash read as a sentence break it found
+    29 of 33 (16 distinct), against 33 of 33 for `fake` with junk such as "Note" and "January" (26
+    distinct). In the built image (Python 3.14, arm64, local database, 210 queued writes, two
+    runs) memory after writes was 234–238 MB against 154–188 MB for `fake`, and the flush took
+    1.0–1.1 s against 0.8–0.9 s. The installed environment grows from 151 MB to 341 MB.
+  - **Hosted run on spaCy (2026-11-27, `EXTRACTION_PROVIDER=spacy`, hard-reset room, batch 64).**
+    Verdict "pass", 11 contradictions, 103 claims, both flushes drained. One run, against the last
+    `fake` run (after #313).
+
+    | | `fake` | spaCy |
+    |---|---|---|
+    | entities / relationships in the graph | 80 / 376 | 41 / 83 |
+    | entity types | all `Concept` | 29 organization, 4 person, 4 location, 4 other |
+    | `write_many.entities.extract` p50 per batch | 0.2 ms | 70 ms |
+    | `write_many.entities` p50 per batch | 1400 ms | 1258 ms |
+    | `flush:specialists` | 7.6 s | 5.3 s |
+    | `flush:redteam` | 3.4 s | 3.9 s |
+    | memory just after the run | about 360–390 MB | about 470 MB |
+
+    The first flush isn't comparable: one specialist took 7.2 s (about 2–4 s for the others), so
+    many claims committed before the flush began. Idle memory went from about 277 MB on a fresh
+    `fake` core to 382 MB. `/health`: 67 checks, no errors, p95 296 ms, max 675 ms. The deployment
+    logs (115 `/v1/store` requests) have no warning or error. Memo quality was not compared.
+  - **Decision (2026-11-27): keep spaCy.** The graph is better, not clean: near-duplicates
+    ("Northwind Robotics" and "Northwind", "Brayton & Kell" with and without "LLP"), wrong types
+    (Orion Retail and Ridgeline as locations) and non-entities such as "Q&A" and "NRR". Remove the
+    variable to switch back; entities already written stay.
+- Duplicate entities: ✅ **one entity per name** (#320). Names match ignoring case, spacing and a
+  trailing legal suffix, whatever the type, including between new entities in one batch.
+  - On the 41 names of the first spaCy run, with 10 pairs judged to be duplicates: the embedding
+    threshold found 2 with no wrong merge, a Jaro-Winkler score of 0.80 or more (the single-record
+    scorer of `arango-entity-resolution`, reimplemented) 9 with 36 wrong, and this rule 3 with none.
+    Adding short forms that fit only one longer name found 8 with 1 wrong, but at write time that
+    depends on which names have arrived. The library itself was not adopted: it requires
+    GPL-licensed packages and works as a batch pipeline.
+  - **Hosted run after #320 (2026-11-27, hard-reset room).** Verdict "pass", 13 contradictions,
+    102 claims, 39 entities and 82 relationships, **no same-name duplicates**. Flushes 4.6 s and
+    3.4 s, `write_many.entities` p50 1106 ms, no warning, error or write conflict in the logs.
+    One run; timing changes aren't attributed to the rule.
+  - **Still duplicated or noisy:** short forms ("Halcyon", "Northwind", "Ridgeline", "Cole"), a
+    trailing possessive ("Vertex Foods'"), combined names ("Orion and Vertex") and non-entities
+    ("LOI", "NRR"). Merging short forms belongs in a consolidation pass, which first needs a real
+    merge: today's `supersede` retires the loser without moving its edges, so graph retrieval
+    stops using them.
+- Health probes: ✅ **no longer stall** (#321). In that run `/health` didn't answer from 13:28:07
+  to 13:29:09 UTC while other requests were normal. Probes queued on one connection, and the
+  driver retries a timed-out read (a 2 s timeout took 42 s over 12 attempts against a silent
+  server; the hosted timeout is 60 s). Probes now try once with a 3 s timeout, share a check and
+  answer within about 1.5 s. That this explains the hosted stall is inferred; why the call hung is
+  unknown. After the deploy, 10 rounds of `/health` and `/ready` answered in 0.24–0.39 s.
+- Possessives and shorthand: ✅ **filtered** (#323). The spaCy extractor trims a possessive
+  ending and drops a short list of business shorthand.
+  - **Hosted run after #323 (2026-11-27, hard-reset room): failed.** The first batch's memory
+    insert took 60.7 s, the flushes timed out and the red-team agent found no claims. All five
+    batches completed afterwards. No error or warning appeared in the logs and `/health` stayed
+    under 0.5 s. None of the listed possessives or shorthand were in the partial graph. Why the
+    insert hung is unknown.
+- Slow database calls: 🔄 **now logged.** Every failed call, and every call of 5 s or more,
+  says what it was and how it failed; connecting and sending give up after 10 s instead of 60 s
+  (`ARANGO_CONNECT_TIMEOUT`). The failed run's logs had no connect-retry warning, so the shorter
+  timeout is not expected to fix that stall; the next one should show where it happens.
+  - **Hosted run after #324 (2026-11-27, hard-reset room).** Verdict "pass", 11
+    contradictions, 101 claims, 30 entities and 52 relationships. Flushes 7.7 s and 2.7 s,
+    `write_many.insert` p95 1.2 s, no call over 5 s; the stall did not recur. No possessives in
+    the graph; combined names and non-entities remain.
+  - The new logging showed dropped connections: two health-probe calls failed with a connection
+    reset before the run, and during the first flush a query's TLS connection ended early and
+    urllib3 sent it again. Whether dropped connections have anything to do with the stall is not
+    known. urllib3 resends after a TLS error whatever the method, so a write could be sent
+    twice; whether that has happened is not known.
+- Health probes and dropped connections: ✅ **a dropped connection is tried once more.** The probe
+  made one attempt per call, so one reset connection reported the database unreachable. A call
+  that times out is still not repeated, and the probes still answer within about 1.5 s. The same
+  change logs a timed-out `GET` as `ReadTimeout`; #324 logged those as `ConnectionError`.
+  - **Deployed (#325, 2026-11-27).** A connection reset 22 minutes after the deploy logged one
+    failed call and no second, so the second attempt got through.
+  - Right after that deploy the service answered 502 for a few seconds while the app was still
+    starting (about 14 s).
+- Requests sent twice after a dropped connection (reproduced 2026-11-27 with a proxy that
+  drops the connection once the database has answered):
+  - A cursor's next batch: 20 of 30 rows came back, with no error. ✅ **fixed**: it raises
+    instead, or gets the same batch again on an `allow_retry` cursor.
+  - A tool step recorded twice in all ended with `use_count` 3. ✅ **fixed**: the counting
+    writes (entities, relationships, steps) carry an id and ignore a repeat. Refusing the
+    resend would have been worse in the graph pass, where a failed statement loses the turn's
+    entity links.
+  - A resent batch insert reported none of its turns as new, so they got no entity links
+    (found while fixing the above). ✅ **fixed**
+  - A resent queue claim leased further intents and left the first to wait out their lease; a
+    resent enqueue reported a unique constraint violation. ✅ **fixed**
+  - Still possible, and rare: `access_count` twice; a tool step counted again if a worker
+    finishes its intent before the resent enqueue arrives.
+  - **Hosted run after #327 (2026-11-27, hard-reset room).** Verdict "pass", 10
+    contradictions, 99 claims, 29 entities and 58 relationships, no same-name duplicates.
+    Flushes 6.8 s and 2.9 s. One batch insert lost its connection (a TLS error), was sent
+    again and the run completed; whether the database had received the first attempt isn't
+    known.
+- Noisy entities: ✅ **composite names filtered.** A spaced slash separates names, a comma
+  list of multi-word names is split, trailing shorthand is trimmed, and "Management" and
+  "Letter of Intent" are dropped. On a local corpus (the data room's documents, 21 claims in
+  the demo's form and 7 composite examples) distinct entities went from 31 to 24 with no real
+  name lost. Still noisy: "BSD", "SLAM", "RED-TEAM", names joined by "and", and short forms of
+  longer names.
+  - **Hosted run after #328 (2026-11-27, hard-reset room).** Verdict "pass", 13
+    contradictions, 101 claims, 20 entities and 37 relationships (29 and 58 the run before;
+    claims differ between runs, so the rules don't account for all of it). No slash or comma
+    composite, trailing shorthand, or standalone "Management" or "Letter of Intent". Left:
+    "Auditor", "BSD", "SLAM", "RED-TEAM", "Orion and Vertex", and "Northwind" and "Ridgeline"
+    beside their longer names. Flushes 5.0 s and 2.7 s.
+  - As in the run before, a batch insert early in the run failed with a TLS error, was sent
+    again and the run completed. A connection gone stale while idle would explain it; that
+    hasn't been checked.
+- The 60 s stall: ✅ **reproduced, and the likely cause removed.** A connection that goes
+  silent while idle (no reset, no close) followed by a large insert took 63.1 s on the code of
+  the failed run (`2beaaf3`) and succeeded without logging anything: sending timed out after
+  60 s and the driver sent the request again on a new connection. That matches the failed run's
+  60.7 s insert with no error. That it is what happened there is inferred. With #324 the same
+  takes 11.4 s and is logged. Connections idle for over 30 s are now reopened before use
+  (`ARANGO_MAX_IDLE_SECONDS`), and the same test with 35 s idle took 0.7 s. A connection that
+  dies in under 30 s is still left to the timeouts.
+  - **Hosted run after #330 (2026-11-27, hard-reset room).** Verdict "pass", 10
+    contradictions, 105 claims, 20 entities and 40 relationships. Flushes 7.7 s and 2.4 s (the
+    first was 5.0 s the run before; why isn't known). All 177 logged requests returned 200, and
+    no failed or slow database call was logged, including the TLS error on an early batch
+    insert seen in the two runs before. One run, so it doesn't show the stall is gone.
+- 502s while a deploy starts: ✅ **healthcheck set** (2026-11-27). The service had no
+  healthcheck path, and the deploy before the change answered its first probes with 502. It now
+  has `/ready`, with `PORT=8080` (ops.md "Deploys"). In the deploy that applied the setting, 60
+  probes of `/ready` about a second apart all returned 200. That is one deploy, of unchanged
+  code.
+- Short forms ("Ridgeline" beside "Ridgeline Ventures"): ✅ **merge pass built, off by
+  default** (`MERGE_SHORT_FORMS`; DESIGN §12). The proposed rule, same or unknown type, missed
+  that pair (the extractor typed one an object, the other an organization) and merged
+  "Northwind Robotics" into "Northwind Robotics ARR". The rule built ignores types, takes only
+  one-word short names, and counts only longer names whose added words are capitalised and not
+  acronyms. On the 41 names of the first spaCy run it makes 3 merges, 4 once the composite
+  names filtered since #328 are removed, all matching the earlier duplicate list; on the 20
+  names of the last hosted run, 1. Those guards were chosen after seeing these names, so this
+  is not an independent test. "Northwind" stays, as it fits two names.
+  Turned on for the hosted core 2026-11-28. In the first run after the pass logged its count
+  (#334), Dream State returned 200 in 19.5 s and logged `short names merged` with 2. Which two
+  names merged isn't logged, so neither merge has been checked. All logged requests returned
+  200, and no failed or slow database call was logged. Left in that run's graph: "Vertex"
+  beside "Vertex Foods" (created without a salience score, so apparently after the pass),
+  "CFO Marcus Cole" beside "Marcus Cole", the cut-off "Northwind (Series", and "a Letter of
+  Intent".
+  Followed up the same day with the merge report (`/v1/entities/merges`, #336) and the name
+  fixes (#335). The report showed only one of that run's two merges until #338; with it, both
+  showed. "Ridgeline" into "Ridgeline Ventures" is right by its sample sentence. "Halden"
+  into "Halden Technical Advisory" had no sample; it is judged right because the demo's
+  source documents have one Halden. In a later run with the name fixes deployed, Dream State
+  returned 200 in 13.1 s and logged 1 merge, "Ridgeline" into "Ridgeline Ventures", right by
+  its sample; all logged requests returned 200, with no failed or slow database call. None of
+  "a Letter of Intent", "Northwind (Series" or "CFO Marcus Cole" appeared. That is one run on
+  newly written agent text, which may not have had the wording behind them. Still odd:
+  "Northwind Robotics Halcyon Grocers" (two names run together), "Orion and Vertex", "Halden"
+  again (no salience score, so apparently written after the pass), and "Halden" and "Orion
+  Retail" typed as locations.
+
+### PF-1c — Stop returning embeddings from the retrieval arms (PR 2)  ✅ #304
+
+- Remove `embedding: doc.embedding` from `_BM25_QUERY`, `_FACT_BM25_QUERY`, `_FACT_VECTOR_QUERY`,
+  `_VECTOR_QUERY`, `_GRAPH_QUERY` and `_SUCCESSORS` in `retrieve/search.py`.
+- `_mmr` is the only reader. When `lambda < 1.0`, load the fused candidates' embeddings by key in
+  one query before MMR. At 1.0, fetch nothing.
+- **Tests.**
+  - Arm rows carry no `embedding`.
+  - At λ=1.0, results for a fixed query set (keys and order) are identical to before.
+  - `test_mmr` passes, and a λ=0.5 retrieve still diversifies.
+- **Acceptance.**
+  - ≤ 0.3 MB per retrieve on bench_fresh (was 5.6 MB).
+  - Lower bm25 and vector p50s. Through the proxy: bm25 154 → ~122 ms and vector 194 → ~156 ms.
+    The proxy adds no bandwidth limit, so a real WAN saves more.
+- **Optional, measure first.** `orjson` as python-arango's `deserializer`. After this item, read
+  payloads are small, so it only matters on the write path (PF-1h).
+- **Size.** S.
+
+### PF-1d — Cache the vector-index state, and skip the query embedding when it is unused (PR 2)  ✅ #304
+
+- **Cache** (`schema/collections.py`):
+  - Cache `has_vector_index` per (database, collection) for 60 s.
+  - Cache a below-threshold "deferred" answer for the same 60 s, which also drops the `count()`
+    call.
+  - After a failed `add_index` (`IndexCreateError`), wait 10 minutes before trying again, and log
+    the failure once.
+  - `drop_vector_index` and a successful `add_index` clear the entry.
+  - Guard the cache with a lock.
+- **Readers.** The cache serves retrieval's `vector_check`, entity resolution's `_use_ann` on every
+  write, and `/health`.
+- **Skip the embedding.** In `_retrieve_impl`, read the cached state before embedding the query.
+  If the vector arm is off and fact keys are off, don't embed (lite mode only; HyDE and multihop
+  are unchanged). On the hosted core this removes an embedding API call (~300–700 ms) from every
+  uncached query.
+- **Tests.**
+  - Two retrieves make one index lookup.
+  - A patched `add_index` that raises is attempted once per backoff window.
+  - After a drop, the next retrieve sees no index (the existing `test_vector` cases).
+  - A perf invariant: no embed call when the vector arm is off.
+- **Acceptance.** `vector_check` p50 < 1 ms once the cache is warm.
+- **Size.** S.
+
+### PF-1c + PF-1d result (2026-11-25, `bench_fresh`)
+
+Against `main` (with PF-1a), same session, 90 ms proxy for the timings:
+
+| | `main` | PF-1c+d | Target |
+|---|---|---|---|
+| Database bytes per retrieve (median of 100) | 6.66 MB | 0.31 MB | ≤ 0.3 MB |
+| `bm25` p50 | 238 ms | 121 ms | ~122 ms (from 154) |
+| `vector` p50 | 329 ms | 263 ms | ~156 ms (from 194) |
+| `vector_check` p50 | 97 ms | 0.0 ms | < 1 ms |
+| Single retrieve p50 | 794 ms | 578 ms | |
+| 8 concurrent retrieves, wall p50 | 1099 ms | 811 ms | |
+| `/health` p95 under that load | 235 ms | 114 ms | |
+
+The byte target was missed by 0.01 MB (max 0.44 MB). The stage p50s are taken under concurrent
+load, so compare the two columns with each other, not with the scoped numbers; `vector` did not
+reach its scoped value. Top-k results over 100 queries differ between `main` and this change in 5–6
+queries, and between two runs of the same code in 6–11; every query that differed across versions
+also varied between runs of one version. The query-embedding skip is covered by tests, not by these
+timings (the index is trained and the queries cached).
+
+As built: `ensure_vector_index` stays uncached (ops and tests); request paths call
+`vector_index_ready`. If a cached "ready" is wrong because another process dropped the index, that
+retrieve clears the cache and answers without the vector arm.
+
+### PF-1e — Fewer round trips per request (PR 3)  ✅ #305
+
+1. **Write access after the response.** The API passes an `access_sink` to `retrieve` / `prime`,
+   and the handler runs `reset_access` as a FastAPI background task on its own leased handle.
+   Library callers (eval, LangChain, CrewAI) keep today's synchronous write. This saves one round
+   trip per retrieve. The trade-off: an access update can land a few ms after the response, or be
+   lost if the process dies first. That is acceptable for a decay signal.
+2. **One embedding call per one-by-one write.** `store()` embeds the turn, then `write_entities`
+   embeds the entity names in a second call. Instead, run extraction first and embed
+   `[content, *names]` in a single `embed_batch_cached` call. Keep today's failure behaviour: if
+   extraction fails, the memory is still stored. This saves one embedding round trip (~250 ms) on
+   `sync` writes and when `WRITE_BATCH_SIZE=1`. `store_many` already batches.
+3. **Run BM25 and vector in parallel.** When the vector arm is on, run the BM25, vector and fact arms
+   at the same time, each on its own leased handle. Graph still waits for their seeds. This only
+   helps self-hosted deployments, because a database without vector indexes has no vector arm. Library callers
+   without a pool keep the sequential path.
+
+- **Tests.**
+  - Perf invariant: one embed call per write (`embed_calls == 0`, `batch_calls == 1`).
+  - With the vector arm on and a patched delay, a retrieve's arm time is about the max of the
+    arms, not their sum.
+  - `access_count` still increments (the test waits for the background task).
+- **Acceptance.** On the proxy: retrieve p50 ≤ ~0.5 s with the vector arm on (from 1.1 s), and
+  one-by-one write p50 down by ~250 ms.
+- **Considered and deferred.** Merging BM25 and graph into one AQL query would save one more round
+  trip on the hosted core, but it loses per-arm failure isolation and per-arm stage timings. Revisit
+  once the hosted numbers are in.
+- **Size.** M.
+- **As built.**
+  - The access write runs as a background task on the request's own handle, not a second lease.
+    From FastAPI 0.118 `get_db` releases after background tasks, so a second lease would have let
+    requests that hold every handle wait on each other.
+  - The parallel arms use a separate pool and thread pool (`ParallelArms`, up to
+    `ARANGO_POOL_SIZE` connections), for the same reason. The first arm runs on the request's
+    handle.
+- **Result (2026-11-26, 90 ms proxy, `bench_fresh`, vector arm on).** Two runs of `main` and four
+  of this change; queries were embedding-cached.
+
+  | | `main` | PF-1e | Target |
+  |---|---|---|---|
+  | Single retrieve p50 | 596–604 ms | 344–406 ms | ≤ ~500 ms |
+  | 8 concurrent retrieves, wall p50 | 726–815 ms | 446–785 ms | |
+  | One-by-one write p50 (24 writes) | 1181–1208 ms | 989–1064 ms | ~250 ms less |
+  | 24 one-by-one writes, total | 37.3–37.8 s | 33.3–34.4 s | |
+
+  The write target was missed: the p50 fell about 160 ms. Only 16 of the 24 test turns had
+  entities, and only those made a second embedding call. Concurrent wall time is noisy; one run
+  had a 2.6 s worst round (main's worst was 0.9 s), probably first-use connection setup in the arm
+  pool.
+
+### PF-1g — More processes (later, only if PF-1a–e are not enough) (PR 4)
+
+- **When.** Python CPU per retrieve is ~51 ms, so one process tops out around 20 retrieves/s on
+  the GIL. Add processes only if hosted load approaches that.
+- **How.** Set `WEB_CONCURRENCY=N` (uvicorn reads it, so the Dockerfile doesn't change), or add
+  more replicas.
+- **Prerequisites, in the same PR:**
+  - `WRITE_QUEUE_BACKEND=arango` (already set on the hosted core). With the in-memory queue, each process
+    has its own queue, so `/v1/flush` on one process can't see writes queued on another. Startup
+    refuses `WEB_CONCURRENCY > 1` with the memory backend.
+  - A migration lock. When two processes start together, both run migration 1, and one fails
+    startup with a 409 lock timeout (seen 2026-11-25). `run_migrations` should take a lease on the
+    version document, and the other process wait until the version is current.
+  - Rate limits are per process unless `REDIS_URL` is set. The query cache is per process, which
+    is fine.
+- **Docs.** The `ops.md` scaling section.
+- **Size.** S–M.
+
+### PF-1h — Entity resolution fetches the tenant's entity vectors on every write  ✅ #313
+
+- **What happens.** Without the entity ANN index, `write_entities` / `write_entities_many` resolve
+  against `_FETCH_EXISTING`, which returns every entity in the tenant with its embedding, once per
+  write (or per batch). On a database without vector indexes there is never an ANN index, so this always happens. The
+  payload grows with the tenant.
+- **Measured (2026-11-26, 90 ms proxy, 1536 dimensions, 30 new names, match included).** Scoring
+  in AQL (`COSINE_SIMILARITY`, the fix first proposed) was compared with keeping the vectors in
+  the core:
+
+  | entities in the tenant | fetch all | score in AQL | cache in the core (prototype) |
+  |---|---|---|---|
+  | 75 | 157 ms, 2.5 MB | 169 ms | 103 ms |
+  | 500 | 330 ms, 16 MB | 208 ms | 111 ms |
+  | 2,000 | 1128 ms, 65 MB | 387 ms | 230 ms |
+  | 5,000 | 2913 ms, 163 MB | 770 ms | 555 ms |
+
+  The proxy limits no bandwidth, so a real network makes "fetch all" worse.
+- **Built: the cache** (`ingest/vector_cache.py`, `ENTITY_VECTOR_CACHE_MB`, default 64). The scan
+  returns an embedding only when the core doesn't hold one with the same stamp (model, version,
+  re-embed time). Matching is unchanged and exact. Chosen over AQL scoring for speed at every
+  size and no added database load; the cost is core memory and a first scan after a restart that
+  still downloads everything.
+
+  | entities | cache off | first scan | later scans | held |
+  |---|---|---|---|---|
+  | 75 | 158 ms, 2.5 MB | 159 ms | 105 ms, 0.01 MB | 0.9 MB |
+  | 500 | 323 ms, 16 MB | 342 ms | 113 ms, 0.05 MB | 6.2 MB |
+  | 2,000 | 1139 ms, 65 MB | 1014 ms | 150 ms, 0.19 MB | 25 MB |
+  | 5,000 | 2909 ms, 163 MB | 3442 ms | 169 ms, 0.47 MB | 62 MB |
+
+- **Scope.** Batched writes only. The one-by-one write path still fetches everything.
+- **Hosted run after #313 (2026-11-26, hard-reset room, batch 64, concurrency 4 as set).**
+  Verdict "pass", 10 contradictions, both flushes drained, 376 relationship edges. One run,
+  against the run after #311.
+
+  | | before | after |
+  |---|---|---|
+  | claims / batched commits | 102 / 7 | 107 / 8 |
+  | `flush:specialists` | 7.8 s | 7.6 s |
+  | `flush:redteam` | 4.8 s | 3.4 s |
+  | `write_many.entities.pool` p50 | 559 ms | 466 ms |
+  | `write_many.entities` p50 | 1547 ms | 1400 ms |
+
+  `/health`: 67 checks over 150 s, no errors, p95 280 ms, max 452 ms. The run's deployment logs
+  (118 `/v1/store` requests) have no warning or error, write conflict or dead letter.
+- A small gain, as expected for a room of about 80 entities, and one run each can't separate it
+  from normal variation; the faster second flush isn't attributed to the cache. The candidate
+  fetch still takes 466 ms with little to download. Why is not yet known (the timer also covers
+  the vector-index check).
+
+**Order.**
+- PF-1b now (config only).
+- In code, PF-1a first.
+- PF-1c and PF-1d next, together in one PR. They don't depend on PF-1a, but they are measured on
+  top of it.
+- PF-1e after PF-1a, since it needs the leased handles.
+- PF-1g and PF-1h only if their measurements call for them.
+
+**Expected end state (estimate, not measured).**
+- Hosted retrieve: two round trips (bm25 and graph), no query embedding, no index check, and the
+  access write after the response. Roughly 0.3–0.4 s at 90 ms per call, down from ~0.5–1.5 s.
+  Concurrent requests no longer queue behind each other.
+- Hosted writes: set mostly by the batch size (PF-1b) and the network distance to the database.
+
+**Out of scope.**
+- **A Rust rewrite.** CPU is ~5% of request time, and a rewrite would mean leaving spaCy,
+  sentence-transformers and the model SDKs behind.
+- **The cross-encoder reranker's 3.3 s on CPU** for 50 candidates. It is off by default and not in
+  the image, so it is a separate decision if production turns it on.

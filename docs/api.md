@@ -331,6 +331,20 @@ absent or forgotten. Embeddings excluded.
 { "entities": [ { "id": "…", "name": "Alice", "label": "Person", "belief": 0.875, "centrality": 1.0 } ] }
 ```
 
+#### `GET /v1/entities/merges` · *read*
+`?tenant_id=&limit=50` (1–200) → short names merged into longer ones (`MERGE_SHORT_FORMS`),
+newest first, with up to 3 memories on each side to judge a merge by. `samples` used the short
+name: their link was moved by the merge, or their text has it without the longer name.
+`into_samples` use the longer name; either list can be empty. `into_retired_at` is set if the
+longer entity has since been retired. A credential bound to agents sees only their memories,
+and a merge is left out when no memory it can read has the short name in it (or a link the
+merge moved).
+```json
+{ "merges": [ { "id": "…", "name": "Ridgeline", "into_id": "…", "into_name": "Ridgeline Ventures",
+                "into_retired_at": null, "merged_at": "2026-01-01T00:00:00+00:00", "samples": ["then Ridgeline met Orion."],
+                "into_samples": ["Ridgeline Ventures backs Orion."] } ] }
+```
+
 #### `GET /v1/graph` · *read*
 `?tenant_id=` → the **full semantic graph** for visualization — entities
 (**including superseded**, carrying `invalid_at`) + `relates_to`/`Supersedes` edges.
@@ -367,10 +381,12 @@ soft-deprecates `old` (`invalid_at`).
 
 #### `POST /v1/dream` · *write*
 Run Dream State consolidation (§13): review flagged/well-attested entities, confirm
-conflicts → supersede (better-attested survives), distill summaries; circuit breaker.
+conflicts → supersede (better-attested survives), distill summaries; circuit breaker. With
+`MERGE_SHORT_FORMS=true` it first merges short entity names into longer ones (`merged`).
 ```jsonc
 { "ctx": { "tenant_id": "acme", "agent_id": "a", "access_level": "write" } }
-// → { "reviewed": 4, "superseded": 1, "consolidated": 2, "cleared": 0, "breaker_tripped": false }
+// → { "reviewed": 4, "superseded": 1, "consolidated": 2, "cleared": 0, "breaker_tripped": false,
+//     "memories_superseded": 0, "merged": 0 }
 ```
 
 #### `POST /v1/salience` · *write*

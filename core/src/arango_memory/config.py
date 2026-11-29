@@ -48,6 +48,17 @@ class Settings(BaseSettings):
     # may be a CA-bundle path. Ignored for plain-http local connections.
     arango_tls_verify: bool = True
     arango_request_timeout: int = 60
+    # Opening a connection and sending the request get their own, shorter limit; waiting for the
+    # answer keeps the one above. A failed connect or send is tried again.
+    arango_connect_timeout: float = Field(default=10.0, gt=0)
+    # Log any database call that takes at least this long (0 = don't). Failures are always logged.
+    arango_slow_call_seconds: float = Field(default=5.0, ge=0)
+    # A pooled connection idle for longer than this is reopened before use, since a proxy or
+    # load balancer may have dropped it without saying so (0 = reuse regardless).
+    arango_max_idle_seconds: float = Field(default=30.0, ge=0)
+    # Database connections the API leases to concurrent requests (the durable write queue
+    # keeps a second pool of the same size). A request past the limit waits for one.
+    arango_pool_size: int = Field(default=16, ge=1, le=128)
 
     # Embeddings
     openai_api_key: str | None = None
@@ -135,6 +146,11 @@ class Settings(BaseSettings):
     # Cap on the memories one distillation reads (most recent first), so a heavily
     # mentioned entity can't push an unbounded prompt at the LLM.
     dream_distill_max_mentions: int = Field(default=20, ge=1)
+    # Dream State merges a one-word name into the one longer name that begins with it
+    # ("Ridgeline" → "Ridgeline Ventures"; the added words capitalised, not acronyms), whatever
+    # the types; later writes of the short name follow. No LLM call. Off by default: a short
+    # name can be a different thing.
+    merge_short_forms: bool = False
     # GX-2 memory-level fact supersession: Dream State links a memory to the older statements
     # it updates (`superseded_by`/`valid_to`, nothing hidden), and retrieval ranks the current
     # statement above a stale one it retrieved. One LLM call per new memory that has candidates.
@@ -187,7 +203,7 @@ class Settings(BaseSettings):
     # at more per-query DB work. Default 100 keeps the common (given-context) path cheap.
     candidate_pool: int = Field(default=100, ge=1)
     # Append the Dream State summaries of the entities the hits mention to the retrieved
-    # context (Graphiti's ENTITIES section). Shares max_memory_tokens with the memories.
+    # context. Shares max_memory_tokens with the memories.
     # Off by default until measured; needs a Dream State pass to have written summaries.
     retrieve_entity_summaries: bool = False
     # Neighbour expansion: also inject the turns within this many positions of each hit, in
@@ -231,7 +247,7 @@ class Settings(BaseSettings):
     rrf_vector_weight: float = Field(default=1.0, ge=0.0, le=1.0)
     # RRF weight of the BM25 arm — the reference relevance ranker, so 1.0 by default. Rarely
     # changed in production; exposed so a benchmark can isolate a single arm (e.g. set it to 0
-    # for a vector-only "VectorDB" baseline in the recall-vs-scale curve, HX-2).
+    # for a vector-only "VectorDB" baseline in the recall-vs-scale curve, RCV-1).
     rrf_bm25_weight: float = Field(default=1.0, ge=0.0, le=1.0)
     # Faiss IVF partitions (DESIGN.md §7). Keep well below the corpus size — IVF
     # trains one centroid per list, so `n_lists ≪ docs` (see `vector_train_factor`).
@@ -254,6 +270,9 @@ class Settings(BaseSettings):
     # tenant, so its cost grows with *other* tenants' entities; the scan's cost is the tenant's
     # own (1536-dim: ~0.5s at 1.5k, ~1.9s at 5k). 0 = always ANN once the index is warm.
     entity_resolution_scan_max: int = Field(default=5000, ge=0)
+    # PF-1h: memory for entity embeddings the batched write keeps between scans, so a scan
+    # downloads only the new ones (about 12 KB per entity at 1536 dims). 0 = off.
+    entity_vector_cache_mb: int = Field(default=64, ge=0)
     # Graph expansion (DESIGN.md §9 stage 4): relates_to hops from seed entities (3 max).
     graph_hops: int = Field(default=2, ge=0, le=3)
     # SC-1c: cap on the `relates_to` neighbours the graph arm expands, so a hub in a dense
@@ -334,6 +353,10 @@ class Settings(BaseSettings):
     # `store_many` per tenant+agent group, one ack). 1 = one `store()` per intent (the default).
     # Higher cuts the DB round trips per write (~25 → a handful per batch); see ROADMAP WQ-1.
     write_batch_size: int = Field(default=1, ge=1, le=256)
+    # How many tenant+agent groups one round of claimed intents may commit at the same time.
+    # 1 = serial (the default). Each agent's writes still go in order on one thread; the groups of
+    # different agents run in parallel, each on its own DB connection. See ROADMAP WQ-1a.
+    write_worker_concurrency: int = Field(default=1, ge=1, le=16)
     # Abuse limits (DESIGN.md §17). Request-size cap is always on (a memory turn is
     # far smaller than 1 MiB); rate limiting is opt-in (0 = off — the dev/CI default).
     max_request_bytes: int = Field(default=1_048_576, ge=1)

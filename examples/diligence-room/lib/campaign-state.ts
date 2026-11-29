@@ -61,6 +61,8 @@ export interface WarState {
   agents: Record<RoleId, AgentState>;
   disputes: Dispute[];
   memo?: Memo;
+  /** The failure message of each errored phase (e.g. "no claims in shared memory — …"). */
+  errors: Partial<Record<Phase, string>>;
 }
 
 /** Map a phase name to the agent it belongs to (flush/consolidate belong to no agent). */
@@ -82,6 +84,7 @@ export function initialWarState(): WarState {
       AgentState
     >,
     disputes: [],
+    errors: {},
   };
 }
 
@@ -117,7 +120,11 @@ export function reduceCampaign(state: WarState, ev: CampaignEvent): WarState {
           agents[nextRole] = { ...agents[nextRole], status: "running" };
         }
       }
-      return { ...state, run: "running", phases, agents };
+      const errors =
+        ev.step.status === "error" && ev.step.detail
+          ? { ...state.errors, [phase]: ev.step.detail }
+          : state.errors;
+      return { ...state, run: "running", phases, agents, errors };
     }
     case "disputes":
       return {
@@ -139,4 +146,13 @@ export function reduceCampaign(state: WarState, ev: CampaignEvent): WarState {
     default:
       return state;
   }
+}
+
+/**
+ * Whether to show the "memo ready" notice: the run finished with a memo, and the viewer has
+ * neither opened it nor dismissed the notice. The memo never opens by itself — it would cover
+ * the contradictions the viewer is still reading — so this notice is how they find out it's done.
+ */
+export function memoNoticeVisible(state: WarState, memoOpen: boolean, dismissed: boolean): boolean {
+  return state.run === "done" && Boolean(state.memo) && !memoOpen && !dismissed;
 }

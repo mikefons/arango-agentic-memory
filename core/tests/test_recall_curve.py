@@ -1,4 +1,4 @@
-"""HX-2 recall-vs-corpus-size curve harness + the rrf_bm25_weight arm knob."""
+"""RCV-1 recall-vs-corpus-size curve harness + the rrf_bm25_weight arm knob."""
 
 from __future__ import annotations
 
