@@ -1210,7 +1210,7 @@ def _retrieve_impl(
         with t.stage("supersession"):
             selected = _supersession(db, selected, k, tenant_id=tenant_id,
                                      agent_ids=agent_ids, as_of=as_of_key)
-    # Entity summaries (Graphiti's ENTITIES section) take up to the semantic tier's share of
+    # Entity summaries take up to the semantic tier's share of
     # the budget first; the memories fill the rest, so the total stays within max_memory_tokens.
     entities, entity_tokens = "", 0
     if settings.retrieve_entity_summaries if entity_summaries is None else entity_summaries:

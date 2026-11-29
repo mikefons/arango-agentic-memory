@@ -177,8 +177,6 @@ are versioned together and released from this repository.
     `disabled` (Opus 5.5, Sonnet 5.5).
   - The `anthropic` floor rises to `>=0.47.0`, the first SDK version with the `thinking` parameter.
   - The diligence-room demo defaults to `claude-haiku-5-5`.
-  - The Graphiti benchmark runner stays on Haiku 4.5, because graphiti-core sends `temperature`,
-    which Haiku 5.5 rejects.
   - Benchmark figures recorded before this change (LongMemEval 0.633, GX-2's 0.659) used Haiku
     4.5 as answerer and judge. Re-baseline before comparing.
 

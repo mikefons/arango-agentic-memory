@@ -54,7 +54,7 @@ Status: ✅ shipped · 🔄 built, merge pending · ✖ closed (won't do). Unmar
 | 20 | MCP-3 | Legacy HTTP+SSE transport — ✖ closed, won't do (no client needs it) | S | #255 |
 | 21 | IMG-1 | Move the image to a newer Python ✅ — 3.14; Grype exception removed | S | — |
 | 22 | OBS | Obsidian adapter: vault ingestion, plugin, example vault (OBS-1–3) | L | — |
-| 23 | GX-1 | Entity summaries in `/v1/retrieve` (Graphiti's ENTITIES section) 🔄 — built in #266, off by default; **benchmark deferred** | S | — |
+| 23 | GX-1 | Entity summaries in `/v1/retrieve` 🔄 — built in #266, off by default; **benchmark deferred** | S | — |
 | 24 | GX-2 | Memory-level fact supersession + `as_of` retrieval (the scoped newness signal RQ-3 called for) 🔄 — built, off by default | L | — |
 | 25 | GX-3 | Fact retrieval arm over typed-relation statements (needs an LLM/GLiREL extractor) | L | GX-2 |
 | 26 | LM-1 | Neighbour expansion: inject the turns next to each hit (`opts.neighbor_turns`) 🔄 — built, off by default; answer accuracy not yet measured | S | — |
@@ -1406,12 +1406,11 @@ both image roles boot healthy, and an MCP round-trip works. CI runs the core job
 
 ---
 
-## GX — Ideas taken from Graphiti (from the 2026-10 comparison, DESIGN §23 rev 97)
+## GX — Retrieval and supersession improvements (from the 2026-10 re-measure, DESIGN §23 rev 97)
 
-Three Graphiti designs aimed at our weakest LongMemEval types (stratified-90, 2026-10-03:
+Three designs aimed at our weakest LongMemEval types (stratified-90, 2026-10-03:
 preference 0.267, multi-session 0.533, temporal 0.600, knowledge update 0.667; overall 0.633).
-We take the designs, not Graphiti's synchronous per-episode LLM pipeline (~$5 per question
-measured). Any LLM work runs batched in Dream State or in the opt-in extraction tier.
+Any LLM work runs batched in Dream State or in the opt-in extraction tier.
 
 ### GX-1 — Entity summaries in the retrieved context  🔄 (code in #266; benchmark deferred)
 
@@ -1529,7 +1528,7 @@ in order:
 
 Original scope note:
 
-Graphiti stores facts with valid/invalid times, and a contradicting fact closes the old one.
+The idea: facts carry valid/invalid times, and a contradicting fact closes the old one.
 RQ-3 found a global newness prior hurts temporal reasoning, but that a newness signal
 scoped to conflicting statements of the same fact is what knowledge-update needs. That is this
 mechanism. Today supersession is entity-level, decided in Dream State
@@ -1539,7 +1538,7 @@ an `as_of` retrieve filter. Measure with the RQ-3 ordering metric plus accuracy.
 
 ### LM-1 — Neighbour expansion  🔄 (built; off by default)
 
-From the LongMemEval assessment (DESIGN §23 rev 104), not from Graphiti. Retrieval ranks single
+From the LongMemEval assessment (DESIGN §23 rev 104). Retrieval ranks single
 turns; the answer to a retrieved question is often in the next turn.
 
 **Built.** `RETRIEVE_NEIGHBOR_TURNS` / `opts.neighbor_turns` (default 0) injects the turns
@@ -1585,7 +1584,7 @@ hundred multi-session questions to settle, so it is closed as won't-do.
 
 ### GX-3 — Fact retrieval arm
 
-Graphiti searches short fact sentences rather than raw turns, which gathers scattered
+Searching short fact sentences rather than raw turns would gather scattered
 multi-session evidence. Our GLiREL/Haiku extractors already produce typed relations, but only as
 graph edges. Scope: render them as fact sentences, embed them, and add a fourth arm to the
 fusion. Only active when an LLM or GLiREL extractor is configured, so the keyless default is unchanged.

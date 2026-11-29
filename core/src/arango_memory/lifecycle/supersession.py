@@ -1,6 +1,6 @@
 """Memory-level fact supersession (GX-2, DESIGN.md §12).
 
-Graphiti closes a fact's validity window when a newer fact contradicts it. Our unit is the
+A newer statement that updates an older one closes its validity window. The unit is the
 memory: a Dream State pass compares each not-yet-checked memory with the older memories of the
 same agent that share an entity with it and read alike (`SUPERSESSION_GATE=entity`) — or, with
 `SUPERSESSION_GATE=similarity`, the nearest ones by embedding alone, or with `anchored`, the
