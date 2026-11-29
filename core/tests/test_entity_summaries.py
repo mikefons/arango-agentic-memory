@@ -1,4 +1,4 @@
-"""Entity summaries in the retrieved context (Graphiti's ENTITIES section, DESIGN.md §23).
+"""Entity summaries in the retrieved context (DESIGN.md §23).
 
 Dream State distills a one-line summary per well-attested entity; retrieval can append the
 summaries of the entities its hits mention, inside the same token budget.

@@ -617,7 +617,7 @@ Dream State confirms contradiction:
     a relation updated while it is being moved can lose that one update.
 - **Memory-level fact supersession (GX-2):** the diagram above is *entity* conflict
   (two entities that are the same thing). A changed *fact* — "Sam lives in Boston", later
-  "Sam moved to Denver" — is handled at the memory level, Graphiti-style but without hiding
+  "Sam moved to Denver" — is handled at the memory level, without hiding
   anything (`lifecycle/supersession.py`, behind `FACT_SUPERSESSION`, default off):
   - **Detect (Dream State, batched):** each not-yet-checked memory is compared with up to 3
     older memories of the same agent that share an entity with it and reach
@@ -1213,9 +1213,9 @@ extractor — but at a real cost (~$45 / 1h wall vs spaCy's keyless seconds), so
 haiku is the accuracy-max option. The run also exercised the #231 fail-soft path (rode through transient
 Anthropic 5xx to 90/90 with no crash). Same answerer/judge-model caveat as above.
 
-**Same-day re-measure + Graphiti head-to-head (rev 97, 2026-10-03).** Run alongside a planned Graphiti
-comparison, the product configuration (spaCy graph + local reranker, `--k 10 --rerank --extract`, OpenAI
-embeddings, Haiku answerer/judge) was re-run on the same stratified-90 slice. It now scores **0.633**:
+**Re-measure (rev 97, 2026-10-03).** The product configuration (spaCy graph + local reranker,
+`--k 10 --rerank --extract`, OpenAI embeddings, Haiku answerer/judge) was re-run on the same
+stratified-90 slice. It now scores **0.633**:
 
 | question-type | product, Aug (LME-1b) | **product, 2026-10-03** | Δ |
 |---|---|---|---|
@@ -1231,33 +1231,9 @@ The gain is **not attributed**: several retrieval changes landed after LME-1b. T
 is the vector-search fix (#236: `n_probe` was never passed, so trained IVF searched one cell, about 30%
 recall loss); others are the entity-resolution fix (#243) and Haiku answerer/judge drift. Treat 0.633 as
 the current number and the LME-1b–1d figures as historical (the haiku-extractor rung was not re-run).
-Results: `core/bench_runs/h2h/` (gitignored).
-
-*Graphiti on our harness* (`core/scripts/graphiti_longmemeval.py`) uses the same questions, answer prompt,
-judge and answerer model, so only the memory system differs, and its rows pair with ours per question.
-Graphiti (graphiti-core 0.30.2) is configured for its best case:
-- one episode per session via `add_episode` (the path with fact invalidation), dated by the session;
-- Haiku 4.5 for extraction;
-- `COMBINED_HYBRID_SEARCH_CROSS_ENCODER` with its local BGE reranker;
-- top 20 facts + 20 entities, rendered in the Zep paper's context template;
-- Neo4j 5.26.
-
-A 2-question pilot measured its ingestion. **One LongMemEval question (~48 sessions) costs Graphiti about
-4.65M input + 73k output LLM tokens, about $5 at Haiku rates, and about 10 minutes**, against **no LLM tokens**
-for our default ingest. Our whole 90-question run, including the answer and judge calls, took 18 minutes
-at concurrency 3. The full Graphiti run (≈ $450, ≈ 4 h) was **not run** (owner's call on cost), so there
-is **no accuracy comparison**. The runner is checkpointed and ready if one is wanted. Graphiti's published
-numbers (Zep paper: 63.8% gpt-4o-mini / 71.2% gpt-4o on the full LongMemEval-S) use a different sample,
-weighting and models, so they are not comparable to ours.
-
-Three integration breaks had to be fixed to run Graphiti at all; all are recorded in the runner:
-- FalkorDB's current image (6.x, used by Graphiti's own compose file) rejects its full-text index query;
-- `graphiti-core[anthropic]` resolves to `anthropic` 1.x, which rejects the `temperature` argument it sends
-  (pinned to 0.111.0, from Graphiti's lockfile);
-- its BGE reranker's concurrent `predict` crashes on Apple MPS (serialized, the same fault as our #253).
 
 **GX-2 memory-level supersession — knowledge-update ordering (rev 98, 2026-10-04).** The
-Graphiti-inspired supersession pass (§12) was measured on the RQ-3 knowledge-update set
+supersession pass (§12) was measured on the RQ-3 knowledge-update set
 (`bench_runs/ku_test.json`, 52 questions, 44 with ordering defined). The run used the product retrieval
 configuration (spaCy graph + reranker) and one ingest per question, with Dream State supersession only
 (distillation off). It was `--retrieval-only`, so no answer or judge calls. Cost was about $2.50 in
@@ -1541,7 +1517,7 @@ an estimated $4: about 63 distill calls and 48 verdict calls per question, about
 | `replace+supersession` | 0.656 | +2 / −1, p = 1.00 | **0.933** | 0.400 | 0.867 | 0.200 | 0.867 | 0.667 |
 | `replace+entities+supersession` | 0.656 | +4 / −3, p = 1.00 | 0.933 | 0.400 | 0.867 | 0.200 | 0.867 | 0.667 |
 
-No answer failed. The baseline (0.644) is the new Haiku 5.5 reference. The h2h run's 0.633 used
+No answer failed. The baseline (0.644) is the new Haiku 5.5 reference. The rev 97 run's 0.633 used
 Haiku 4.5 as answerer and judge, with no Dream pass.
 
 - **Entity summaries (GX-1)** gain in four types: multi-session +2; knowledge-update,

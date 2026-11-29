@@ -203,7 +203,7 @@ class Settings(BaseSettings):
     # at more per-query DB work. Default 100 keeps the common (given-context) path cheap.
     candidate_pool: int = Field(default=100, ge=1)
     # Append the Dream State summaries of the entities the hits mention to the retrieved
-    # context (Graphiti's ENTITIES section). Shares max_memory_tokens with the memories.
+    # context. Shares max_memory_tokens with the memories.
     # Off by default until measured; needs a Dream State pass to have written summaries.
     retrieve_entity_summaries: bool = False
     # Neighbour expansion: also inject the turns within this many positions of each hit, in
