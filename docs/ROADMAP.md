@@ -39,7 +39,7 @@ Status: ✅ shipped · 🔄 built, merge pending · ✖ closed (won't do). Unmar
 | 5 | MA-5 | Handoff eval (A writes → B retrieves, scored) ✅ | M | MA-1, MA-2 |
 | 6 | MA-6 | Docs: multi-agent orchestration guide ✅ | S | MA-1..3 |
 | 7 | MA-7 | Per-agent key binding + insight-tier write protection ✅ | S | — |
-| 8 | MA-8 | Vector-index reliability + resume P1 benchmark ✅ (infra; the run itself is user-executed) | M | — |
+| 8 | MA-8 | Vector-index reliability + resume P1 benchmark ✅ (infra) | M | — |
 | 9 | RQ-1 | Multi-hop query decomposition / iterative retrieval ✅ — opt-in, benchmark-dependent (helps on MuSiQue) | L | — |
 | 10 | BX-1 | Benchmark expansion: MuSiQue multi-evidence dataset + metric ✅ | M | — |
 | 11 | RQ-2 | Close the retrieval-content gap (diagnostic → cross-encoder reranker) ✅ — +0.135 recall | L | — |
@@ -49,7 +49,7 @@ Status: ✅ shipped · 🔄 built, merge pending · ✖ closed (won't do). Unmar
 | 15 | RT-1 | Expose `candidate_pool` as a config + API knob (open-corpus tuning) ✅ | S | — |
 | 16 | RQ-3 | Rerank scoring: replace vs rank-blend vs event-time-aware (paired LongMemEval) ✅ — **replace stays** | M | RQ-2b, IN-4 |
 | 17 | CW-1 | Port the CrewAI shim to crewai ≥ 1.10 unified memory ✅ — hybrid backend + paired embedder | M | — |
-| 18 | MCP-1 | MCP OAuth authorization flow 🔄 — built in #262, merging after the v0.1.0 tag | M | #255 |
+| 18 | MCP-1 | MCP OAuth authorization flow 🔄 — built in #262, not yet merged | M | #255 |
 | 19 | MCP-2 | Packaged MCP HTTP deployment ✅ — one image runs core or MCP; recipes; hosted service not deployed | S | #255 |
 | 20 | MCP-3 | Legacy HTTP+SSE transport — ✖ closed, won't do (no client needs it) | S | #255 |
 | 21 | IMG-1 | Move the image to a newer Python ✅ — 3.14; Grype exception removed | S | — |
@@ -740,9 +740,9 @@ Tests: `test_authz_agents.py` + JWT-parity cases (all in-process, CI-gated). Doc
 ## MA-8 — Vector-index reliability + resume P1 benchmark
 
 **Problem.** The brain's retrieval quality is its IQ, and the vector arm is currently
-the weak leg: the P1 LoCoMo run is paused on a still-undiagnosed `retrieve degraded`
-(see memory: `benchmark-run-state`), and the live demo's vector arm is degraded because
-ArangoGraph can't pass `--vector-index`. Real-embedding quality is demonstrated nowhere.
+the weak leg: the P1 LoCoMo run is paused on a still-undiagnosed `retrieve degraded`,
+and the vector arm is also degraded on a managed database that can't pass
+`--vector-index`. Real-embedding quality is demonstrated nowhere.
 
 **Scope (bundles the three improvement PRs already identified while troubleshooting).**
 1. **Compose hardening:** raise `vm.max_map_count` automatically (privileged init
@@ -756,7 +756,7 @@ ArangoGraph can't pass `--vector-index`. Real-embedding quality is demonstrated 
 4. **Resume the benchmark** per the saved checklist (clean single arango, mmap fix,
    `down -v`, n_lists=16, capture the real AQL error if it persists) → complete the
    §23 lite run, record results in DESIGN.
-5. **Managed-deploy note:** document the ArangoGraph limitation and the supported
+5. **Managed-deploy note:** document the managed-database limitation and the supported
    posture (BM25+graph lite mode) in `ops.md` / `orchestration.md`.
 
 **Files.** `docker-compose.yml`, `core/src/arango_memory/eval/*.py`,
@@ -767,15 +767,15 @@ DESIGN §7/§23.
 MODE=lite` completes without manual sysctl or password surgery; any failure prints a
 real error string; §23 report recorded.
 
-**Shipped (infra + reliability; the run itself is user-executed).** (1) compose
+**Shipped (infra + reliability).** (1) compose
 `sysctl-init` raises `vm.max_map_count` before arangod; (2) the eval/ops CLIs call
 `configure_logging()` and the degrade path now logs `str(exc)` (the real AQL reason), not
 just the class name; (3) `vector_n_lists` 256→**64** + new `vector_train_factor` (**40**)
 defers index creation to `n_lists × factor` docs via `vector_training_threshold`, so IVF
 centroids train on enough points; (4) `/health` reports `vector: trained|deferred|unknown`;
 (5) `ops vector-diag` surfaces the raw failure; docs cover the `n_lists ≪ corpus` rule, the
-rebuild-needed-on-`n_lists`-change gotcha, the resume checklist, and the ArangoGraph
-BM25+graph posture. **Deferred (needs the user's machine):** the actual LoCoMo §23 run +
+rebuild-needed-on-`n_lists`-change gotcha, the resume checklist, and the managed-database
+BM25+graph posture. **Deferred:** the actual LoCoMo §23 run +
 recording results — everything above de-risks it. All CI-gated (338 core tests pass,
 including new threshold/health/diag coverage).
 
@@ -1351,17 +1351,16 @@ server; HTTP mode today is a `pip install "arango-memory[mcp]"` + run-it-yoursel
 
 **Scope.** Include the `mcp` extra in the image (or publish a second tag) so the same image can run
 `python -m arango_memory.mcp --transport http --host 0.0.0.0 --allowed-hosts …`; document a
-reverse-proxy/TLS recipe; optionally add it as a Railway service beside the live core (needs the
-core in enforced mode — it is — and a public `--allowed-hosts`).
+reverse-proxy/TLS recipe; optionally run it as a second service beside the core (needs the
+core in enforced mode and a public `--allowed-hosts`).
 
 **Outcome.** The image now syncs the `mcp` extra (+1.5 MB; runtime + `mcp` audits clean), so one
 image runs the core (default command) or the MCP server
 (`python -m arango_memory.mcp --transport http`). Along the way: the venv goes first on `PATH` (bare
 `python` in the container was the base image's), the healthcheck URL is configurable, the MCP HTTP
 server has an unauthenticated `/health`, and its port falls back to `PORT`. There is a
-`docker compose --profile mcp` service, Caddy TLS + Railway recipes in `docs/adapters/mcp.md`, and a
-CI smoke test of the MCP role. **Not done:** actually deploying a hosted MCP service beside the live
-core — that's an infrastructure decision, left to the owner.
+`docker compose --profile mcp` service, Caddy TLS + platform recipes in `docs/adapters/mcp.md`, and a
+CI smoke test of the MCP role. **Not done:** deploying a hosted MCP service.
 
 ### MCP-3 — Legacy HTTP+SSE transport (conditional)  ✖ closed — won't do
 
@@ -1426,7 +1425,7 @@ arango-memory-longmemeval lme.json --rerank --extract --dream \
   --checkpoint bench_runs/gx1/run.jsonl
 ```
 - **Cost:** ~$25–35 in Haiku (Dream summaries ~250k input tokens/question with the cap, plus
-  answer and judge for both variants) and ~1h. This is a user spend decision.
+  answer and judge for both variants) and ~1h.
 - **Decision rule:** flip the default on if `replace+entities` beats `replace` on accuracy
   (paired McNemar) without losing on single-session types. Record the result in DESIGN §23.
 - **Expectation:** modest. About half of the 11 preference misses are the answerer saying "I
@@ -1553,7 +1552,7 @@ none of the ten stable misses gains evidence.
 
 **Open.**
 - Answer accuracy: three `--answer-only` passes of `replace,replace+neighbors` on both ingests,
-  about $1.20. This is a user spend decision.
+  about $1.20.
 - Whether to turn it on by default depends on that run and on the extra context being worth it.
 - Whole-session expansion reaches more multi-session evidence but needs about 18,000 tokens.
 
@@ -1592,7 +1591,7 @@ fusion. Only active when an LLM or GLiREL extractor is configured, so the keyles
 ### WQ-1 — Multi-worker write queue
 
 **Problem.** The durable write worker (`ingest/worker.py`) is one daemon thread that commits one
-intent at a time. On the hosted core (Railway + ArangoGraph) a commit takes about 2.6 s at p50
+intent at a time. On the hosted core a commit takes about 2.6 s at p50
 (1.5 s on a quiet core), so a burst of N async writes takes about N × 2 s to drain. Every `store`
 caller that does not pass `sync: true` pays this, and `/v1/flush` can only wait for it.
 
@@ -1664,7 +1663,7 @@ not free, and the number has to be measured, not assumed.
 
 A single database call costs about 90 ms (`write.episode` is two calls at 177 ms, `write.memory`
 one at 91 ms). A claim makes about 25 of them one after another, so roughly 2.3 s of the 2.9 s is
-waiting on the network between the Railway core and ArangoGraph, and the embedding calls are the
+waiting on the network between the core and the database, and the embedding calls are the
 other ~15%. Extraction and matching cost nothing (the extractor is cheap and local). The measured
 drain rate agrees: the Diligence Room's flush lines showed 91 and 85 writes still queued after
 30 s, about 0.35–0.4 writes/s.
@@ -1724,7 +1723,7 @@ A→B→C never has a dangling `prev_step_key`; sharded routing is stable; two w
 same intent; shutdown releases leased intents; an injected unique-key conflict retries and
 converges.
 
-**Rollout.** Ship with the defaults at 1. Set `WRITE_BATCH_SIZE=16` on the Railway core, run the
+**Rollout.** Ship with the defaults at 1. Set `WRITE_BATCH_SIZE=16` on the hosted core, run the
 Diligence Room live, and read the flush log lines (`drained` or `N still queued`), the step timings
 and `/health` `write.*`. Remove the demo's flush-cap workarounds only after that run is clean.
 (Reviewed after it and kept: see PF-1b's follow-ups.)
@@ -1736,8 +1735,8 @@ and `/health` `write.*`. Remove the demo's flush-cap workarounds only after that
 ## PF-1 — Request latency: concurrency, payload and round trips
 
 **Why.** Measured 2026-11-25 on `bench_fresh` (a 565-memory tenant, 1536-dim vectors) through a
-TCP proxy that adds the ~90 ms per database call that WQ-1 measured between Railway and
-ArangoGraph. Python's own CPU is about 5% of a request: 51 ms of a 1.1 s retrieve, and 26 ms of
+TCP proxy that adds the ~90 ms per database call that WQ-1 measured between the hosted core
+and its database. Python's own CPU is about 5% of a request: 51 ms of a 1.1 s retrieve, and 26 ms of
 spaCy in a 1.5 s write. The rest is waiting on the database and the embedding API, one call after
 another. That is also why a rewrite in another language is out of scope (see the end).
 
@@ -1745,7 +1744,7 @@ another. That is also why a rewrite in another language is out of scope (see the
 |---|---|
 | Every route handler is `async def` but calls python-arango and the embedding API synchronously, and the image runs one uvicorn process. The core serves one request at a time. | 8 concurrent retrieves: 7.1 s (1.3 s with the handlers in the threadpool). `/health` during them: 7.0 s (0.2 s). |
 | Every retrieval arm returns each row's embedding. Nothing reads them at the default `mmr_lambda=1.0`. | 5.6 MB per retrieve with them, 0.18 MB without |
-| `vector_check` asks the database whether the vector index exists on every retrieve. On ArangoGraph, where vector indexes are not allowed, that is up to 4 calls, including a failed `add_index` once there are 2,560 memories. Entity resolution does the same on `entities` for every write. | 96 ms p50 |
+| `vector_check` asks the database whether the vector index exists on every retrieve. On a managed database that doesn't allow vector indexes, that is up to 4 calls, including a failed `add_index` once there are 2,560 memories. Entity resolution does the same on `entities` for every write. | 96 ms p50 |
 | The access write (`reset_access`) runs before the response is sent. | 101 ms p50 |
 | A one-by-one write makes ~25 database calls and 2 embedding calls. The batch path exists but is off (`WRITE_BATCH_SIZE=1`). | 1.5 s per write. 24 writes: 42.6 s one by one, 3.9 s in batches of 12. |
 
@@ -1774,7 +1773,7 @@ PF-1a, c, d and e leave only bm25 → graph.
   - Built as `DatabasePool.lease()` (`ArangoMemoryClient.pool()`) in `client.py` and passed to
     handlers by a `get_db` dependency. This replaces about 20 `client.db` uses in `api/app.py`.
   - Why a pool rather than `threading.local`: anyio retires a thread after 10 s idle, so
-    per-thread clients would reconnect (TCP + TLS to ArangoGraph) after every quiet spell.
+    per-thread clients would reconnect (TCP + TLS to the database) after every quiet spell.
   - Size: new setting `ARANGO_POOL_SIZE`, default 16. When every handle is out, a request waits
     for one.
   - `/health` and `/ready` keep a handle of their own, so they never wait behind load.
@@ -1809,17 +1808,16 @@ PF-1a, c, d and e leave only bm25 → graph.
   loop, so it holds no thread. Inline commits run one at a time, and so do the maintenance routes
   (they were never written to race each other). `reset_access` ignores write conflicts.
 
-### PF-1b — Turn on batch writes on Railway (config, no PR)  ✅ on at 64
+### PF-1b — Turn on batch writes on the hosted core (config, no PR)  ✅ on at 64
 
-- **Status.** The owner set both variables on the Railway core (reported 2026-11-26). At batch 16
+- **Status.** Both variables are set on the hosted core (2026-11-26). At batch 16
   the flush did not get faster; at 64, the same day, it took 8.3 s, and 7.8 s after #311
   (results below). Closed on 2026-11-26 with no dead letters; the flush is faster than the 14.8 s
   baseline but short of the "few seconds" first expected.
 - Set `WRITE_BATCH_SIZE=16` (now 64, see below) and `WRITE_WORKER_CONCURRENCY=4` (one per
-  Diligence Room specialist) on the Railway core. Both are built and tested (WQ-1b #291, WQ-1a #301) and off by default. With
+  Diligence Room specialist) on the hosted core. Both are built and tested (WQ-1b #291, WQ-1a #301) and off by default. With
   spaCy, the worker already serialises extraction across groups.
-- **Who.** The owner, in the Railway dashboard (no Railway CLI on the dev machine). This can happen
-  before PF-1a.
+- **When.** This can happen before PF-1a.
 - **Verify.** Run the Diligence Room live and check:
   - `flush:specialists` (14.8 s on 2026-11-20) drops to a few seconds;
   - `/health` shows the `write_many.*` timers;
@@ -1845,7 +1843,7 @@ about 100 claims.
 | `write_many.*` timers on `/health` | yes: 11 batched commits, about 9 claims each |
 | `flush:specialists` drops to a few seconds | no |
 | `/health` responsive | 184 checks over 7 minutes, no errors, p95 345 ms, max 1.3 s |
-| zero dead letters | not checked (no access to the Railway logs) |
+| zero dead letters | not checked (logs not read) |
 
 The red-team and synthesis changes can't be credited to this work: model response times are part
 of both.
@@ -1880,7 +1878,7 @@ queue, two runs per setting. The harness was a one-off script and is not in the 
   links: a bug, since fixed (graph writes now retry in place).
 - Hosted batches are slower (about 2.2 s against 1.4 s), so expect a longer drain there.
 
-**Hosted run at 64 (2026-11-26, hard-reset room, concurrency 4).** The owner set
+**Hosted run at 64 (2026-11-26, hard-reset room, concurrency 4).** Run with
 `WRITE_BATCH_SIZE=64`. Verdict "pass", 11 contradictions, 104 claims.
 
 | step | batch 16 | batch 64 |
@@ -1930,7 +1928,7 @@ show from one run each. Dead letters and write conflicts: see the log check belo
 The largest cost left in a batch is the entity step (about 1.5 s). The candidate fetch within it
 downloads the tenant's entity embeddings on every batch (PF-1h).
 
-**Dead letters (2026-11-26): none.** The Railway deploy logs of the day's nine deployments
+**Dead letters (2026-11-26): none.** The deploy logs of the day's nine deployments
 (12:10–19:51 UTC, all three live runs, 341 `/v1/store` requests, all 200) have no
 `write dead-lettered`, `batch commit failed`, `batch hit a write conflict`,
 `graph write still conflicting` or `write worker iteration failed` line, and no other warning or
@@ -1972,7 +1970,7 @@ don't show whether concurrency 4 is in effect.
     many claims committed before the flush began. Idle memory went from about 277 MB on a fresh
     `fake` core to 382 MB. `/health`: 67 checks, no errors, p95 296 ms, max 675 ms. The deployment
     logs (115 `/v1/store` requests) have no warning or error. Memo quality was not compared.
-  - **Owner's decision (2026-11-27): keep spaCy.** The graph is better, not clean: near-duplicates
+  - **Decision (2026-11-27): keep spaCy.** The graph is better, not clean: near-duplicates
     ("Northwind Robotics" and "Northwind", "Brayton & Kell" with and without "LLP"), wrong types
     (Orion Retail and Ridgeline as locations) and non-entities such as "Q&A" and "NRR". Remove the
     variable to switch back; entities already written stay.
@@ -2078,7 +2076,7 @@ don't show whether concurrency 4 is in effect.
   healthcheck path, and the deploy before the change answered its first probes with 502. It now
   has `/ready`, with `PORT=8080` (ops.md "Deploys"). In the deploy that applied the setting, 60
   probes of `/ready` about a second apart all returned 200. That is one deploy, of unchanged
-  code. A config file in the repo wasn't used: Railway has deprecated it.
+  code.
 - Short forms ("Ridgeline" beside "Ridgeline Ventures"): ✅ **merge pass built, off by
   default** (`MERGE_SHORT_FORMS`; DESIGN §12). The proposed rule, same or unknown type, missed
   that pair (the extractor typed one an object, the other an organization) and merged
@@ -2140,7 +2138,7 @@ don't show whether concurrency 4 is in effect.
   write, and `/health`.
 - **Skip the embedding.** In `_retrieve_impl`, read the cached state before embedding the query.
   If the vector arm is off and fact keys are off, don't embed (lite mode only; HyDE and multihop
-  are unchanged). On ArangoGraph this removes an embedding API call (~300–700 ms) from every
+  are unchanged). On the hosted core this removes an embedding API call (~300–700 ms) from every
   uncached query.
 - **Tests.**
   - Two retrieves make one index lookup.
@@ -2189,7 +2187,7 @@ retrieve clears the cache and answers without the vector arm.
    `sync` writes and when `WRITE_BATCH_SIZE=1`. `store_many` already batches.
 3. **Run BM25 and vector in parallel.** When the vector arm is on, run the BM25, vector and fact arms
    at the same time, each on its own leased handle. Graph still waits for their seeds. This only
-   helps self-hosted deployments, because ArangoGraph has no vector arm today. Library callers
+   helps self-hosted deployments, because a database without vector indexes has no vector arm. Library callers
    without a pool keep the sequential path.
 
 - **Tests.**
@@ -2200,7 +2198,7 @@ retrieve clears the cache and answers without the vector arm.
 - **Acceptance.** On the proxy: retrieve p50 ≤ ~0.5 s with the vector arm on (from 1.1 s), and
   one-by-one write p50 down by ~250 ms.
 - **Considered and deferred.** Merging BM25 and graph into one AQL query would save one more round
-  trip on ArangoGraph, but it loses per-arm failure isolation and per-arm stage timings. Revisit
+  trip on the hosted core, but it loses per-arm failure isolation and per-arm stage timings. Revisit
   once the hosted numbers are in.
 - **Size.** M.
 - **As built.**
@@ -2225,44 +2223,14 @@ retrieve clears the cache and answers without the vector arm.
   had a 2.6 s worst round (main's worst was 0.9 s), probably first-use connection setup in the arm
   pool.
 
-### PF-1f — Put the core next to the database (ops, the owner)  🔄 regions differ, not moved
-
-- **Finding (2026-11-27).** The core runs in Railway **US East**; the database is in **AWS
-  `eu-central-1` (Frankfurt)**, judged from where its endpoint's load balancer resolves. Every
-  database call crosses the Atlantic, which fits the roughly 90 ms per call measured earlier.
-- **Options.** The owner decided on 2026-11-27 not to move anything for now.
-  - Move the core to Railway **EU West** (recommended: one setting, reversible). Database calls
-    should fall to around 10 ms (an estimate, not measured). Embedding and model calls may get
-    slower from Europe, and the demos' server functions would then cross the Atlantic once per
-    request to reach the core; moving their region too would avoid that.
-  - Or move the database to a US East region, which means a new deployment and a data migration,
-    if the platform offers it.
-- **If the core moves,** compare a live Diligence Room run and the `/health` stage timings with the
-  2026-11-26 runs.
-- Still open from the checks below: the in-container round-trip measurement and the two console
-  settings. The region comparison is done.
-
-- **Measure the round trip from inside the Railway container.** Run
-  `python -m arango_memory.check` from Railway's shell. It writes and then deletes one probe memory
-  under an isolated tenant.
-- **Compare regions.** Check the Railway service region against the ArangoGraph deployment's cloud
-  region. If they differ, move one to match. A write makes ~25 calls and a retrieve 2–6, so the
-  distance multiplies everything else.
-- **Check two settings in the ArangoGraph console:**
-  - the deployment model: OneShard runs each AQL query on one DB server, while sharded adds
-    coordinator ↔ DB-server hops;
-  - whether its ArangoDB version now allows vector indexes. The hosted vector arm has been off
-    since June.
-- No code.
-
 ### PF-1g — More processes (later, only if PF-1a–e are not enough) (PR 4)
 
 - **When.** Python CPU per retrieve is ~51 ms, so one process tops out around 20 retrieves/s on
   the GIL. Add processes only if hosted load approaches that.
 - **How.** Set `WEB_CONCURRENCY=N` (uvicorn reads it, so the Dockerfile doesn't change), or add
-  Railway replicas.
+  more replicas.
 - **Prerequisites, in the same PR:**
-  - `WRITE_QUEUE_BACKEND=arango` (already set on Railway). With the in-memory queue, each process
+  - `WRITE_QUEUE_BACKEND=arango` (already set on the hosted core). With the in-memory queue, each process
     has its own queue, so `/v1/flush` on one process can't see writes queued on another. Startup
     refuses `WEB_CONCURRENCY > 1` with the memory backend.
   - A migration lock. When two processes start together, both run migration 1, and one fails
@@ -2277,7 +2245,7 @@ retrieve clears the cache and answers without the vector arm.
 
 - **What happens.** Without the entity ANN index, `write_entities` / `write_entities_many` resolve
   against `_FETCH_EXISTING`, which returns every entity in the tenant with its embedding, once per
-  write (or per batch). On ArangoGraph there is never an ANN index, so this always happens. The
+  write (or per batch). On a database without vector indexes there is never an ANN index, so this always happens. The
   payload grows with the tenant.
 - **Measured (2026-11-26, 90 ms proxy, 1536 dimensions, 30 new names, match included).** Scoring
   in AQL (`COSINE_SIMILARITY`, the fix first proposed) was compared with keeping the vectors in
@@ -2330,14 +2298,13 @@ retrieve clears the cache and answers without the vector arm.
 - PF-1c and PF-1d next, together in one PR. They don't depend on PF-1a, but they are measured on
   top of it.
 - PF-1e after PF-1a, since it needs the leased handles.
-- PF-1f any time.
 - PF-1g and PF-1h only if their measurements call for them.
 
 **Expected end state (estimate, not measured).**
 - Hosted retrieve: two round trips (bm25 and graph), no query embedding, no index check, and the
   access write after the response. Roughly 0.3–0.4 s at 90 ms per call, down from ~0.5–1.5 s.
   Concurrent requests no longer queue behind each other.
-- Hosted writes: set mostly by the batch size (PF-1b) and the region (PF-1f).
+- Hosted writes: set mostly by the batch size (PF-1b) and the network distance to the database.
 
 **Out of scope.**
 - **A Rust rewrite.** CPU is ~5% of request time, and a rewrite would mean leaving spaCy,
