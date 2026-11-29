@@ -97,7 +97,7 @@ core/converted.json
 /core/musique*.jsonl
 /core/converted*.json
 
-# LongMemEval benchmark data — externally licensed + large, never commit (HX-1, §23).
+# LongMemEval benchmark data — externally licensed + large, never commit (LME-1, §23).
 # Anchored to core/ so the committed smoke slice (core/tests/data/*_smoke.json) stays tracked.
 /core/longmemeval_*.json
 /core/lme.json

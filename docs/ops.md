@@ -123,7 +123,7 @@ query relevance, so it stays down-weighted), `RRF_VECTOR_WEIGHT` (1.0 — lower 
 vector arm hurts on your corpus: it ranks by proximity to the *query*, which is only
 relevance when the query resembles the answer; full mode's HyDE is the intended fix),
 `RRF_BM25_WEIGHT` (1.0 — the reference relevance arm; rarely changed in production, exposed so a
-benchmark can isolate one arm, e.g. set it to 0 for the vector-only baseline in the HX-2 recall
+benchmark can isolate one arm, e.g. set it to 0 for the vector-only baseline in the RCV-1 recall
 curve),
 `ADAPTIVE_GATE` (`true` — full mode only:
 spend an LLM call to skip retrieval when the turn needs no memory; set `false` when every
@@ -449,7 +449,7 @@ RERANKER_PROVIDER=local make benchmark DATASET=musique.json MODE=lite RERANK=--r
 Compare `recall-frac` / all-hops `Recall@k` against the un-reranked baseline on the same
 dataset (the reranker is CPU-heavy — expect higher latency; it's off the lite hot path).
 
-### Running the LongMemEval benchmark (HX-1, §23)
+### Running the LongMemEval benchmark (LME-1, §23)
 
 Where LoCoMo/MuSiQue score *retrieval* recall, LongMemEval scores **end-to-end answer
 accuracy** — the metric the long-term-memory field reports. Bring-your-own
@@ -508,7 +508,7 @@ finishes, and **`--resume`** (same `ARANGO_DB`) skips scored questions and purge
 interrupted one — a DB outage an hour in costs one question, not the run. Keep checkpoints out
 of `/tmp` (a reboot clears it); `core/bench_runs/` is gitignored for this.
 
-### Recall vs corpus size (HX-2)
+### Recall vs corpus size (RCV-1)
 
 The chart of the project's thesis: does fusion hold recall as an open corpus grows while
 vector-only degrades? Uses a **pooled** MuSiQue corpus (one tenant). Fixes a probe set and grows
@@ -532,7 +532,7 @@ training threshold (`vector_n_lists × vector_train_factor`, default 2,560 docs)
 deferred, so all three arms read as BM25 — the size-degradation signal only exists past that point;
 (2) a 3,075-doc single-tenant corpus is **not** large enough to show pure-vector ANN decay — properly
 probed, the vector arm leads there. The thesis chart needs a much larger corpus (10k–100k+); the
-smaller sweep is a plumbing/tuning check, not the competitive figure. See DESIGN §23 (HX-2).
+smaller sweep is a plumbing/tuning check, not a result to quote. See DESIGN §23 (RCV-1).
 With `RERANKER_PROVIDER=fake` the run uses the keyless token-overlap stand-in (CI/plumbing
 only, not a real quality signal).
 

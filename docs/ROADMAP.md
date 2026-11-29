@@ -127,17 +127,17 @@ which is exactly what `multi-session` recall (0.067 on LongMemEval) needs.
 | 2 | IN-2 | Batched graph pass (Phase 2) + memoized index probe ✅ | graph ON at benchmark scale | M |
 | 3 | IN-3 | Cap co-occurrence fan-out ✅ (`graph_max_pairs_per_turn`) | speed **+ graph quality** (revisit `RRF_GRAPH_WEIGHT`) | S |
 | 4 | IN-4 | Metadata-as-fields (dates) surfaced at assembly ✅ | recovers the date-noise recall regression | S |
-| 5 | IN-5 | Re-run stratified LongMemEval with the graph ON | harness ✅; substrate-only **0.411** recorded; graph-on run confounded by `fake` extractor → **HX-1b** | — |
-| 6 | HX-1b | Legitimate graph-on LongMemEval (real extractor + reranker) ✅ | **0.522 vs 0.411 substrate (+0.111)**; multi-session 0.067→0.267; every type up | S |
+| 5 | IN-5 | Re-run stratified LongMemEval with the graph ON | harness ✅; substrate-only **0.411** recorded; graph-on run confounded by `fake` extractor → **LME-1b** | — |
+| 6 | LME-1b | Legitimate graph-on LongMemEval (real extractor + reranker) ✅ | **0.522 vs 0.411 substrate (+0.111)**; multi-session 0.067→0.267; every type up | S |
 | 7 | IN-6 | Batch entity resolution (the read loop IN-2 left unbatched) ✅ | graph-on ingest minutes→seconds; unblocks haiku rung + prod graph | M |
-| 8 | HX-1c | Isolate graph vs reranker (graph-OFF + real reranker run) ✅ | split the +0.111: **graph +0.089, reranker +0.022** (0.411→0.433→0.522) | S |
+| 8 | LME-1c | Isolate graph vs reranker (graph-OFF + real reranker run) ✅ | split the +0.111: **graph +0.089, reranker +0.022** (0.411→0.433→0.522) | S |
 | 9 | IN-7 | Concurrent per-memory extraction (thread pool) ✅ | LLM-extraction wall gone: haiku ingest overnight→~1h; prod-viable | S |
-| 10 | HX-1d | The haiku extractor rung (does extractor quality beat spaCy 0.522?) ✅ | **haiku 0.589 vs spaCy 0.522 (+0.067)**; verdict: LLM extraction pays on accuracy, spaCy stays the default (~$45/1h vs keyless secs) | S |
+| 10 | LME-1d | The haiku extractor rung (does extractor quality beat spaCy 0.522?) ✅ | **haiku 0.589 vs spaCy 0.522 (+0.067)**; verdict: LLM extraction pays on accuracy, spaCy stays the default (~$45/1h vs keyless secs) | S |
 
-**Recommended sequence: IN-1 → IN-3 → IN-2 → IN-4 → IN-5 → HX-1b.** IN-1 removes the reason
+**Recommended sequence: IN-1 → IN-3 → IN-2 → IN-4 → IN-5 → LME-1b.** IN-1 removes the reason
 `extract=False` exists; IN-3 is small and lifts graph quality; IN-2 makes the graph affordable
 at scale; IN-4 fixes the date-encoding regression; IN-5 wired + ran it (substrate-only 0.411 recorded,
-but the graph-on run was confounded by the `fake` extractor); **HX-1b** produces the real graph-on
+but the graph-on run was confounded by the `fake` extractor); **LME-1b** produces the real graph-on
 number worth publishing, with a real extractor + reranker.
 
 ### IN-1 — `store_many()` bulk record path
@@ -223,9 +223,9 @@ The substrate-only number is recorded: **0.411** overall (DESIGN §23). The grap
 however, is **not** a valid measurement: `EXTRACTION_PROVIDER` defaulted to `fake`, so `--extract`
 built the graph with the FakeExtractor (every capitalized span → a `Concept` node). That junk graph
 *lowered* accuracy to 0.367 — a confound, not the product number. The real graph-on test moves to
-**HX-1b** (needs a real extractor). IN-5's affordability + wiring goal is done; the measurement isn't.
+**LME-1b** (needs a real extractor). IN-5's affordability + wiring goal is done; the measurement isn't.
 
-### HX-1b — Legitimate graph-on LongMemEval (real extractor + real reranker)  ✅
+### LME-1b — Legitimate graph-on LongMemEval (real extractor + real reranker)  ✅
 
 **Result (2026-08-14, DESIGN §23).** Graph ON (`EXTRACTION_PROVIDER=spacy`) + real reranker
 (`RERANKER_PROVIDER=local`), stratified-90: **0.522 overall vs 0.411 substrate (+0.111, +27% rel)**.
@@ -271,7 +271,7 @@ and the clearest signal of whether the graph earns its cost here.
 **Success.** A recorded, un-confounded graph-on table + a one-line verdict: does the real entity
 graph raise LongMemEval accuracy over the fusion substrate, and on which question-types.
 
-### HX-1c — Isolate graph vs reranker (attribution run)  ✅
+### LME-1c — Isolate graph vs reranker (attribution run)  ✅
 
 > **Update (2026-11-19, DESIGN §23 rev 108):** the graph's +0.089 did not reproduce. With the graph
 > arm off, evidence recall@20 is identical on every question of both held-out sets (0.941, 0.938).
@@ -281,10 +281,10 @@ graph raise LongMemEval accuracy over the fusion substrate, and on which questio
 
 **Result (2026-08-14, DESIGN §23).** One graph-OFF + real-reranker run splits the +0.111:
 substrate 0.411 → **+reranker 0.433** → **+graph 0.522**. **The graph is the dominant lever: +0.089
-(~80%) is the entity graph, +0.022 (~20%) is the reranker** — the differentiator does the heavy lifting,
+(~80%) is the entity graph, +0.022 (~20%) is the reranker** — the graph does the heavy lifting,
 not the off-the-shelf cross-encoder. (Overall split is robust; per-type n=15 deltas are noisy.)
 
-**Why.** The HX-1b product number (0.522 vs 0.411, +0.111) flips **two** switches at once — the
+**Why.** The LME-1b product number (0.522 vs 0.411, +0.111) flips **two** switches at once — the
 entity graph *and* a real reranker (the substrate baseline's `--rerank` was a no-op `fake`). So the
 +0.111 is the combined product gain; we can't yet say how much is the graph vs the cross-encoder.
 
@@ -293,10 +293,10 @@ entity graph *and* a real reranker (the substrate baseline's `--rerank` was a no
 the graph-on rung fast now), so this is a quick add. Same stratified-90 slice/model.
 - reranker-only Δ = (this run) − 0.411 substrate.
 - graph-only Δ ≈ 0.522 product − (this run).
-Record both deltas in DESIGN §23 next to the HX-1b table.
+Record both deltas in DESIGN §23 next to the LME-1b table.
 
 **Success.** A three-row picture — substrate / +reranker / +reranker+graph — that attributes the
-+0.111 across the two levers, closing the one open caveat on the HX-1b result.
++0.111 across the two levers, closing the one open caveat on the LME-1b result.
 
 ### IN-7 — Concurrent per-memory extraction  ✅
 
@@ -307,7 +307,7 @@ now runs under a bounded thread pool (`ThreadPoolExecutor`, `EXTRACTION_CONCURRE
 `map` preserves order so the downstream accumulation is byte-identical (the IN-2 equality property
 holds — verified by `test_write_entities_many` in CI). `HaikuExtractor`'s cache upgraded to a
 thread-safe per-text dict so concurrent `extract`/`extract_relations` can't clobber and double the
-(paid) LLM calls (`test_extract.py`). Collapses wall-time for LLM tiers — turns the HX-1d haiku run
+(paid) LLM calls (`test_extract.py`). Collapses wall-time for LLM tiers — turns the LME-1d haiku run
 from an overnight job into ~an hour, and makes `haiku` viable in production, not just benchmarks.
 
 **Follow-up (2026-09): the pool is I/O-bound extractors only.** The original note claimed the pool
@@ -358,7 +358,7 @@ client-side parallelism/batching. Outcome per example:
 
 No further work scheduled; the sweep is closed. (All four outcomes recorded in CHANGELOG.)
 
-### HX-1d — The haiku extractor rung (does extractor quality beat spaCy's 0.522?)  ✅ (#232)
+### LME-1d — The haiku extractor rung (does extractor quality beat spaCy's 0.522?)  ✅ (#232)
 
 **Done (2026-09-11).** Result recorded in DESIGN §23 (rev 91): **haiku 0.589 vs spaCy 0.522 —
 +0.067 (+13% relative).** Six of seven types up; only `single-session-user` down one question
@@ -387,7 +387,7 @@ folds by sum so batched == per-item (proven by the existing `test_write_entities
 harness in CI, plus a new pure-function `test_best_match_many`). numpy promoted to a core dep.
 Speeds up *future* graph-on runs only — an in-flight run on the old code is unaffected.
 
-**Problem — found during the HX-1b spacy run.** With a real extractor, graph-on ingestion is back
+**Problem — found during the LME-1b spacy run.** With a real extractor, graph-on ingestion is back
 near the pre-IN wall: **~7.5 min/question** (≈11 h for the stratified-90, local ArangoDB, CPU-bound).
 IN-1/IN-2 batched the graph *writes* (bulk upsert/insert/relate) but **not** the entity *resolution
 reads*. In `write_entities_many` (`ingest/entities.py` step 3, ~L511) resolution is still **one lookup
@@ -419,7 +419,7 @@ and the real-graph run is not — the cost was hiding in the read loop, not the 
 `core/tests/test_write_entities_many.py` (equality still holds + a cardinality/perf smoke),
 DESIGN §8/§23 (note the resolution batching alongside IN-2).
 
-**Success.** Graph-on ingestion drops from ~minutes/question to seconds; the HX-1b spacy run finishes
+**Success.** Graph-on ingestion drops from ~minutes/question to seconds; the LME-1b spacy run finishes
 in well under an hour; `test_write_entities_many` still shows batched == per-item. Unblocks the `haiku`
 rung (the LLM-extraction cost stays, but the resolution wall is gone) and makes graph-on viable in
 production, not just benchmarks.

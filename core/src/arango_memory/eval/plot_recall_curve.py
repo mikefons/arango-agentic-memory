@@ -1,4 +1,4 @@
-"""Render the HX-2 recall-vs-corpus-size curve from a `recall_curve` CSV.
+"""Render the RCV-1 recall-vs-corpus-size curve from a `recall_curve` CSV.
 
 Kept separate from the harness so plotting has no place on any hot path and matplotlib stays an
 optional dependency (lazy-imported here). The CSV is the durable artifact; this just draws it.

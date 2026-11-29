@@ -401,7 +401,7 @@ from the `v0.1.0` tag.
 - **LongMemEval end-to-end validation** (`eval/longmemeval.py`, stratified-90, real
   `openai` embeddings + `anthropic` answerer/judge): the graph earns its keep — substrate
   (BM25+vector) **0.411** → product (graph ON + reranker) **0.522**, of which the entity
-  graph is +0.089 and the reranker +0.022. Extractor rung (HX-1d): the **haiku LLM
+  graph is +0.089 and the reranker +0.022. Extractor rung (LME-1d): the **haiku LLM
   extractor** lifts it further to **0.589** (+0.067 over spaCy), so `haiku` is the
   accuracy-max extractor while spaCy stays the keyless default. See DESIGN §23.
 - **Paired rerank-scoring evaluation** (RQ-3) in the LongMemEval harness:
@@ -484,7 +484,7 @@ from the `v0.1.0` tag.
 - **Vector retrieval under-probed the trained index.** `settings.n_probe` was defined but never
   passed to `APPROX_NEAR_COSINE`, so once a tenant's Faiss IVF index trained it searched ArangoDB's
   default of a single cell — losing ~30% recall versus the exact pre-training scan (surfaced by the
-  HX-2 recall-vs-corpus sweep: the vector arm collapsed to 0.40 recall-frac at 3,075 docs). The
+  RCV-1 recall-vs-corpus sweep: the vector arm collapsed to 0.40 recall-frac at 3,075 docs). The
   query now passes `{nProbe: settings.n_probe}`; recovery is ~0.41 → ~0.61 recall-frac at the
   default (`n_probe=10`), and nProbe is nearly free (retrieval latency is embedding-round-trip-bound).
 - **`store_many(extract=True)` double-counted the graph on replay.** The batched graph pass fed

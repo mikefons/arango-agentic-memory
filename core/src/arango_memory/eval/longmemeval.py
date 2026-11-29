@@ -1,4 +1,4 @@
-"""LongMemEval benchmark runner (HX-1, DESIGN.md §23).
+"""LongMemEval benchmark runner (LME-1, DESIGN.md §23).
 
 Where `benchmark.py` scores *retrieval* (Recall@k) on LoCoMo/MuSiQue, this harness scores
 **end-to-end answer accuracy** on LongMemEval — the metric the long-term-memory field (and

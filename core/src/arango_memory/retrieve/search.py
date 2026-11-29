@@ -124,7 +124,7 @@ FOR doc IN memories
      AND doc.agent_id IN @agent_ids
      AND doc.invalid_at == null
   // nProbe = IVF cells searched (§7). ArangoDB defaults to 1 when omitted, which loses
-  // recall badly once the index trains (HX-2 found ~30% vs the exact pre-train scan); pass
+  // recall badly once the index trains (RCV-1 found ~30% vs the exact pre-train scan); pass
   // settings.n_probe so more of the trained index is searched. Higher = better recall, slower.
   LET score = APPROX_NEAR_COSINE(doc.embedding, @qvec, {nProbe: @nprobe})
   SORT score DESC
