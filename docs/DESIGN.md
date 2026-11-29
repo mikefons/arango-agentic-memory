@@ -1041,7 +1041,7 @@ end-to-end number.
 | `MMR_LAMBDA=1.0` default (#127) | 0.44 | — | diversity was gating *what retrieval finds*; relevance-first |
 | F1 scores a generated answer (#131) | 0.41 | **0.21** | F1 had compared a raw retrieved turn to a short gold answer — unreachable by construction; now generates then scores |
 
-**Headline (lite + real generator): Recall@k ≈ 0.42, token-F1 ≈ 0.21.**
+**Headline (lite + real generator): Recall@k ≈ 0.42, token-F1 ≈ 0.21.** A run on 2026-08-12 measured higher; see below.
 
 **Findings.**
 - **BM25 is the dominant relevance signal** for this corpus. The vector and graph arms
@@ -1058,8 +1058,48 @@ end-to-end number.
 **The plateau is category-bound.** Single-hop ≈ 0.36 and temporal ≈ 0.33 are reachable by
 single-shot retrieval; the multi-hop category lagged in the full run, which motivated the
 RQ-1 multi-hop-decomposition experiment below. That experiment came back **negative** —
-see the next subsection — so the residual gap to 0.6 is a *retrieval-content* gap
+see "LoCoMo — negative" below — so the residual gap to 0.6 is a *retrieval-content* gap
 (question↔evidence lexical overlap ≈ 0.27), not one that query decomposition can close.
+
+### LoCoMo: cross-encoder rerank clears the target (measured 2026-08-12)
+
+> A historical measurement, not current performance. It predates later retrieval changes, among
+> them passing `n_probe` to the vector search (#236, 2026-09-15), and has not been rerun.
+
+Full LoCoMo re-run on the stack of that date (10 conversations, **1,531 scored questions**,
+`openai` embeddings, `bge-reranker-base` local cross-encoder). Two effects: (1) lite recall
+has risen from the rev-79 headline (**0.42 → 0.536**) as the retrieval stack matured
+(SC-1b ANN entity resolution, embedding cache, per-arm RRF weights); (2) the opt-in
+reranker (`rerank=true`, RQ-2b) lifts recall **+0.164 (+31%)** and **clears the 0.60 target**.
+
+| Metric | lite | **lite + rerank** | Δ |
+|---|---|---|---|
+| Recall@k (all-hops) | 0.536 | **0.700** | +0.164 (+31%) |
+| recall-frac | 0.536 | 0.700 | +0.164 |
+| token-F1 | 0.281 | 0.355 | +0.074 |
+| tokens/turn | 338 | 364 | (≤ 1500 ✓) |
+
+| Category | lite | **+rerank** | n |
+|---|---|---|---|
+| single-hop | 0.586 | **0.786** | 841 |
+| temporal | 0.622 | **0.769** | 320 |
+| multi-hop | 0.367 | **0.470** | 281 |
+| open-domain | 0.292 | **0.371** | 89 |
+
+**Headline (recommended config, lite + rerank): Recall@k = 0.700 on all 1,531 questions.**
+
+**Reading the run.**
+- **Recall@k is the headline; it passes.** The reranker recovers exactly the ranking-bound
+  misses RQ-2a diagnosed — every category improves, and it confirms on LoCoMo the same lever
+  that lifted MuSiQue (0.430 → 0.565).
+- **token-F1 (0.355) stays below its 0.65 target, and that target is unrealistic here.**
+  F1 scores the *generated answer* by token overlap; LoCoMo answers are short facts/dates, so
+  overlap is structurally low (temporal F1 = 0.092 despite 0.769 recall). It moves with recall
+  (F1 is recall-bounded, ≈ 0.5 × recall) but is not the decision metric for this dataset.
+- **Latency is embedding-bound, not core-bound.** `retrieval.lite p99 ≈ 1.4 s` reflects a
+  live OpenAI embedding round-trip per query (this run used remote embeddings); the 250 ms
+  §23 target assumes local/cached embeddings. The core's own retrieval work is a fraction of
+  the wall time. Rerank did not raise latency materially (CPU cross-encoder over the top-N).
 
 ### LongMemEval — end-to-end answer accuracy (HX-1)
 
