@@ -1,7 +1,6 @@
-"""HX-2 recall-vs-corpus-size curve — does fusion hold recall as the corpus grows?
+"""RCV-1 recall-vs-corpus-size curve — does fusion hold recall as the corpus grows?
 
-This is the project's thesis as a chart (and the direct answer to a graph-memory competitor's
-headline "recall degrades with scale" figure): as an open corpus grows, **graph+vector+BM25
+This is the project's thesis as a chart: as an open corpus grows, **graph+vector+BM25
 fusion holds recall while a pure-vector arm degrades**.
 
 Honest design — *fix the scored probe set, grow the distractors*, so the x-axis isolates the
@@ -14,7 +13,7 @@ size effect (not the question mix):
 Three lines, isolated by RRF weights (retrieve reads `settings.rrf_*` live):
   - **fused** — bm25 + vector (the full stack; graph is off here, see below).
   - **bm25** — vector arm zeroed.
-  - **vector** — bm25 arm zeroed (the "VectorDB" baseline; needs `rrf_bm25_weight`, HX-2).
+  - **vector** — bm25 arm zeroed (the "VectorDB" baseline; needs `rrf_bm25_weight`, RCV-1).
 
 Tractability: distractors are ingested with `extract=False` (the BX-3 lever) so entity
 resolution doesn't go ~O(n²) and the graph arm is absent — the sweep runs in minutes, and the

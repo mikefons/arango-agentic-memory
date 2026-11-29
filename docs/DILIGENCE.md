@@ -24,7 +24,7 @@ Vercel Workflows + `eve` (and LangGraph / CrewAI / Swarm) give you durable orche
 and agents. **None of them give you the store this process needs:** one where facts
 *conflict*, *change over time*, arrive from sources of *unequal trust*, and the answer
 requires *reasoning over a graph of accumulated evidence produced by many agents*. That is
-exactly the memory core's differentiators, and exactly where generic RAG ("documents in a
+exactly the memory core's strengths, and exactly where generic RAG ("documents in a
 vector DB") and stateless agent swarms fail:
 
 | The process needs… | The core provides (already built) |

@@ -1,4 +1,4 @@
-"""Convert the official LongMemEval release into the runner's dataset schema (HX-1).
+"""Convert the official LongMemEval release into the runner's dataset schema (LME-1).
 
 [LongMemEval](https://github.com/xiaowu0162/LongMemEval) is the standard long-term-memory
 QA benchmark: each question ships a long, multi-session chat history in which a few

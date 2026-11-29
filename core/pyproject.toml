@@ -48,7 +48,7 @@ extraction = [
     "glirel>=1.0.0",
 ]
 # Lightweight spacy-only extractor (EXTRACTION_PROVIDER=spacy) — real typed NER without the
-# torch-heavy gliner/glirel tiers. The cheap first rung for the HX-1b graph-on benchmark.
+# torch-heavy gliner/glirel tiers. The cheap first rung for the LME-1b graph-on benchmark.
 # After installing, fetch the model: `make spacy-model` (python -m spacy download en_core_web_sm).
 extraction-spacy = [
     # Bounded to the minor the image's model wheel is built for (see the Dockerfile).

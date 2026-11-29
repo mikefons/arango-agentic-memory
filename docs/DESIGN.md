@@ -1,7 +1,7 @@
 # ArangoDB Agentic Memory System — Design Specification
 
 > **Status:** ✅ **v1 build sequence complete (Steps 0–7).** v2: all §21 adapters shipped (MCP, LangChain/LangGraph, CrewAI) + full §19 entity API + **Step 3e heavy extraction tier done**, hardened into a deployable service. Authoritative reference.
-> **Last updated:** 2026-08-14 (rev 90 — HX-1c attribution: split the +0.111 → graph **+0.089**, reranker **+0.022** (substrate 0.411 → +rerank 0.433 → product 0.522); the August attribution was not reproduced in rev 108; §23)
+> **Last updated:** 2026-08-14 (rev 90 — LME-1c attribution: split the +0.111 → graph **+0.089**, reranker **+0.022** (substrate 0.411 → +rerank 0.433 → product 0.522); the August attribution was not reproduced in rev 108; §23)
 >
 > The **rev-by-rev build log** lives in [`HISTORY.md`](HISTORY.md); user-visible changes are in
 > [`CHANGELOG.md`](../CHANGELOG.md); the doc map is [`docs/README.md`](README.md). This file is
@@ -1101,13 +1101,13 @@ reranker (`rerank=true`, RQ-2b) lifts recall **+0.164 (+31%)** and **clears the 
   §23 target assumes local/cached embeddings. The core's own retrieval work is a fraction of
   the wall time. Rerank did not raise latency materially (CPU cross-encoder over the top-N).
 
-### LongMemEval — end-to-end answer accuracy (HX-1)
+### LongMemEval — end-to-end answer accuracy (LME-1)
 
 `benchmark.py` scores *retrieval* (Recall@k) on LoCoMo/MuSiQue. **LongMemEval** adds the axis
-the long-term-memory field (and competing products) actually report: **end-to-end answer
+the long-term-memory field actually reports: **end-to-end answer
 accuracy**. [LongMemEval](https://github.com/xiaowu0162/LongMemEval)-S pairs ~500 questions
 with long (~115k-token) multi-session histories where evidence hides among distractor
-sessions; question types map onto our differentiators — `knowledge-update` (bi-temporal
+sessions; question types map onto what the memory layer does — `knowledge-update` (bi-temporal
 supersession), `temporal-reasoning` (`valid_time`), `single-session-preference`,
 `multi-session`.
 
@@ -1142,7 +1142,7 @@ This is the honest **retrieval-substrate** number — what fusion retrieval alon
 `multi-session` (cross-session fact-linking) and `single-session-preference` are the weak axes, and
 `multi-session` is exactly where a *real* entity graph should earn its keep.
 
-**Product run — graph ON + real reranker (HX-1b, rev 89).** Same slice/model, but the full product
+**Product run — graph ON + real reranker (LME-1b, rev 89).** Same slice/model, but the full product
 configuration: `EXTRACTION_PROVIDER=spacy` (real typed NER → the entity graph), `RERANKER_PROVIDER=local`
 (cross-encoder rerank, real this time), `--k 10 --rerank --extract`:
 
@@ -1160,10 +1160,10 @@ configuration: `EXTRACTION_PROVIDER=spacy` (real typed NER → the entity graph)
 cross-session fact-linking, the graph's whole reason for being — nearly 4×'d (0.067 → 0.267). This is
 the product-vs-substrate result: the graph + supersession + reranker earn their keep on a standard
 long-term-memory benchmark. (Contrast the earlier confounded run with the default `fake` extractor,
-which built a junk `Concept`-per-capitalized-span graph and *lowered* accuracy to 0.367 — why HX-1b
+which built a junk `Concept`-per-capitalized-span graph and *lowered* accuracy to 0.367 — why LME-1b
 required a real extractor.)
 
-**Attribution — graph vs reranker (HX-1c, rev 90).** The product run flips two switches vs substrate
+**Attribution — graph vs reranker (LME-1c, rev 90).** The product run flips two switches vs substrate
 (graph ON *and* a real reranker — the substrate run's `--rerank` was a no-op `fake`). One isolation run —
 graph **OFF** + **real** reranker (`RERANKER_PROVIDER=local`, no `--extract`, fresh DB so no residual
 graph) — splits the +0.111:
@@ -1179,7 +1179,7 @@ graph) — splits the +0.111:
 > below.
 
 **The entity graph is the dominant lever: ~80% of the +0.111 gain (+0.089) is the graph; ~20% (+0.022)
-is the reranker.** The project's differentiator — the graph + supersession — does the heavy lifting, not
+is the reranker.** The graph + supersession does the heavy lifting, not
 an off-the-shelf cross-encoder. (Per-type numbers at n=15 are noisy — the non-deterministic answerer/judge
 moves a category by ±1–2 questions = ±0.07–0.13 — so read the *overall* three-row split as the robust
 result, not per-type deltas; e.g. reranker-only `multi-session` reads 0.400 vs product 0.267, a small-n
@@ -1188,13 +1188,13 @@ artifact, not a real inversion.)
 A remaining caveat: the absolute number partly reflects the answerer/judge model, so it's reported with the
 model and paired with retrieval recall (LoCoMo/MuSiQue) as the metric that isolates the memory layer.
 
-**Extractor rung — haiku LLM extraction vs spaCy (HX-1d, rev 91).** Same slice/model/reranker as the
+**Extractor rung — haiku LLM extraction vs spaCy (LME-1d, rev 91).** Same slice/model/reranker as the
 product run, but the entity graph is built by the **LLM extractor** (`EXTRACTION_PROVIDER=haiku`,
 `background_model=claude-haiku-4-5`) instead of spaCy's typed NER — the question of whether LLM extraction
 beats a fast local NER on end-to-end accuracy. Graph ON + real reranker, `--k 10 --rerank --extract`, fresh
 DB (`hx1d_haiku`), `EXTRACTION_CONCURRENCY=16`:
 
-| question-type | spaCy (HX-1b/1c) | **haiku (HX-1d)** | Δ |
+| question-type | spaCy (LME-1b/1c) | **haiku (LME-1d)** | Δ |
 |---|---|---|---|
 | **overall** | 0.522 | **0.589** | **+0.067** |
 | single-session-assistant | 0.867 | **1.000** | +0.133 |
@@ -1208,7 +1208,7 @@ DB (`hx1d_haiku`), `EXTRACTION_CONCURRENCY=16`:
 up, only `single-session-user` down one question (−0.067, within the ±1–2-question n=15 noise band). The
 biggest lifts are `single-session-preference` (doubled, 0.133 → 0.267) and `single-session-assistant`
 (0.867 → 1.000): richer LLM-extracted entities/relations link preference and assistant facts the flat spaCy
-spans miss. So the graph's contribution (HX-1c: +0.089 of the product gain) grows further with a better
+spans miss. So the graph's contribution (LME-1c: +0.089 of the product gain) grows further with a better
 extractor — but at a real cost (~$45 / 1h wall vs spaCy's keyless seconds), so spaCy stays the default and
 haiku is the accuracy-max option. The run also exercised the #231 fail-soft path (rode through transient
 Anthropic 5xx to 90/90 with no crash). Same answerer/judge-model caveat as above.
@@ -1217,7 +1217,7 @@ Anthropic 5xx to 90/90 with no crash). Same answerer/judge-model caveat as above
 comparison, the product configuration (spaCy graph + local reranker, `--k 10 --rerank --extract`, OpenAI
 embeddings, Haiku answerer/judge) was re-run on the same stratified-90 slice. It now scores **0.633**:
 
-| question-type | product, Aug (HX-1b) | **product, 2026-10-03** | Δ |
+| question-type | product, Aug (LME-1b) | **product, 2026-10-03** | Δ |
 |---|---|---|---|
 | **overall** | 0.522 | **0.633** | **+0.111** |
 | multi-session | 0.267 | **0.533** | +0.266 |
@@ -1227,10 +1227,10 @@ embeddings, Haiku answerer/judge) was re-run on the same stratified-90 slice. It
 | knowledge-update | 0.600 | 0.667 | +0.067 |
 | temporal-reasoning | 0.667 | 0.600 | −0.067 |
 
-The gain is **not attributed**: several retrieval changes landed after HX-1b. The most likely large one
+The gain is **not attributed**: several retrieval changes landed after LME-1b. The most likely large one
 is the vector-search fix (#236: `n_probe` was never passed, so trained IVF searched one cell, about 30%
 recall loss); others are the entity-resolution fix (#243) and Haiku answerer/judge drift. Treat 0.633 as
-the current number and the HX-1b–1d figures as historical (the haiku-extractor rung was not re-run).
+the current number and the LME-1b–1d figures as historical (the haiku-extractor rung was not re-run).
 Results: `core/bench_runs/h2h/` (gitignored).
 
 *Graphiti on our harness* (`core/scripts/graphiti_longmemeval.py`) uses the same questions, answer prompt,
@@ -1635,7 +1635,7 @@ Caveats:
 - The prompt was written after reading these 90 questions' failures, so the table is in-sample.
   The held-out validation below addresses this.
 - The judge is Haiku 5.5, not the GPT-4o the benchmark specifies.
-- Published competitor scores are mostly self-reported, with stronger answer models and 7k–30k
+- Published scores from other systems are mostly self-reported, with stronger answer models and 7k–30k
   tokens of context.
 
 Ranked next levers for the multi-session gap:
@@ -1847,7 +1847,7 @@ measurable test needs several hundred multi-session questions. Counting over fac
 if it is ever built, make it a user-facing retrieval option (deduplicated, dated facts per
 entity), not a benchmark patch. Scripts and results: `core/bench_runs/aggregate/`.
 
-**Graph-arm ablation (rev 108, 2026-11-19) — the HX-1c attribution is not reproduced.** HX-1c
+**Graph-arm ablation (rev 108, 2026-11-19) — the LME-1c attribution is not reproduced.** LME-1c
 (above) credited the entity graph with +0.089 of the +0.111 product gain. Re-measured on the two
 held-out sets with the current pipeline and the rev 104 harness, retrieval is identical with the
 graph arm off.
@@ -1870,7 +1870,7 @@ change on any question of either set. At the default weight of 0.1 it only reord
 - **What this shows.** On held-out LongMemEval, the graph arm no longer changes which evidence
   reaches the answerer. The paid answer passes were not run: the context differs by at most one
   non-evidence turn, so any accuracy difference would be answerer noise.
-- **Why it may have differed in August (hypothesis, not tested).** HX-1b/1c ran before the
+- **Why it may have differed in August (hypothesis, not tested).** LME-1b/1c ran before the
   `n_probe` fix (rev 92, every trained tenant was under-probing the vector arm by about 30% recall),
   at k=10, with the old answer prompt and judge. A graph arm can rescue evidence a weak vector arm
   misses and add nothing once the vector arm is fixed. The August "graph OFF" run also skipped
@@ -1918,11 +1918,11 @@ set shows no gain with the reranker on and a non-significant gain without it. Th
 a retrieval arm now depends on an open-corpus test. Scripts and results:
 `core/bench_runs/graphoff/musique.*`.
 
-### Recall vs corpus size — the fusion-holds curve (HX-2)
+### Recall vs corpus size — the fusion-holds curve (RCV-1)
 
 The project's thesis as a chart: on an **open corpus that grows**, graph+vector+BM25 fusion
-should hold recall while a **pure-vector arm degrades** (the classic "VectorDB recall falls with
-scale" failure). Harness `eval/recall_curve.py` + `eval/plot_recall_curve.py`.
+should hold recall while a **pure-vector arm degrades** (vector search losing recall as the corpus
+grows). Harness `eval/recall_curve.py` + `eval/plot_recall_curve.py`.
 
 Honest design — *fix the scored probe set, grow the distractors* — so the x-axis is size alone,
 not the question mix: reserve N probe questions (their gold paragraphs always ingested), then add
@@ -1957,7 +1957,7 @@ run surfaced a retrieval bug instead.** The honest findings:
   reasonable nProbe can't keep up as N grows. That larger-corpus run is **deferred as a future
   item**; publishing the 3,075-doc curve as the thesis figure would be misleading.
 
-The durable win from HX-2 is the **`n_probe` retrieval fix** (every trained tenant was under-probing
+The durable win from RCV-1 is the **`n_probe` retrieval fix** (every trained tenant was under-probing
 by ~30% recall). Companion to the SC-1 scalability work, which is what would keep ingestion tractable
 at the corpus sizes the real degradation chart needs.
 

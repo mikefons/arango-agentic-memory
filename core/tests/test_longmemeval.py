@@ -1,4 +1,4 @@
-"""LongMemEval accuracy harness (HX-1, DESIGN.md §23)."""
+"""LongMemEval accuracy harness (LME-1, DESIGN.md §23)."""
 
 from __future__ import annotations
 
