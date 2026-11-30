@@ -936,15 +936,16 @@ preliminary docs and does not match the shipped `ai@5` API.
 
 ```
 transformParams (BEFORE):
-  → POST {coreUrl}/v1/retrieve (AbortController timeout, default 800ms)
+  → POST {coreUrl}/v1/retrieve (timeout, default 2500ms)
   → inject assembled context as a leading system message
-  → on core/network failure OR timeout: pass through with no memory (§15)
+  → on core/network failure OR timeout: call onDegraded, pass through with no memory (§15)
 
 wrapGenerate / wrapStream (AFTER):
-  → POST {coreUrl}/v1/store (non-blocking; Step 0 is best-effort fire-and-forget,
-    upgraded to the durable queue in Step 3 — §15)
+  → POST {coreUrl}/v1/store, user turn then reply; the core queues them (§15)
   → capture tool traces → procedural memory
-  → return immediately
+  → each request has a timeout (default 10s); an error status or fault calls onError
+  → default: return at once, handing the writes to waitUntil when one is given
+  → syncWrites: return (or end the stream) only after the core has answered
 ```
 
 The adapter holds **no memory logic** — all intelligence lives in the Python core. It is a transport + injection shim.
