@@ -817,8 +817,16 @@ results = await memory.retrieve(query, ctx=AccessContext(
 ```
 
 ### Cascade Delete / Right to Be Forgotten
-1. **Soft-delete (immediate):** set `invalid_at` on all tenant/user docs → removed from all retrieval surfaces; cache evicted.
-2. **Physical purge (async):** hard-delete, rebuild vector index, clear full-text index, purge cached embeddings.
+1. **Soft-delete (immediate):** set `invalid_at` on the subject's memories, entities, tool
+   steps and episodes → removed from all read surfaces. On an episode that mark is the only
+   change (as chat-history `clear()` makes); its content stays until a purge. Decay and
+   supersession mark memories alone, so those turns stay in the transcript.
+2. **Physical purge:** hard-delete documents, edges and sessions, drop the vector index (it
+   rebuilds), clear the tenant's cached embeddings (keys carry a hashed tenant prefix).
+3. **Nothing returns:** both remove queued writes, dead letters and ontology proposals.
+   `/v1/forget` first drops unclaimed intents and waits for claimed ones (`WriteQueue.discard`
+   / `claimed`), then erases while holding the inline-write lock. No tombstones: a write sent
+   during the call is a new write. Limits in ops.md.
 
 ### WORM Episodes
 `episodes` is INSERT-only — no UPDATE/DELETE via application code. Enforced at the client layer.

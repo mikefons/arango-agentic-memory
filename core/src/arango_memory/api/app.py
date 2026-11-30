@@ -46,13 +46,20 @@ from ..lifecycle.short_forms import merge_report
 from ..retrieve.enrich import QueryCache
 from ..retrieve.prime import Include, prime
 from ..retrieve.search import AccessSink, force_view_sync, memory_time_key, retrieve
-from ..schema.collections import ensure_schema, vector_index_state
+from ..schema.collections import (
+    WRITE_QUEUE_COLLECTION,
+    ensure_schema,
+    vector_index_state,
+)
 from ..security.auth import agent_allowed, require_principal
 from ..security.forget import forget, purge
 from ..stats import stats
 from ..telemetry import StageTimer, latency, metrics
 from ..telemetry.logging import RequestLogMiddleware, configure_logging, logger, tenant_var
 from .limits import RequestSizeLimitMiddleware, rate_limit
+
+# How long `/v1/forget` waits for writes a worker is already committing.
+_FORGET_WAIT_SECONDS = 30.0
 
 
 @asynccontextmanager
@@ -325,6 +332,8 @@ class ForgetRequest(BaseModel):
 class ForgetResponse(BaseModel):
     status: Literal["forgotten", "purged"] = "forgotten"
     counts: dict[str, int] = Field(default_factory=dict)
+    # Writes still committing when the wait ran out; call again to erase what they land.
+    in_flight: int = 0
 
 
 # ── /v1/stats (graph health) ──────────────────────────────
@@ -633,21 +642,50 @@ def steps_endpoint(
     return StepsResponse(steps=steps)
 
 
-def forget_endpoint(
+async def _settle_writes(
+    queue: WriteQueue, tenant_id: str, agent_id: str | None
+) -> tuple[int, int]:
+    """Drop a subject's queued writes and wait for the ones a worker holds, so none commits
+    after the erasure. Returns (dropped, still held when the wait ran out)."""
+    dropped, held = await anyio.to_thread.run_sync(queue.discard, tenant_id, agent_id)
+    deadline = time.monotonic() + _FORGET_WAIT_SECONDS
+    while held and time.monotonic() < deadline:
+        await anyio.sleep(0.05)
+        held = await anyio.to_thread.run_sync(queue.claimed, held)
+    if held:
+        logger.warning("forget ran while writes were still committing",
+                       extra={"writes": len(held)})
+    return dropped, len(held)
+
+
+async def forget_endpoint(
     request: Request,
     req: ForgetRequest,
     _turn: None = Depends(one_at_a_time),
-    db: StandardDatabase = Depends(get_db),
+    queue: WriteQueue = Depends(get_queue_dep),
 ) -> ForgetResponse:
     # Right to be forgotten (§17) — destructive, so requires write access. `hard` hard-deletes
     # (purge) instead of soft-deleting, so a subsequent re-store of the same content isn't
     # skipped by idempotency (the keys are gone, not just flagged).
-    _authorize(request, tenant_id=req.tenant_id, access_level=req.access_level, write=True)
-    if req.hard:
-        counts = purge(db, tenant_id=req.tenant_id, agent_id=req.agent_id)
-        return ForgetResponse(status="purged", counts=counts)
-    counts = forget(db, tenant_id=req.tenant_id, agent_id=req.agent_id)
-    return ForgetResponse(status="forgotten", counts=counts)
+    _authorize(request, tenant_id=req.tenant_id, access_level=req.access_level, write=True,
+               agent_id=req.agent_id)
+    principal = getattr(request.state, "principal", None)
+    if req.agent_id is None and principal is not None and principal.agent_ids is not None:
+        raise HTTPException(
+            status_code=403, detail="an agent-bound credential must name the agent_id to forget"
+        )
+    dropped, in_flight = await _settle_writes(queue, req.tenant_id, req.agent_id)
+    erase = purge if req.hard else forget
+    app = request.app
+    # Inline commits queued ahead of this finish first; later ones are new writes.
+    async with app.state.sync_write_lock, _leased(app) as db:
+        counts = await anyio.to_thread.run_sync(
+            lambda: erase(db, tenant_id=req.tenant_id, agent_id=req.agent_id)
+        )
+    counts[WRITE_QUEUE_COLLECTION] += dropped
+    return ForgetResponse(
+        status="purged" if req.hard else "forgotten", counts=counts, in_flight=in_flight
+    )
 
 
 def stats_endpoint(

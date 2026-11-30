@@ -29,7 +29,7 @@ from arango_memory.retrieve.search import RetrieveResult
 from arango_memory.telemetry.logging import logger, tenant_var
 
 # These push their own blocking calls to a thread (or only wait).
-_ASYNC_ROUTES = {"/health", "/ready", "/v1/flush", "/v1/store", "/v1/step"}
+_ASYNC_ROUTES = {"/health", "/ready", "/v1/flush", "/v1/forget", "/v1/store", "/v1/step"}
 _BODY = {"query": "x", "ctx": {"tenant_id": "t", "agent_id": "a"}}
 
 

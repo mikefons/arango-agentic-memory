@@ -50,7 +50,7 @@ FOR mem_key IN @keys
 # Most-reused tool runs across the read agents (procedural memory, §11).
 _STEPS_FOR_AGENTS = """
 FOR s IN steps
-  FILTER s.tenant_id == @tenant_id AND s.agent_id IN @agent_ids
+  FILTER s.tenant_id == @tenant_id AND s.agent_id IN @agent_ids AND s.invalid_at == null
   SORT s.use_count DESC
   LIMIT @limit
   RETURN { tool_name: s.tool_name, outcome: s.outcome, use_count: s.use_count,
