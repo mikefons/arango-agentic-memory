@@ -11,6 +11,17 @@ are versioned together and released from this repository.
 
 ## [Unreleased]
 
+### Fixed
+
+- Vercel adapter: `syncWrites` now waits for the writes. `generateText` returns, and a stream
+  finishes, only after the core has answered them (user turn, then reply, plus tool steps).
+  Before, the turn ended while the writes were still in flight. Those turns now take longer.
+- Vercel adapter: a write that gets an error status is no longer treated as stored. Failed
+  writes go to the new `onError` option and failed retrievals to `onDegraded`.
+- Vercel adapter: stores, tool steps, `prime` and `flush` now have timeouts (`writeTimeoutMs`
+  and `timeoutMs`), and the default `retrieveTimeoutMs` is 2500 instead of 800.
+- Vercel adapter: new `waitUntil` option so serverless hosts can finish background writes.
+
 ### Security
 
 - Agent-bound credentials are now held to their agents on reads. Before, a disallowed

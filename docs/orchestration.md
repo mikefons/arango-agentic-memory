@@ -87,6 +87,7 @@ const model = wrapLanguageModel({ model, middleware: arangoMemory({
   coreUrl, tenantId: "demo", agentId: "researcher",
   readAgentIds: ["researcher", "crew::query"],  // read across own + shared (MA-2)
   syncWrites: true,                              // writes readable at handoff (MA-1)
+  onError: (f) => console.warn("memory write failed", f.operation, f.reason, f.status),
 }) });
 
 await flush({ coreUrl, tenantId: "demo", agentId: "writer" });
