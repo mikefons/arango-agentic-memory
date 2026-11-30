@@ -28,6 +28,7 @@ from ..embedding import Embedder, get_embedder
 from ..generation import Generator, get_generator
 from ..models import utcnow_iso
 from ..schema.collections import DEAD_LETTER_COLLECTION
+from ..security.redact import redact_regex
 from ..telemetry import metrics
 from ..telemetry.logging import logger, request_id_var, tenant_var
 from .conflicts import is_conflict
@@ -229,7 +230,8 @@ class WriteWorker:
         except Exception as exc:  # noqa: BLE001 — a bad batch falls back to per-intent retry
             logger.warning(
                 "batch commit failed; retrying per intent",
-                extra={"tenant_id": first.tenant_id, "size": len(group), "error": str(exc)},
+                extra={"tenant_id": first.tenant_id, "size": len(group),
+                       "error": redact_regex(str(exc))},
             )
             return False
         finally:
@@ -294,7 +296,7 @@ class WriteWorker:
                 "_key": intent.key,
                 "kind": "step" if isinstance(intent, StepIntent) else "write",
                 "intent": dataclasses.asdict(intent),
-                "error": str(error),
+                "error": redact_regex(str(error)),
                 "attempts": self._max_retries,
                 "failed_at": utcnow_iso(),
             },
@@ -306,7 +308,7 @@ class WriteWorker:
             extra={
                 "kind": "step" if isinstance(intent, StepIntent) else "write",
                 "key": intent.key,
-                "error": str(error),
+                "error": redact_regex(str(error)),
             },
         )
         metrics.emit("write", dead_lettered=True)

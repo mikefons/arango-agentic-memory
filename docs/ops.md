@@ -626,8 +626,21 @@ the `store_p50` column should stay roughly flat instead of climbing.
 
 ## Security ops (§17)
 
-- **PII redaction** runs at ingestion before persist (`REDACT_PII=true`); the
-  original is never stored.
+- **PII redaction** is on by default (`REDACT_PII=true`). A pattern pass replaces
+  credentials (API keys and tokens in common vendor formats, JSON Web Tokens, PEM private keys,
+  passwords in URLs, `bearer` and `Authorization: Basic` values), e-mail addresses, US social
+  security numbers and card numbers. It runs on memory text before the write is queued, on tool
+  arguments and pattern summaries (any string under a field such as `password`, `api_key` or
+  `authorization` is replaced whatever it looks like), on seeded profile items and on
+  dead-letter error text.
+  - **What it does not catch:** names, postal addresses, phone numbers, and credentials in a
+    format it doesn't know. Treat it as a safety net, not a guarantee.
+  - **Full mode** adds a model pass for contextual PII (names, addresses, phone numbers) to
+    memory text when the write commits. Until then the queue holds the pattern-redacted text,
+    and a dead letter keeps it. The model pass covers `store()` only, not tool arguments,
+    seeds or `store_many`.
+  - CrewAI record `metadata`, `categories` and `scope` are stored as given.
+  - Rows written before a pattern existed are not rewritten.
 - **Right to be forgotten** — `POST /v1/forget` (soft-delete). **Hard delete** is
   ops-only: `from arango_memory.security.forget import purge; purge(db, tenant_id=…)`
   (removes vertices + touching edges, episodes via the sanctioned WORM bypass,

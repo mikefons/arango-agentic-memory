@@ -12,9 +12,11 @@ from typing import Any, cast
 from arango.cursor import Cursor
 from arango.database import StandardDatabase
 
+from .config import settings
 from .embedding import Embedder, get_embedder
 from .embedding_cache import embed_cached
 from .models import utcnow_iso
+from .security.redact import redact_regex
 
 # Public projection — never exposes embeddings (§17).
 _PROJECT = """{ id: e._key, name: e.name, label: e.label, summary: e.summary,
@@ -114,7 +116,8 @@ def seed(
     emb = embedder or get_embedder()
     now = utcnow_iso()
     keys: list[str] = []
-    for name in _profile_items(profile):
+    for item in _profile_items(profile):
+        name = redact_regex(item) if settings.redact_pii else item
         doc: dict[str, Any] = {
             "name": name,
             "label": "Concept",

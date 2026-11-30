@@ -25,7 +25,7 @@ from ..embedding_cache import embed_batch_cached
 from ..generation import Generator, get_generator
 from ..models import idempotency_key, utcnow_iso
 from ..repeats import new_op
-from ..security.redact import redact
+from ..security.redact import redact, redact_regex
 from ..telemetry import StageTimer, metrics, span
 from .conflicts import retry_on_conflict
 from .entities import GraphMemory, extract_entities, write_entities, write_entities_many
@@ -401,8 +401,10 @@ def _store_impl(
     """
     emb = embedder or get_embedder()
     timer = StageTimer("write")  # where a store's time goes → /health write.<stage>
-    # Redact PII before anything is persisted or hashed — the original is never
-    # stored (§17). Everything below operates on the redacted content.
+    # Redact PII before anything is persisted or hashed (§17). Everything below operates
+    # on the redacted content, except the idempotency key: it hashes the regex pass alone,
+    # so it matches the id returned at enqueue and doesn't vary with the model's rewrite.
+    keyed = redact_regex(content) if settings.redact_pii else content
     if settings.redact_pii:
         with timer.stage("redact"):
             content = redact(
@@ -415,7 +417,7 @@ def _store_impl(
         tenant_id=tenant_id,
         agent_id=agent_id,
         session_id=session_id,
-        content=content,
+        content=keyed,
         turn_index=turn_index,
     )
     with timer.stage("episode"):
