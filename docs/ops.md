@@ -195,7 +195,9 @@ taken from the key, not the request (`403` on tenant mismatch or read-key write)
 **Per-agent binding + scopes (MA-7).** A key may add `agent_ids` to restrict which
 agents it can act as: a **write** with a `ctx.agent_id` outside the list is `403`, and
 cross-agent **reads** are silently filtered to the allowed set (they degrade, never fail).
-Entries support a glob-lite suffix (`"research::*"`) for a whole crew tier. Scope is now
+Entries support a glob-lite suffix (`"research::*"`) for a whole crew tier. Maintenance
+that changes the whole tenant (`dream`, `salience`, `community`, `ontology/*`) needs
+`consolidate` scope from a bound key, like the curator above. Scope is now
 ordered `read < write < consolidate`; writing an **`*::insight`** tier (consolidated
 memory, normally Dream-State-only) requires **`consolidate`** scope — a plain `write` key
 gets `403`. `agent_ids` omitted → any agent (the pre-MA-7 default; existing keys are

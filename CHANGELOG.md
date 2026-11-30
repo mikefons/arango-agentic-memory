@@ -13,6 +13,11 @@ are versioned together and released from this repository.
 
 ### Security
 
+- Agent-bound credentials are now held to their agents on every route that writes:
+  `/v1/seed` and `/v1/supersede` refuse (403) other agents (supersede checks the agents that
+  own both entities), and `/v1/dream`, `/v1/salience`, `/v1/community` and `/v1/ontology/*`
+  writes need `consolidate` scope from a bound key. Writing an `*::insight` tier through seed
+  or supersede needs `consolidate` scope from any key, as `/v1/store` already did.
 - Forget and purge now reach everything that could show or restore a subject's data:
   - Both remove queued writes, dead letters and ontology proposals, and `/v1/forget` waits for
     writes the worker is committing, so none lands afterwards. The response adds `in_flight`.
