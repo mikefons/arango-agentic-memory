@@ -791,12 +791,17 @@ an `embedding_cache` metric (+ OTEL meter). Knobs: `embedding_cache` (on),
 
 ## 17. Security Layer
 
-### Agent binding on writes (MA-7)
-A credential bound to agents is checked on every route that writes. Per-agent routes
+### Agent binding (MA-7)
+A credential bound to agents is checked on every `/v1` route that reads or writes data. Per-agent routes
 (`store`, `step`, `seed`, `forget`) need an allowed `agent_id`; `supersede` also needs the
 agents owning both entities. Routes that change the whole tenant (`dream`, `salience`,
 `community`, `ontology/*`) need `consolidate` scope from a bound credential; `forget`
-without an `agent_id` is refused for one.
+without an `agent_id` is refused for one. Reads: `retrieve`/`prime` filter every id read
+(`agent_id` included; an empty result of the filter reads nothing), `steps` and per-agent
+`entities` return nothing for other agents, and `graph`/`stats`/`entity`/unfiltered
+`entities`/proposals need `consolidate`. `merges` filters its memory samples. `flush` is a
+barrier that reports only the tenant's pending count. Entity names and summaries are shared
+within a tenant: binding does not isolate them.
 
 ### PII Redaction (at ingestion, before write)
 Regex (keys/tokens/SSN/PAN) + Haiku pass for complex PII (full mode). Episodes store redacted content only.

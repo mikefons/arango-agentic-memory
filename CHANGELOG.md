@@ -13,6 +13,13 @@ are versioned together and released from this repository.
 
 ### Security
 
+- Agent-bound credentials are now held to their agents on reads. Before, a disallowed
+  `agent_id` or `read_agent_ids` was still read by `/v1/retrieve` and `/v1/prime`, and
+  `/v1/steps` and `/v1/entities` did not check the agent. They now return nothing for other
+  agents. `/v1/graph`, `/v1/stats`, `/v1/entity`, unfiltered `/v1/entities` and
+  `/v1/ontology/proposals` need `consolidate` scope from a bound key.
+- In-process `retrieve` and `prime` treat `read_agent_ids=[]` as no agents; pass `None` to
+  read `agent_id`.
 - Agent-bound credentials are now held to their agents on every route that writes:
   `/v1/seed` and `/v1/supersede` refuse (403) other agents (supersede checks the agents that
   own both entities), and `/v1/dream`, `/v1/salience`, `/v1/community` and `/v1/ontology/*`
