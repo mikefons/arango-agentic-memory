@@ -11,6 +11,24 @@ are versioned together and released from this repository.
 
 ## [Unreleased]
 
+### Security
+
+- Redaction covers current credential formats: OpenAI project, service and admin keys,
+  Anthropic and OpenRouter keys, GitHub fine-grained and server tokens, GitLab, Slack, Google,
+  Stripe, npm, PyPI and Hugging Face tokens, temporary AWS key ids, JSON Web Tokens, PEM
+  private keys, passwords in URLs and `Authorization: Basic` values.
+- Tool-call arguments and pattern summaries (`/v1/step`, the LangGraph node) are now redacted,
+  including every string under secret-named fields such as `password` or `authorization`.
+- Writes are redacted before they are queued, so the durable queue and dead letters no longer
+  hold matched secrets. Seeded profile items and logged write errors are redacted too.
+- `/v1/store` now returns the ids the memory is actually stored under when redaction changes
+  the text. In full mode the id no longer depends on the model pass's wording.
+- The e-mail pattern no longer takes seconds on a long run of dots or hyphens, which matters
+  now that redaction runs on the request path.
+- Upgrading: rows already stored are not rewritten, and sending again a turn whose redaction
+  has changed (a newly covered format, or any full-mode turn the model pass edited) stores a
+  new copy.
+
 ### Added
 
 - `GET /v1/entities/merges` lists the short names merged into longer ones, with memories using

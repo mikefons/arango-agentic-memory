@@ -351,8 +351,8 @@ Raw Input
   │
   ▼
 Stage 1: PII Redaction
-  Regex for credentials/keys/SSN/PAN; Haiku pass for complex PII (full mode).
-  Redacted content is what gets persisted. Original never stored.
+  Regex for credentials/keys/SSN/PAN (before the write is queued); Haiku pass for
+  complex PII (full mode, at commit). Redacted content is what gets persisted.
   │
   ▼
 Stage 2: Entity Extraction (multi-stage, NOT LLM-only)
@@ -793,6 +793,14 @@ an `embedding_cache` metric (+ OTEL meter). Knobs: `embedding_cache` (on),
 
 ### PII Redaction (at ingestion, before write)
 Regex (keys/tokens/SSN/PAN) + Haiku pass for complex PII (full mode). Episodes store redacted content only.
+
+- **Where the regex pass runs:** when a write or step intent is built, so the queue and dead
+  letters never hold unmatched originals; again in `store()` and `record_step()` for in-process
+  callers; and on seed items. Tool arguments are walked recursively, and strings under
+  secret-named fields are replaced outright.
+- **Idempotency key:** hashes the regex-redacted text in both modes, so the id returned at
+  enqueue matches the stored one and doesn't change with the model pass's wording.
+- **Limits:** the regex pass has no name, address or phone patterns. Operator notes in ops.md.
 
 ### Embedding Security
 Defenses against embedding-inversion: **per-tenant cache namespacing** and **embeddings

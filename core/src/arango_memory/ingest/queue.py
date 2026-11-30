@@ -27,9 +27,11 @@ from arango.cursor import Cursor
 from arango.database import StandardDatabase
 
 from ..client import DatabasePool
+from ..config import settings
 from ..models import idempotency_key, utcnow_iso
 from ..repeats import new_op
 from ..schema.collections import WRITE_QUEUE_COLLECTION
+from ..security.redact import redact_regex, redact_value
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,12 @@ class WriteIntent:
     source_reliability: float = 1.0
     memory_type: str = "episodic"
     attempts: int = 0
+
+    def __post_init__(self) -> None:
+        # Redacted before it can reach the queue or a dead letter (§17); the key below and
+        # the one `store()` derives therefore agree.
+        if settings.redact_pii:
+            object.__setattr__(self, "content", redact_regex(self.content))
 
     @property
     def key(self) -> str:
@@ -81,6 +89,11 @@ class StepIntent:
     pattern_summary: str = ""
     source_memory_key: str | None = None
     prev_step_key: str | None = None
+
+    def __post_init__(self) -> None:
+        if settings.redact_pii:
+            object.__setattr__(self, "arguments", redact_value(self.arguments))
+            object.__setattr__(self, "pattern_summary", redact_regex(self.pattern_summary))
 
     @property
     def key(self) -> str:
