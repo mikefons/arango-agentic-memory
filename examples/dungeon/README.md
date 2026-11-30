@@ -89,8 +89,8 @@ The Showcase polish is complete — all items are config-gated toggles, off by d
 
 ## Deploy
 
-Host the core + ArangoDB on a long-running platform (Fly.io / Railway / Render +
-ArangoGraph), then set these in the Vercel project and deploy this directory:
+Host the core on a long-running platform, with a self-hosted or managed ArangoDB,
+then set these in the Vercel project and deploy this directory:
 
 - `CORE_URL` — the core's public URL (no trailing slash).
 - `AI_GATEWAY_API_KEY` — from https://vercel.com/ai-gateway.

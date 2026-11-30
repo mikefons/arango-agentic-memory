@@ -4,8 +4,7 @@
 #   docker compose up --build      # brings up arango (:8529) + core (:8080)
 #   npm run dev                    # then start the UI
 #
-# Deploy target (host for core + ArangoGraph for the DB) is decided later;
-# this compose is the local source of truth.
+# This compose is for local development only.
 
 services:
   arango:

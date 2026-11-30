@@ -11,6 +11,14 @@ are versioned together and released from this repository.
 
 ## [Unreleased]
 
+### Documentation
+
+- The README reports the held-out LongMemEval-S results with their conditions, says what the
+  entity graph has and has not been shown to do, and lists known limits.
+- The operations guide gives the decay sweep's real signature: it has no tenant argument and
+  covers every tenant.
+- Deployment notes describe platforms and databases generically.
+
 ### Fixed
 
 - Vercel adapter: `syncWrites` now waits for the writes. `generateText` returns, and a stream
@@ -173,7 +181,7 @@ are versioned together and released from this repository.
   numbers, and reads a spaced dash ("Acme — revenue") as a sentence break, which helps it find the
   name before the dash. Graphs and benchmark numbers produced with `spacy` before this differ.
 - The batched write keeps entity embeddings in memory (`ENTITY_VECTOR_CACHE_MB`, default 64, 0 =
-  off). Without the entity ANN index (as on ArangoGraph), resolving a batch downloaded every
+  off). Without the entity ANN index (a database that can't build one), resolving a batch downloaded every
   entity's embedding in the tenant; now only new ones come back. At 1536 dimensions with 90 ms of
   database delay: 2,000 entities went from 1.1 s and 65 MB per batch to 0.15 s and 0.2 MB. The
   core uses up to that much more memory.
@@ -192,8 +200,8 @@ are versioned together and released from this repository.
 - Retrieval reads far less: the arms no longer return stored embeddings (6.7 MB → 0.31 MB per
   retrieve, median, at 1536 dimensions). They are fetched only for MMR when `MMR_LAMBDA` is below
   1.0.
-- The vector-index state is cached for 60 s on request paths, and a rejected index build (as on
-  ArangoGraph) is retried and logged once per 10 minutes instead of on every request. An index
+- The vector-index state is cached for 60 s on request paths, and a rejected index build is
+  retried and logged once per 10 minutes instead of on every request. An index
   built by *another* process can take up to 60 s to be picked up.
 - With the vector index unavailable and fact keys off, lite retrieval no longer embeds the query.
 - The core now serves requests in parallel (PF-1a). Handlers that call the database or a model ran
