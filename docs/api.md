@@ -434,13 +434,25 @@ proposed type. `POST /v1/ontology/reject` marks it rejected (no graph change).
 ### Administration
 
 #### `POST /v1/forget` · *write*
-Right to be forgotten (§17): soft-delete (set `invalid_at`) a tenant's — or one
-agent's — memories + entities. Note: ABAC field is top-level here, not under `ctx`.
+Right to be forgotten (§17) for a tenant, or one agent. Note: ABAC field is top-level here,
+not under `ctx`.
 ```jsonc
-{ "tenant_id": "acme", "agent_id": null, "access_level": "write" }
-// → { "status": "forgotten", "counts": { "memories": 12, "entities": 9 } }
+{ "tenant_id": "acme", "agent_id": null, "access_level": "write", "hard": false }
+// → { "status": "forgotten", "in_flight": 0,
+//     "counts": { "memories": 12, "entities": 9, "steps": 3, "episodes": 12, "write_intents": 1,
+//                 "failed_writes": 0, "ontology_proposals": 0 } }
 ```
-*(Hard delete — `purge` — is an ops-only callable, not an HTTP endpoint.)*
+- `hard: false` (default) sets `invalid_at` on memories, entities, tool steps and episodes; they leave
+  retrieval, prime, step lookups and the LangChain transcript. Stored documents remain, and
+  sending identical content again is skipped.
+- `hard: true` deletes the documents and edges, the sessions, and the cached embeddings
+  (`status: "purged"`).
+- Both remove the subject's queued writes, dead letters and ontology proposals. Neither can be
+  undone through the API.
+- A credential bound to agents (`agent_ids`) must name an `agent_id` it is allowed to write;
+  erasing a whole tenant takes an unbound credential.
+- The call first waits (up to 30 s) for writes the worker is already committing. `in_flight`
+  above 0 means some were still running: call again.
 
 #### `GET /v1/stats` · *read*
 `?tenant_id=` → per-tenant collection counts.

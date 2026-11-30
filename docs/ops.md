@@ -641,10 +641,23 @@ the `store_p50` column should stay roughly flat instead of climbing.
     seeds or `store_many`.
   - CrewAI record `metadata`, `categories` and `scope` are stored as given.
   - Rows written before a pattern existed are not rewritten.
-- **Right to be forgotten** — `POST /v1/forget` (soft-delete). **Hard delete** is
-  ops-only: `from arango_memory.security.forget import purge; purge(db, tenant_id=…)`
-  (removes vertices + touching edges, episodes via the sanctioned WORM bypass,
-  drops the vector index to self-heal).
+- **Right to be forgotten** — `POST /v1/forget`: soft delete, or `"hard": true` to delete
+  (vertices + touching edges, episodes via the sanctioned WORM bypass, sessions, cached
+  embeddings; drops the vector index to self-heal). What each removes: see `api.md`.
+  - Use the endpoint on a running core. The `forget` / `purge` callables act only on what is
+    stored when they run; they don't wait for a write that is mid-commit.
+  - **Check `in_flight`** in the response. Above 0, a write was still committing after 30 s
+    (or its worker died holding it): call again once it finishes.
+  - A write sent while the call runs counts as new and may be stored.
+  - With several core processes, an inline (`sync: true`) write running in another process is
+    not waited for. A write that outlives `WRITE_LEASE_SECONDS` isn't either.
+  - Cached embeddings are cleared per tenant (also on an agent's purge), in this process and in
+    Redis. Other processes' in-memory caches keep theirs until evicted or restarted. Entries
+    cached by an older version aren't found; in Redis they expire within 30 days. If Redis is
+    unreachable the purge fails after deleting the documents: repeat it.
+  - An agent's erasure covers rows that carry its id. An entity first created by another agent
+    stays, including any summary drawn from several agents' memories.
+  - Tenant backups and logs are outside the core's reach.
 - **ABAC** — mutating endpoints require `access_level: "write"` (see `api.md`).
 - **Embeddings** are never returned over the API (inversion defense). They are stored as
   plain vectors — **encryption at rest is a storage-layer responsibility** (the app can't

@@ -13,6 +13,20 @@ are versioned together and released from this repository.
 
 ### Security
 
+- Forget and purge now reach everything that could show or restore a subject's data:
+  - Both remove queued writes, dead letters and ontology proposals, and `/v1/forget` waits for
+    writes the worker is committing, so none lands afterwards. The response adds `in_flight`.
+  - Soft forget covers tool steps (`/v1/prime` and `/v1/steps` no longer return them) and
+    episodes, which hides the turns from the LangChain chat history. A forgotten step
+    recorded again starts over.
+  - A credential bound to agents can only erase those agents: `/v1/forget` now refuses (403)
+    another agent's id, or none (the whole tenant).
+  - A reused tool step now holds the latest call's arguments only; keys from earlier calls
+    are no longer merged in.
+  - Purge deletes sessions and the tenant's cached embeddings. Embedding cache keys now carry
+    a hashed tenant prefix, so the cache starts cold after the upgrade.
+  - Upgrading: turns soft-forgotten before this change still show in the transcript until
+    the forget is run again. Custom `WriteQueue` backends must add `discard` and `claimed`.
 - Redaction covers current credential formats: OpenAI project, service and admin keys,
   Anthropic and OpenRouter keys, GitHub fine-grained and server tokens, GitLab, Slack, Google,
   Stripe, npm, PyPI and Hugging Face tokens, temporary AWS key ids, JSON Web Tokens, PEM

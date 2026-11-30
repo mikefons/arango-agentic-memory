@@ -31,6 +31,11 @@ from .telemetry import metrics
 _REDIS_TTL_SECONDS = 30 * 24 * 3600
 
 
+def _tenant_prefix(tenant_id: str) -> str:
+    """Hashed, so a tenant id can't act as a key pattern when its entries are removed."""
+    return hashlib.sha256(tenant_id.encode("utf-8")).hexdigest()[:32] + ":"
+
+
 class EmbeddingCache:
     """In-process LRU for embedding vectors, keyed + namespaced per tenant."""
 
@@ -53,7 +58,18 @@ class EmbeddingCache:
             f"{tenant_id}\x1f{embedder.model}\x1f{embedder.version}"
             f"\x1f{embedder.dimensions}\x1f{text}"
         )
-        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        return _tenant_prefix(tenant_id) + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    def drop_tenant(self, tenant_id: str) -> None:
+        prefix = _tenant_prefix(tenant_id)
+        with self._lock:
+            for key in [k for k in self._store if k.startswith(prefix)]:
+                del self._store[key]
+
+    def size(self, tenant_id: str) -> int:
+        prefix = _tenant_prefix(tenant_id)
+        with self._lock:
+            return sum(k.startswith(prefix) for k in self._store)
 
     def _lookup(self, key: str) -> list[float] | None:
         with self._lock:
@@ -173,6 +189,15 @@ class RedisEmbeddingCache:
                 result[text] = vec
         return result
 
+    def drop_tenant(self, tenant_id: str) -> None:
+        from .redis_client import get_redis
+
+        client = get_redis()
+        pattern = f"{self._PREFIX}{_tenant_prefix(tenant_id)}*"
+        keys = list(client.scan_iter(match=pattern, count=1000))
+        for start in range(0, len(keys), 1000):
+            client.delete(*keys[start : start + 1000])
+
     def clear(self) -> None:
         # Reset local counters only — never flush the shared store from a process.
         self._hits = 0
@@ -188,6 +213,13 @@ redis_embedding_cache = RedisEmbeddingCache()
 
 def _active_cache() -> EmbeddingCache | RedisEmbeddingCache:
     return redis_embedding_cache if settings.redis_url else embedding_cache
+
+
+def forget_tenant_embeddings(tenant_id: str) -> None:
+    """Remove a tenant's cached vectors from this process, and from Redis when shared."""
+    embedding_cache.drop_tenant(tenant_id)
+    if settings.redis_url:
+        redis_embedding_cache.drop_tenant(tenant_id)
 
 
 def embed_cached(embedder: Embedder, text: str, *, tenant_id: str) -> list[float]:

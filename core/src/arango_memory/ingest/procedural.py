@@ -22,17 +22,21 @@ from ..security.redact import redact_regex, redact_value
 _UPSERT_STEP = """
 UPSERT { tenant_id: @tenant_id, agent_id: @agent_id, tool_name: @tool_name, outcome: @outcome }
 INSERT MERGE(@doc, { ops: [@op] })
-UPDATE ((@op IN NOT_NULL(OLD.ops, [])) ? {} : {
-  use_count: OLD.use_count + 1, last_used_at: @now, arguments: @arguments,
-  ops: SLICE(PUSH(NOT_NULL(OLD.ops, []), @op), -16)
-})
+UPDATE ((@op IN NOT_NULL(OLD.ops, [])) ? {}
+  // a forgotten step recorded again starts over: nothing of the old one returns
+  : OLD.invalid_at != null ? MERGE(UNSET(@doc, "_key"), { invalid_at: null, ops: [@op] })
+  : {
+    use_count: OLD.use_count + 1, last_used_at: @now, arguments: @arguments,
+    ops: SLICE(PUSH(NOT_NULL(OLD.ops, []), @op), -16)
+  })
 IN steps
+OPTIONS { mergeObjects: false }  // `arguments` is replaced, never merged with the old call's
 RETURN NEW._key
 """
 
 _GET_STEPS = """
 FOR s IN steps
-  FILTER s.tenant_id == @tenant_id AND s.agent_id == @agent_id
+  FILTER s.tenant_id == @tenant_id AND s.agent_id == @agent_id AND s.invalid_at == null
   FILTER @tool_name == null OR s.tool_name == @tool_name
   SORT s.use_count DESC
   LIMIT @limit

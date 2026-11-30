@@ -119,6 +119,11 @@ class WriteQueue(Protocol):
     def ack(self, claim: Claim) -> None: ...
     def ack_many(self, claims: Sequence[Claim]) -> None: ...
     def nack(self, claim: Claim) -> None: ...
+    # Forget/purge (§17). `discard` drops a subject's unclaimed intents and returns how many,
+    # plus the handles a worker still holds; `claimed` returns those of `handles` still held,
+    # dropping any released since, so nothing of the subject commits once it returns [].
+    def discard(self, tenant_id: str, agent_id: str | None) -> tuple[int, list[str]]: ...
+    def claimed(self, handles: Sequence[str]) -> list[str]: ...
     def __len__(self) -> int: ...  # pending (unclaimed) intents
     def pending_count(self, tenant_id: str) -> int: ...  # not-yet-acked for a tenant
 
@@ -129,6 +134,7 @@ class InProcessQueue:
     def __init__(self) -> None:
         self._pending: deque[Intent] = deque()
         self._inflight: dict[str, Intent] = {}
+        self._released: dict[str, Intent] = {}  # nacked, by their old handle
         self._handles = itertools.count()
         self._lock = threading.Lock()
 
@@ -169,6 +175,24 @@ class InProcessQueue:
         with self._lock:
             if self._inflight.pop(claim.handle, None) is not None:
                 self._pending.appendleft(claim.intent)
+                self._released[claim.handle] = claim.intent
+
+    def discard(self, tenant_id: str, agent_id: str | None) -> tuple[int, list[str]]:
+        with self._lock:
+            kept = deque(i for i in self._pending if not _is_subject(i, tenant_id, agent_id))
+            dropped = len(self._pending) - len(kept)
+            self._pending = kept
+            held = [h for h, i in self._inflight.items() if _is_subject(i, tenant_id, agent_id)]
+            return dropped, held
+
+    def claimed(self, handles: Sequence[str]) -> list[str]:
+        with self._lock:
+            # `nack` puts a released intent back under no handle; remember it to drop it
+            for handle in handles:
+                released = self._released.pop(handle, None)
+                if released is not None and released in self._pending:
+                    self._pending.remove(released)
+            return [h for h in handles if h in self._inflight]
 
     def __len__(self) -> int:
         with self._lock:
@@ -181,6 +205,10 @@ class InProcessQueue:
             pending = sum(1 for i in self._pending if i.tenant_id == tenant_id)
             inflight = sum(1 for i in self._inflight.values() if i.tenant_id == tenant_id)
             return pending + inflight
+
+
+def _is_subject(intent: Intent, tenant_id: str, agent_id: str | None) -> bool:
+    return intent.tenant_id == tenant_id and agent_id in (None, intent.agent_id)
 
 
 def _to_intent(kind: str, data: dict[str, Any]) -> Intent:
@@ -228,6 +256,36 @@ _PENDING_TENANT = """
 RETURN LENGTH(
   FOR d IN @@coll FILTER d.intent.tenant_id == @tenant RETURN 1
 )
+"""
+
+# A subject's intents no worker holds. `exclusive` serialises this with `_CLAIM`.
+_DISCARD = """
+FOR d IN @@coll
+  FILTER d.intent.tenant_id == @tenant
+     AND (@agent == null OR d.intent.agent_id == @agent)
+  FILTER d.leased_until == null OR d.leased_until < @now
+  REMOVE d IN @@coll OPTIONS { exclusive: true, ignoreErrors: true }
+  RETURN 1
+"""
+
+_HELD = """
+FOR d IN @@coll
+  FILTER d.intent.tenant_id == @tenant
+     AND (@agent == null OR d.intent.agent_id == @agent)
+  FILTER d.leased_until != null AND d.leased_until >= @now
+  RETURN d._key
+"""
+
+_DROP_RELEASED = """
+FOR d IN @@coll
+  FILTER d._key IN @keys AND (d.leased_until == null OR d.leased_until < @now)
+  REMOVE d IN @@coll OPTIONS { exclusive: true, ignoreErrors: true }
+"""
+
+_STILL_HELD = """
+FOR d IN @@coll
+  FILTER d._key IN @keys AND d.leased_until != null AND d.leased_until >= @now
+  RETURN d._key
 """
 
 
@@ -306,6 +364,26 @@ class ArangoQueue:
             db.collection(WRITE_QUEUE_COLLECTION).update(
                 {"_key": claim.handle, "leased_until": None}, silent=True
             )
+
+    def discard(self, tenant_id: str, agent_id: str | None) -> tuple[int, list[str]]:
+        bind: dict[str, Any] = {
+            "@coll": WRITE_QUEUE_COLLECTION, "tenant": tenant_id, "agent": agent_id,
+            "now": utcnow_iso(),
+        }
+        with self._pool.lease() as db:
+            dropped = len(list(cast(Cursor, db.aql.execute(_DISCARD, bind_vars=bind))))
+            held = list(cast(Cursor, db.aql.execute(_HELD, bind_vars=bind)))
+        return dropped, held
+
+    def claimed(self, handles: Sequence[str]) -> list[str]:
+        if not handles:
+            return []
+        bind: dict[str, Any] = {
+            "@coll": WRITE_QUEUE_COLLECTION, "keys": list(handles), "now": utcnow_iso(),
+        }
+        with self._pool.lease() as db:
+            db.aql.execute(_DROP_RELEASED, bind_vars=bind)
+            return list(cast(Cursor, db.aql.execute(_STILL_HELD, bind_vars=bind)))
 
     def __len__(self) -> int:
         bind: dict[str, Any] = {"@coll": WRITE_QUEUE_COLLECTION, "now": utcnow_iso()}
