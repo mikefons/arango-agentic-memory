@@ -1113,7 +1113,7 @@ def _retrieve_impl(
     now = utcnow_iso()
     decay_binds = {"now": now, "neg_lam": -settings.decay_lambda}
     # Multi-agent read (MA-2): a 1-element list on the default path keeps the same plan.
-    agent_ids = read_agent_ids or [agent_id]
+    agent_ids = [agent_id] if read_agent_ids is None else read_agent_ids
 
     use_fact_keys = settings.retrieve_fact_keys if fact_keys is None else fact_keys
 
@@ -1272,7 +1272,7 @@ def diagnose_pool(
     emb = embedder or get_embedder()
     now = utcnow_iso()
     decay_binds = {"now": now, "neg_lam": -settings.decay_lambda}
-    agent_ids = read_agent_ids or [agent_id]
+    agent_ids = [agent_id] if read_agent_ids is None else read_agent_ids
     query_vec = _embed_query(emb, query, tenant_id=tenant_id)
     fused = _gather_fused(
         db,

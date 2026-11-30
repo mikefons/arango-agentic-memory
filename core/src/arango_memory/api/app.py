@@ -163,8 +163,9 @@ def _authorize(
     credential, and if the credential binds specific agents (MA-7) then writes must
     target an allowed `agent_id` (else 403) while cross-agent reads are silently filtered
     to the allowed set (§15 — degrade, never break). Writes to an `*::insight` tier
-    additionally require `consolidate` scope, as does a `tenant_wide` write (one that
-    changes every agent's data) from an agent-bound credential.
+    additionally require `consolidate` scope, as does a `tenant_wide` call (one that
+    reads or changes every agent's data) from an agent-bound credential. A filtered read
+    list can come back empty: that must read nothing, never fall back to another id.
     Open mode (no credential): the body-asserted `access_level` governs writes, exactly as
     before — agent binding does not apply.
     """
@@ -186,7 +187,7 @@ def _authorize(
     ):
         raise HTTPException(
             status_code=403,
-            detail="an agent-bound credential needs consolidate scope to change the whole tenant",
+            detail="an agent-bound credential needs consolidate scope for tenant-wide data",
         )
     if write and agent_id is not None:
         if _is_insight_tier(agent_id) and not scope_allows(principal.scope, "consolidate"):
@@ -199,6 +200,16 @@ def _authorize(
     if read_agent_ids is not None and principal.agent_ids is not None:
         return [a for a in read_agent_ids if agent_allowed(principal.agent_ids, a)]
     return read_agent_ids
+
+
+def _may_read_tenant(request: Request) -> bool:
+    """Whether the credential may read data of every agent (the `tenant_wide` rule)."""
+    principal = getattr(request.state, "principal", None)
+    return (
+        principal is None
+        or principal.agent_ids is None
+        or scope_allows(principal.scope, "consolidate")
+    )
 
 
 class RetrieveOptions(BaseModel):
@@ -647,7 +658,8 @@ def steps_endpoint(
     limit: int = 20,
     db: StandardDatabase = Depends(get_db),
 ) -> StepsResponse:
-    _authorize(request, tenant_id=tenant_id)
+    if not _authorize(request, tenant_id=tenant_id, read_agent_ids=[agent_id]):
+        return StepsResponse(steps=[])  # not one of the credential's agents
     steps = get_steps(
         db, tenant_id=tenant_id, agent_id=agent_id, tool_name=tool_name, limit=limit
     )
@@ -705,7 +717,7 @@ def stats_endpoint(
     tenant_id: str,
     db: StandardDatabase = Depends(get_db),
 ) -> StatsResponse:
-    _authorize(request, tenant_id=tenant_id)
+    _authorize(request, tenant_id=tenant_id, tenant_wide=True)
     return StatsResponse(counts=stats(db, tenant_id=tenant_id))
 
 
@@ -715,7 +727,7 @@ def entity_endpoint(
     tenant_id: str,
     db: StandardDatabase = Depends(get_db),
 ) -> EntityResponse:
-    _authorize(request, tenant_id=tenant_id)
+    _authorize(request, tenant_id=tenant_id, tenant_wide=True)
     found = get_entity(db, entity_id=entity_id, tenant_id=tenant_id)
     if found is None:
         raise HTTPException(status_code=404, detail="entity not found")
@@ -730,7 +742,14 @@ def entities_endpoint(
     limit: int = 50,
     db: StandardDatabase = Depends(get_db),
 ) -> EntitiesResponse:
-    _authorize(request, tenant_id=tenant_id)
+    allowed = _authorize(
+        request,
+        tenant_id=tenant_id,
+        read_agent_ids=None if agent_id is None else [agent_id],
+        tenant_wide=agent_id is None,
+    )
+    if agent_id is not None and not allowed and not _may_read_tenant(request):
+        return EntitiesResponse(entities=[])
     rows = list_entities(
         db, tenant_id=tenant_id, agent_id=agent_id, label=label, limit=limit
     )
@@ -816,7 +835,7 @@ def graph_endpoint(
     db: StandardDatabase = Depends(get_db),
 ) -> GraphResponse:
     """The tenant's full semantic graph (entities + relates_to/Supersedes), §11."""
-    _authorize(request, tenant_id=tenant_id)
+    _authorize(request, tenant_id=tenant_id, tenant_wide=True)
     g = tenant_graph(db, tenant_id=tenant_id)
     return GraphResponse(nodes=g["nodes"], edges=g["edges"])
 
@@ -919,7 +938,7 @@ def ontology_proposals_endpoint(
 ) -> list[dict[str, Any]]:
     """List relationship proposals for human review (§13) — flag-gated."""
     _require_ontology()
-    _authorize(request, tenant_id=tenant_id)
+    _authorize(request, tenant_id=tenant_id, tenant_wide=True)
     return list_proposals(db, tenant_id=tenant_id, status=status)
 
 
@@ -972,7 +991,8 @@ def retrieve_endpoint(
         request,
         tenant_id=req.ctx.tenant_id,
         access_level=req.ctx.access_level,
-        read_agent_ids=req.ctx.read_agent_ids,
+        # the ids this call reads, so `agent_id` is held to the credential too
+        read_agent_ids=req.ctx.read_agent_ids or [req.ctx.agent_id],
     )
     result = retrieve(
         db,
@@ -1021,7 +1041,8 @@ def prime_endpoint(
         request,
         tenant_id=req.ctx.tenant_id,
         access_level=req.ctx.access_level,
-        read_agent_ids=req.ctx.read_agent_ids,
+        # the ids this call reads, so `agent_id` is held to the credential too
+        read_agent_ids=req.ctx.read_agent_ids or [req.ctx.agent_id],
     )
     result = prime(
         db,

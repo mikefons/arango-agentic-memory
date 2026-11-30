@@ -65,6 +65,13 @@ Static **bearer API keys**, configured on the core via `API_KEYS` (a JSON map
   - `dream`, `salience`, `community` and `ontology/*` writes change the whole tenant: an
     agent-bound key needs **`consolidate`** scope for them. Unbound `write` keys are unaffected.
   - `forget` needs an allowed `agent_id` from a bound key.
+  - **Reads:** `retrieve` and `prime` read only the allowed ids among `read_agent_ids` (or
+    `agent_id` when that is empty); none allowed returns an empty result. `steps`, and
+    `entities` filtered by `agent_id`, return nothing for another agent.
+  - `graph`, `stats`, `entity`, `entities` without `agent_id` and `ontology/proposals` span
+    the tenant: an agent-bound key needs **`consolidate`** scope (`403` otherwise).
+  - Entities are shared between agents, and their names and summaries can draw on several
+    agents' memories, including the ones `retrieve` and `prime` attach to allowed hits.
 - Clients pass it through: Vercel adapter `arangoMemory({ apiKey })`, the dungeon
   `CORE_API_KEY`, the MCP server `ARANGO_MEMORY_API_KEY`.
 

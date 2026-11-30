@@ -164,7 +164,7 @@ def prime(
 ) -> PrimeResult:
     """Assemble a task briefing (history + entities + tool runs) under one budget."""
     inc = include or Include()
-    agent_ids = read_agent_ids or [agent_id]
+    agent_ids = [agent_id] if read_agent_ids is None else read_agent_ids
 
     hits: list[MemoryHit] = []
     entities: list[dict[str, Any]] = []
