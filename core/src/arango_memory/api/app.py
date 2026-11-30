@@ -12,7 +12,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from enum import Enum
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import anyio
 from arango.database import StandardDatabase
@@ -154,6 +154,7 @@ def _authorize(
     write: bool = False,
     agent_id: str | None = None,
     read_agent_ids: list[str] | None = None,
+    tenant_wide: bool = False,
 ) -> list[str] | None:
     """ABAC + authn (§17, MA-7). Returns the (possibly filtered) `read_agent_ids`.
 
@@ -162,8 +163,10 @@ def _authorize(
     credential, and if the credential binds specific agents (MA-7) then writes must
     target an allowed `agent_id` (else 403) while cross-agent reads are silently filtered
     to the allowed set (§15 — degrade, never break). Writes to an `*::insight` tier
-    additionally require `consolidate` scope. Open mode (no credential): the body-asserted
-    `access_level` governs writes, exactly as before — agent binding does not apply.
+    additionally require `consolidate` scope, as does a `tenant_wide` write (one that
+    changes every agent's data) from an agent-bound credential.
+    Open mode (no credential): the body-asserted `access_level` governs writes, exactly as
+    before — agent binding does not apply.
     """
     tenant_var.set(tenant_id)  # correlation: tag this request's logs with the tenant
     request.state.tenant = tenant_id  # …and the access line (see RequestLogMiddleware)
@@ -176,6 +179,15 @@ def _authorize(
         raise HTTPException(status_code=403, detail="tenant mismatch")
     if write and not scope_allows(principal.scope, "write"):
         raise HTTPException(status_code=403, detail="write access required")
+    if (
+        tenant_wide
+        and principal.agent_ids is not None
+        and not scope_allows(principal.scope, "consolidate")
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="an agent-bound credential needs consolidate scope to change the whole tenant",
+        )
     if write and agent_id is not None:
         if _is_insight_tier(agent_id) and not scope_allows(principal.scope, "consolidate"):
             raise HTTPException(
@@ -747,7 +759,13 @@ def seed_endpoint(
     db: StandardDatabase = Depends(get_db),
     embedder: Embedder = Depends(get_embedder_dep),
 ) -> SeedResponse:
-    _authorize(request, tenant_id=req.ctx.tenant_id, access_level=req.ctx.access_level, write=True)
+    _authorize(
+        request,
+        tenant_id=req.ctx.tenant_id,
+        access_level=req.ctx.access_level,
+        write=True,
+        agent_id=req.ctx.agent_id,
+    )
     ids = seed(
         db,
         profile=req.profile,
@@ -765,7 +783,24 @@ def supersede_endpoint(
     db: StandardDatabase = Depends(get_db),
 ) -> SupersedeResponse:
     """Record `new` superseding `old` (Supersedes edge + soft-deprecate old, §12)."""
-    _authorize(request, tenant_id=req.ctx.tenant_id, access_level=req.ctx.access_level, write=True)
+
+    def allow(agent_id: str) -> None:
+        _authorize(
+            request,
+            tenant_id=req.ctx.tenant_id,
+            access_level=req.ctx.access_level,
+            write=True,
+            agent_id=agent_id,
+        )
+
+    allow(req.ctx.agent_id)
+    # The credential must also be able to write the agents that own both entities. A missing
+    # or foreign entity is left to `supersede`, which answers 404 for either.
+    entities = db.collection("entities")
+    for key in (req.new_key, req.old_key):
+        doc = cast("dict[str, Any] | None", entities.get(key))
+        if doc is not None and doc.get("tenant_id") == req.ctx.tenant_id:
+            allow(doc.get("agent_id") or "")
     try:
         supersede(
             db, tenant_id=req.ctx.tenant_id, new_key=req.new_key, old_key=req.old_key
@@ -794,7 +829,13 @@ def dream_endpoint(
     generator: Generator = Depends(get_generator_dep),
 ) -> DreamResponse:
     """Run Dream State consolidation for the tenant (§13) — mutating, write-only."""
-    _authorize(request, tenant_id=req.ctx.tenant_id, access_level=req.ctx.access_level, write=True)
+    _authorize(
+        request,
+        tenant_id=req.ctx.tenant_id,
+        access_level=req.ctx.access_level,
+        write=True,
+        tenant_wide=True,
+    )
     r = run_dream_state(db, tenant_id=req.ctx.tenant_id, generator=generator)
     return DreamResponse(
         reviewed=r.reviewed,
@@ -814,7 +855,13 @@ def salience_endpoint(
     db: StandardDatabase = Depends(get_db),
 ) -> SalienceResponse:
     """Recompute PageRank centrality for the tenant's entities (§9/§13) — write-only."""
-    _authorize(request, tenant_id=req.ctx.tenant_id, access_level=req.ctx.access_level, write=True)
+    _authorize(
+        request,
+        tenant_id=req.ctx.tenant_id,
+        access_level=req.ctx.access_level,
+        write=True,
+        tenant_wide=True,
+    )
     result = compute_centrality(db, tenant_id=req.ctx.tenant_id)
     return SalienceResponse(entities=result.get("entities", 0))
 
@@ -826,7 +873,13 @@ def community_endpoint(
     db: StandardDatabase = Depends(get_db),
 ) -> CommunityResponse:
     """Recompute LPA community labels for the tenant's entities (§9/§13) — write-only."""
-    _authorize(request, tenant_id=req.ctx.tenant_id, access_level=req.ctx.access_level, write=True)
+    _authorize(
+        request,
+        tenant_id=req.ctx.tenant_id,
+        access_level=req.ctx.access_level,
+        write=True,
+        tenant_wide=True,
+    )
     result = compute_communities(db, tenant_id=req.ctx.tenant_id)
     return CommunityResponse(
         entities=result.get("entities", 0), communities=result.get("communities", 0)
@@ -842,7 +895,13 @@ def ontology_scan_endpoint(
 ) -> OntologyScanResponse:
     """Propose typed relationships from co-occurrence clusters (§13) — write-only, flag-gated."""
     _require_ontology()
-    _authorize(request, tenant_id=req.ctx.tenant_id, access_level=req.ctx.access_level, write=True)
+    _authorize(
+        request,
+        tenant_id=req.ctx.tenant_id,
+        access_level=req.ctx.access_level,
+        write=True,
+        tenant_wide=True,
+    )
     result = propose_relationship_types(
         db, tenant_id=req.ctx.tenant_id, generator=generator
     )
@@ -872,7 +931,13 @@ def ontology_approve_endpoint(
 ) -> dict[str, Any]:
     """Approve a proposal → relabel the tenant's matching co-occurrence edges — write-only."""
     _require_ontology()
-    _authorize(request, tenant_id=req.ctx.tenant_id, access_level=req.ctx.access_level, write=True)
+    _authorize(
+        request,
+        tenant_id=req.ctx.tenant_id,
+        access_level=req.ctx.access_level,
+        write=True,
+        tenant_wide=True,
+    )
     return approve_proposal(db, tenant_id=req.ctx.tenant_id, key=req.key)
 
 
@@ -884,7 +949,13 @@ def ontology_reject_endpoint(
 ) -> dict[str, Any]:
     """Reject a proposal (no graph change) — write-only."""
     _require_ontology()
-    _authorize(request, tenant_id=req.ctx.tenant_id, access_level=req.ctx.access_level, write=True)
+    _authorize(
+        request,
+        tenant_id=req.ctx.tenant_id,
+        access_level=req.ctx.access_level,
+        write=True,
+        tenant_wide=True,
+    )
     return reject_proposal(db, tenant_id=req.ctx.tenant_id, key=req.key)
 
 

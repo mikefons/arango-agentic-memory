@@ -60,6 +60,11 @@ Static **bearer API keys**, configured on the core via `API_KEYS` (a JSON map
   another agent is `403`, and cross-agent reads are silently filtered to the allowed
   set. Writing an **`*::insight`** tier requires the ordered **`consolidate`** scope
   (`read < write < consolidate`). `agent_ids` omitted → any agent (unchanged default).
+  - `seed` is checked against `ctx.agent_id`. `supersede` is checked against `ctx.agent_id`
+    and the agents that own both entities (the agent that first created each).
+  - `dream`, `salience`, `community` and `ontology/*` writes change the whole tenant: an
+    agent-bound key needs **`consolidate`** scope for them. Unbound `write` keys are unaffected.
+  - `forget` needs an allowed `agent_id` from a bound key.
 - Clients pass it through: Vercel adapter `arangoMemory({ apiKey })`, the dungeon
   `CORE_API_KEY`, the MCP server `ARANGO_MEMORY_API_KEY`.
 
