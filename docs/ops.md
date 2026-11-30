@@ -17,8 +17,8 @@ service + ArangoDB). See [`api.md`](api.md) for the request contract and
   the Python core changes — a `git pull` alone won't update a running image.
 - **Production** — the core is **long-lived** (durable write-worker thread +
   persistent DB connection), so run it as a **container on a long-running host**
-  (Fly.io / Railway / Render / a VM), not on serverless. Point it at managed
-  **ArangoGraph** (or your own ArangoDB) via the `ARANGO_*` env vars. Front it with
+  (a container platform or a VM), not on serverless. Point it at your own or a
+  managed ArangoDB via the `ARANGO_*` env vars. Front it with
   the consumer app (e.g. Next.js on Vercel) over the `/v1` HTTP boundary.
 
 `uvicorn arango_memory.api.app:app --host 0.0.0.0 --port 8080` is the entrypoint
@@ -37,9 +37,9 @@ once more. Two probes:
   the orchestrator stops routing traffic without restarting. Both are public (no auth).
 
 **Deploys.** Have the platform wait for the new instance before it moves traffic to it, or
-requests fail while the app starts (about 15 s on the hosted core). On Railway, set the
-service's healthcheck path to `/ready`. Railway checks the port in the `PORT` variable and the
-image listens on 8080, so set `PORT=8080` too; a failing check marks the deploy failed.
+requests fail while the app starts (this can take several seconds). Where the platform has a
+healthcheck path setting, use `/ready`. If it checks the port named in a `PORT` variable, set
+`PORT=8080`, the port the image listens on.
 
 **Multiple instances.** The API is stateless, so scale out by running N instances
 against the **same** ArangoDB — required: `WRITE_QUEUE_BACKEND=arango` (the in-memory
@@ -249,8 +249,8 @@ python -m arango_memory.ops replay      # re-enqueue + commit dead-lettered writ
 
 ### Batch commit (`WRITE_BATCH_SIZE`)
 By default a worker commits one intent at a time with `store()`, about 25–30 database round
-trips each. On a core whose database is across a network (Railway to a managed ArangoGraph is
-about 90 ms a call) that is about 2–3 s per write, so a burst of 100 writes takes minutes to drain.
+trips each. On a core whose database is across a network, at about 90 ms a call,
+that is about 2–3 s per write, so a burst of 100 writes takes minutes to drain.
 Set `WRITE_BATCH_SIZE` above 1 (16 is a good start) and the worker claims up to that many intents in
 one queue round trip, groups them by tenant and agent, commits each group with one bulk
 `store_many` call (embeddings and entity writes batched too), and acks them together. On a local
@@ -275,7 +275,7 @@ test burst this took the database calls from 31 per write to 1.3.
 
 ### Parallel agent groups (`WRITE_WORKER_CONCURRENCY`)
 A batch round commits one `store_many` per agent, one after another, and each call costs a fixed
-number of database round trips (about 2 s on Railway to ArangoGraph). Four agents writing at once
+number of database round trips (about 2 s at 90 ms a call). Four agents writing at once
 therefore drain in about four calls' time. Set `WRITE_WORKER_CONCURRENCY` to the number of agents
 you expect to write together (2–4 is typical, max 16) and the groups in a round commit in
 parallel instead, each on its own database connection. It only helps with `WRITE_BATCH_SIZE` above
@@ -310,7 +310,10 @@ parallel instead, each on its own database connection. It only helps with `WRITE
 **Multi-instance:** run N stateless API instances + worker(s) over the **same**
 `arango` queue + DB; the exclusive-locked `claim` prevents two workers taking the
 same intent (the in-process caches just run cold per instance). The `memory` backend
-is single-process only.
+is single-process only. Limits with several processes: schema setup has no cross-process
+lock (start one instance first after an upgrade); maintenance passes and inline (`sync`)
+writes are serialized per process; forget and purge don't clear other processes' in-memory
+caches or wait for their inline writes.
 
 **Redis/SQS** slot in behind the same `WriteQueue` protocol (`enqueue`/`claim`/`ack`/
 `nack`) when queue throughput outgrows ArangoDB — roadmap, not built. (The write queue
@@ -341,11 +344,12 @@ queue is unaffected (it's ArangoDB-backed).
 ## Scheduled / maintenance jobs
 
 These are **callable passes**, not background timers — schedule them (cron, a
-Vercel Cron hitting the endpoint, or an ops job):
+Vercel Cron hitting the endpoint, or an ops job). The decay sweep has no endpoint, so it
+needs a Python job:
 
 | Job | Trigger | Effect |
 |---|---|---|
-| **Decay sweep** (§11) | `arango_memory.lifecycle.decay.decay_sweep(db, tenant_id=…)` | Soft-deprecates memories below `DECAY_FLOOR` |
+| **Decay sweep** (§11) | `arango_memory.lifecycle.decay.decay_sweep(db, lambda_per_day=settings.decay_lambda, floor=settings.decay_floor)` | Soft-deprecates episodic memories below the floor, in **every tenant** |
 | **Dream State** (§13) | `POST /v1/dream` or `run_dream_state(...)` | Conflict confirm → supersede, distillation; circuit breaker |
 | **Salience** (§9) | `POST /v1/salience` or `compute_centrality(...)` | Recompute PageRank `centrality` |
 | **Community** (§9/§13) | `POST /v1/community` or `compute_communities(...)` | Recompute label-propagation `community` labels (scopes Dream State) |

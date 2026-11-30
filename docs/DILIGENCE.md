@@ -76,7 +76,7 @@ Next.js on Vercel (the "war room")                 Python core (FastAPI, contain
   • Cron — scheduled re-investigation (continuous variant)
 ```
 
-- **Core stays a long-lived container** (Railway/Fly/VM) — durable write worker + in-process
+- **Core stays a long-lived container** (a container platform or VM) — durable write worker + in-process
   Faiss make it serverless-hostile (see the dungeon README / E-7 rationale). Unchanged.
 - **Agents** start as **AI SDK** `generateText` + tools (fast, stable). `eve` is the
   *stretch* variant to show the app running natively on Vercel's agent stack (beta; pin it).
