@@ -21,6 +21,10 @@ are versioned together and released from this repository.
 
 ### Fixed
 
+- Dependencies: the demos move to Next.js 15.5.29, which fixes advisories in 15.5.27 including a
+  remote code execution in the image optimization API. The core lockfile moves `certifi` and
+  `opentelemetry-api` to patched versions. The demos still have advisories that need major
+  upgrades of `ai`, `workflow` or `zod`; they are not published packages.
 - Vercel adapter: `syncWrites` now waits for the writes. `generateText` returns, and a stream
   finishes, only after the core has answered them (user turn, then reply, plus tool steps).
   Before, the turn ended while the writes were still in flight. Those turns now take longer.
