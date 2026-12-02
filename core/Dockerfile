@@ -1,10 +1,10 @@
-# Digest-pinned for reproducible, supply-chain-safe builds (python:3.14.7-slim).
+# Digest-pinned for reproducible, supply-chain-safe builds (python:3.14.10-slim).
 # Pin the multi-arch *index* digest, not a per-arch manifest: a manifest digest locks the
 # build to one architecture, so arm64 hosts silently get an emulated amd64 image. The
 # index still pins exact content — Docker just resolves the right platform from it.
 # 3.14 (not the library's 3.11 floor) because it's the oldest line with no fixable High
 # advisories against the CPython interpreter itself (IMG-1); the wheel still supports >=3.11.
-FROM python@sha256:51dafde81dbdb6ebde285137a295cf18a47ca95234fe388a343719cb97305b3d
+FROM python@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
 # Debian security updates newer than the pinned base (e.g. OpenSSL), and drop the base
 # image's system pip: the app runs from the uv venv and never uses it.

@@ -9,7 +9,11 @@ ships. Until then (`0.x`), minor versions may carry breaking changes; see
 The Python core (`arango-memory`) and the Vercel adapter (`@arango-memory/vercel`)
 are versioned together and released from this repository.
 
-## [Unreleased]
+## [0.1.0] — 2026-12-02
+
+First public release, published to PyPI (`arango-memory`), npm (`@arango-memory/vercel`)
+and GHCR (the core image) from the `v0.1.0` tag. Release candidates (`v0.1.0-rc.N`) carry the
+same content.
 
 ### Documentation
 
@@ -18,21 +22,6 @@ are versioned together and released from this repository.
 - The operations guide gives the decay sweep's real signature: it has no tenant argument and
   covers every tenant.
 - Deployment notes describe platforms and databases generically.
-
-### Fixed
-
-- Dependencies: the demos move to Next.js 15.5.29, which fixes advisories in 15.5.27 including a
-  remote code execution in the image optimization API. The core lockfile moves `certifi` and
-  `opentelemetry-api` to patched versions. The demos still have advisories that need major
-  upgrades of `ai`, `workflow` or `zod`; they are not published packages.
-- Vercel adapter: `syncWrites` now waits for the writes. `generateText` returns, and a stream
-  finishes, only after the core has answered them (user turn, then reply, plus tool steps).
-  Before, the turn ended while the writes were still in flight. Those turns now take longer.
-- Vercel adapter: a write that gets an error status is no longer treated as stored. Failed
-  writes go to the new `onError` option and failed retrievals to `onDegraded`.
-- Vercel adapter: stores, tool steps, `prime` and `flush` now have timeouts (`writeTimeoutMs`
-  and `timeoutMs`), and the default `retrieveTimeoutMs` is 2500 instead of 800.
-- Vercel adapter: new `waitUntil` option so serverless hosts can finish background writes.
 
 ### Security
 
@@ -249,6 +238,8 @@ are versioned together and released from this repository.
 
 ### Fixed
 
+- The container image moves from `python:3.14.7-slim` to `python:3.14.10-slim` (index-digest pinned).
+  It fixes CPython advisories, two of them critical, that the release image scan reported.
 - A request is no longer sent on a database connection that has sat idle for longer than
   `ARANGO_MAX_IDLE_SECONDS` (default 30, 0 = off); the connection is opened again first. Idle
   connections can be dropped on the way without notice, and a request on one was then reset or
@@ -314,12 +305,18 @@ are versioned together and released from this repository.
   user's install would be.
 - Dream State distillation reads at most `DREAM_DISTILL_MAX_MENTIONS` (20) of an entity's
   most recent memories. Before, it sent every mentioning memory in one LLM prompt.
-
-## [0.1.0] — 2026-09-30
-
-First public release. Everything below is the initial public surface, published to
-PyPI (`arango-memory`), npm (`@arango-memory/vercel`), and GHCR (the core image)
-from the `v0.1.0` tag.
+- Dependencies: the demos move to Next.js 15.5.29, which fixes advisories in 15.5.27 including a
+  remote code execution in the image optimization API. The core lockfile moves `certifi` and
+  `opentelemetry-api` to patched versions. The demos still have advisories that need major
+  upgrades of `ai`, `workflow` or `zod`; they are not published packages.
+- Vercel adapter: `syncWrites` now waits for the writes. `generateText` returns, and a stream
+  finishes, only after the core has answered them (user turn, then reply, plus tool steps).
+  Before, the turn ended while the writes were still in flight. Those turns now take longer.
+- Vercel adapter: a write that gets an error status is no longer treated as stored. Failed
+  writes go to the new `onError` option and failed retrievals to `onDegraded`.
+- Vercel adapter: stores, tool steps, `prime` and `flush` now have timeouts (`writeTimeoutMs`
+  and `timeoutMs`), and the default `retrieveTimeoutMs` is 2500 instead of 800.
+- Vercel adapter: new `waitUntil` option so serverless hosts can finish background writes.
 
 ### Added — core
 
