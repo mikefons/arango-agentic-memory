@@ -33,7 +33,7 @@ from ..ingest.queue import ArangoQueue, InProcessQueue, StepIntent, WriteIntent,
 from ..ingest.worker import WriteWorker, commit_intent
 from ..lifecycle.community import compute_communities
 from ..lifecycle.conflict import CrossTenantSupersede, supersede
-from ..lifecycle.decay import reset_access
+from ..lifecycle.decay import decay_sweep, reset_access
 from ..lifecycle.dream import run_dream_state
 from ..lifecycle.ontology import (
     approve_proposal,
@@ -429,6 +429,17 @@ class DreamResponse(BaseModel):
     breaker_tripped: bool = False
     memories_superseded: int = 0  # GX-2 links made (FACT_SUPERSESSION)
     merged: int = 0  # short entity names merged into longer ones (MERGE_SHORT_FORMS)
+
+
+# ── /v1/decay (episodic decay sweep, §11) ─────────────────
+class DecayRequest(BaseModel):
+    ctx: AccessContext
+    dry_run: bool = False  # count what a sweep would retire, change nothing
+
+
+class DecayResponse(BaseModel):
+    decayed: int = 0  # memories retired, or that would be on a dry run
+    dry_run: bool = False
 
 
 # ── /v1/salience (graph centrality, §9/§13) ───────────────
@@ -867,6 +878,33 @@ def dream_endpoint(
     )
 
 
+def decay_endpoint(
+    request: Request,
+    req: DecayRequest,
+    _turn: None = Depends(one_at_a_time),
+    db: StandardDatabase = Depends(get_db),
+) -> DecayResponse:
+    """Soft-deprecate the tenant's faded episodic memories (§11) — write-only.
+
+    The decay rate and floor are server settings: a caller cannot choose them.
+    """
+    _authorize(
+        request,
+        tenant_id=req.ctx.tenant_id,
+        access_level=req.ctx.access_level,
+        write=True,
+        tenant_wide=True,
+    )
+    decayed = decay_sweep(
+        db,
+        lambda_per_day=settings.decay_lambda,
+        floor=settings.decay_floor,
+        tenant_id=req.ctx.tenant_id,
+        dry_run=req.dry_run,
+    )
+    return DecayResponse(decayed=decayed, dry_run=req.dry_run)
+
+
 def salience_endpoint(
     request: Request,
     req: SalienceRequest,
@@ -1234,6 +1272,9 @@ def create_app(client: ArangoMemoryClient | None = None) -> FastAPI:
     )
     app.add_api_route(
         "/v1/dream", dream_endpoint, methods=["POST"], response_model=DreamResponse, tags=life_t
+    )
+    app.add_api_route(
+        "/v1/decay", decay_endpoint, methods=["POST"], response_model=DecayResponse, tags=life_t
     )
     app.add_api_route(
         "/v1/salience", salience_endpoint, methods=["POST"], response_model=SalienceResponse,

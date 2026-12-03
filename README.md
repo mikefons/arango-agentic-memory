@@ -37,7 +37,7 @@ v1 ships the core + Vercel adapter. v2 adds three in-process adapters (the core 
 - **Observability** — OpenTelemetry spans **+ `memory.*` meters** (no-op without a configured backend) + a `MemoryMetrics` event emitter; **structured JSON/text logging** with `X-Request-ID` correlation; in-process p50/p95/p99 **latency percentiles on `/health`**; `GET /v1/stats`. Sample collector + Grafana dashboard in `deploy/observability/`.
 - **Operations** — idempotency-keyed durable write path with a pluggable queue (in-memory or **ArangoDB-backed**) + dead-letter/replay; an `ops` CLI (`vector-rebuild`, `embeddings-migrate`, `replay`, `explain`); several instances can share one queue and database ([with limits](#known-limits)), with an optional **Redis** layer (`REDIS_URL`) for a cross-instance rate-limit budget and embedding cache.
 
-HTTP surface: `/health`, **`/docs`** (OpenAPI), `/v1/store`, `/v1/retrieve`, `/v1/prime`, `/v1/flush`, `/v1/step`, `/v1/steps`, `/v1/forget`, `/v1/stats`, `/v1/entity`, `/v1/entities`, `/v1/graph`, `/v1/seed`, `/v1/supersede`, `/v1/dream`, `/v1/salience`, `/v1/community`, `/v1/ontology/*`.
+HTTP surface: `/health`, **`/docs`** (OpenAPI), `/v1/store`, `/v1/retrieve`, `/v1/prime`, `/v1/flush`, `/v1/step`, `/v1/steps`, `/v1/forget`, `/v1/stats`, `/v1/entity`, `/v1/entities`, `/v1/graph`, `/v1/seed`, `/v1/supersede`, `/v1/dream`, `/v1/decay`, `/v1/salience`, `/v1/community`, `/v1/ontology/*`.
 
 ## Benchmarks
 
@@ -92,8 +92,8 @@ Method, per-type tables and negative results: [DESIGN §23](docs/DESIGN.md) (rev
 - **Vector search is conditional.** ArangoDB must run with `--vector-index`, and by default the
   index trains once there are 2,560 memories. Until then, and on managed services that can't set
   the flag, retrieval is BM25 + graph and `/health` reports `vector: deferred`.
-- **The decay sweep is library-only.** No endpoint or scheduler calls `decay_sweep`; run it from
-  your own job. Ranking still weights recent memories without it.
+- **The decay sweep is not scheduled.** Nothing runs it for you; call `POST /v1/decay` per tenant,
+  or `decay_sweep` from your own job. Ranking still weights recent memories without it.
 - **Several processes need care.** The `arango` queue backend lets instances share work, but
   schema setup has no cross-process lock, maintenance passes and inline (`sync`) writes are
   serialized only within a process, and forget or purge can't reach another process's in-memory

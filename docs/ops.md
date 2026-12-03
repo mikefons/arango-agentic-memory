@@ -358,12 +358,12 @@ queue is unaffected (it's ArangoDB-backed).
 ## Scheduled / maintenance jobs
 
 These are **callable passes**, not background timers — schedule them (cron, a
-Vercel Cron hitting the endpoint, or an ops job). The decay sweep has no endpoint, so it
-needs a Python job:
+Vercel Cron hitting the endpoint, or an ops job). `POST /v1/decay` covers one tenant per
+call; the Python function can cover every tenant at once:
 
 | Job | Trigger | Effect |
 |---|---|---|
-| **Decay sweep** (§11) | `arango_memory.lifecycle.decay.decay_sweep(db, lambda_per_day=settings.decay_lambda, floor=settings.decay_floor)` | Soft-deprecates episodic memories below the floor, in **every tenant** |
+| **Decay sweep** (§11) | `POST /v1/decay` (`dry_run` to preview) or `arango_memory.lifecycle.decay.decay_sweep(db, lambda_per_day=settings.decay_lambda, floor=settings.decay_floor)` | Soft-deprecates episodic memories below the floor: the caller's tenant over HTTP; in Python **every tenant** unless `tenant_id` is given |
 | **Dream State** (§13) | `POST /v1/dream` or `run_dream_state(...)` | Conflict confirm → supersede, distillation; circuit breaker |
 | **Salience** (§9) | `POST /v1/salience` or `compute_centrality(...)` | Recompute PageRank `centrality` |
 | **Community** (§9/§13) | `POST /v1/community` or `compute_communities(...)` | Recompute label-propagation `community` labels (scopes Dream State) |
