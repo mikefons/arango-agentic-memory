@@ -1,6 +1,6 @@
 name: release
 
-# Builds release artifacts (wheel/sdist, npm tarball, container image), a CycloneDX
+# Builds release artifacts (wheel/sdist, npm tarballs, container image), a CycloneDX
 # SBOM, and a dependency scan for each on a version tag. Publishing is GATED on
 # secrets/vars that don't exist yet — every publish step is a no-op until you add
 # the relevant credential, so tagging today produces artifacts without pushing
@@ -113,6 +113,61 @@ jobs:
         with:
           name: adapter-tarball
           path: packages/vercel/*.tgz
+
+      - name: Publish to npm (gated on NPM_TOKEN)
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && env.NODE_AUTH_TOKEN != '' }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        # A prerelease version (one with a "-" suffix) goes under the `next` dist-tag, so a
+        # plain `npm install` keeps resolving `latest`.
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [[ "$VERSION" == *-* ]]; then TAG=next; else TAG=latest; fi
+          echo "Publishing $VERSION under dist-tag $TAG"
+          npm publish --access public --tag "$TAG"
+
+  client:
+    name: TypeScript client — build, SBOM, scan, (gated) publish
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/client
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+          cache: npm
+          cache-dependency-path: packages/client/package-lock.json
+
+      - name: Build
+        run: |
+          npm ci
+          npm run build
+          npm test
+
+      - name: Dependency scan (npm audit)
+        continue-on-error: true
+        run: npm audit --audit-level=high
+
+      - name: Pack tarball
+        run: npm pack
+
+      - name: SBOM (CycloneDX)
+        uses: anchore/sbom-action@v0
+        with:
+          path: packages/client
+          format: cyclonedx-json
+          output-file: sbom-client.cdx.json
+          artifact-name: sbom-client.cdx.json
+
+      - name: Upload tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-tarball
+          path: packages/client/*.tgz
 
       - name: Publish to npm (gated on NPM_TOKEN)
         if: ${{ startsWith(github.ref, 'refs/tags/v') && env.NODE_AUTH_TOKEN != '' }}

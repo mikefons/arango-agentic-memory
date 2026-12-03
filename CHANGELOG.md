@@ -6,15 +6,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once `1.0.0`
 ships. Until then (`0.x`), minor versions may carry breaking changes; see
 [Versioning](docs/DESIGN.md#25-development-tooling--infrastructure).
 
-The Python core (`arango-memory`) and the Vercel adapter (`@arango-memory/vercel`)
-are versioned together and released from this repository.
+The Python core (`arango-memory`), the Vercel adapter (`@arango-memory/vercel`) and the
+TypeScript client (`@arango-memory/client`) are versioned together and released from this
+repository.
 
 ## [Unreleased]
 
 ### Added
 
-- **TypeScript client** (`@arango-memory/client`, not yet on npm): one typed method per route,
-  types generated from the core's OpenAPI schema, a deadline on every call and one error type.
+- **TypeScript client** (`@arango-memory/client`, published from the next release): one typed
+  method per route, types generated from the core's OpenAPI schema, a deadline on every call and one error type.
 - **`POST /v1/decay`** runs the decay sweep for the caller's tenant, with `dry_run` to preview.
   It needs write access (`consolidate` for agent-bound keys); the rate and floor stay server
   settings. `decay_sweep` gains optional `tenant_id` and `dry_run` arguments.

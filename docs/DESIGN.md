@@ -2782,8 +2782,9 @@ Never commit `ARANGO_LICENSE_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `AR
 
 ### Versioning & releases (rev 65)
 - **SemVer.** During `0.x`, minor versions may carry breaking changes; from `1.0.0`
-  the usual major/minor/patch contract holds. The Python core (`arango-memory`) and
-  the Vercel adapter (`@arango-memory/vercel`) are **versioned and released together**.
+  the usual major/minor/patch contract holds. The Python core (`arango-memory`), the
+  Vercel adapter (`@arango-memory/vercel`) and the TypeScript client
+  (`@arango-memory/client`) are **versioned and released together**.
 - **Single source of truth:** the version lives once in `core/pyproject.toml`.
   `arango_memory.__version__` reads it at runtime via `importlib.metadata`, and the
   FastAPI app (`/openapi.json`, `/docs`) reports that same value — no hardcoded
@@ -2791,7 +2792,7 @@ Never commit `ARANGO_LICENSE_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `AR
 - **`CHANGELOG.md`** (Keep a Changelog) at the repo root is the human release log;
   an `[Unreleased]` section accrues entries that become the next tagged release.
 - **Release pipeline** (rev 69, `.github/workflows/release.yml`): a `v*` tag builds the
-  core wheel/sdist, the adapter npm tarball, and the container image; emits a
+  core wheel/sdist, the adapter and client npm tarballs, and the container image; emits a
   **CycloneDX SBOM** + a dependency scan (pip-audit / npm audit) for each; and uploads
   them as artifacts. The image is built and scanned natively for `linux/amd64` and
   `linux/arm64`; the version tag is created only after both pass. **Publishing is gated** —
