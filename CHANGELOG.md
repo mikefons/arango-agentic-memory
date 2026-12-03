@@ -240,6 +240,9 @@ same content.
 
 - The container image moves from `python:3.14.7-slim` to `python:3.14.10-slim` (index-digest pinned).
   It fixes CPython advisories, two of them critical, that the release image scan reported.
+  One High advisory remains until 3.14.11 and is excepted from the scan: CVE-2026-119170 affects
+  only hosts running OpenSSL in FIPS mode. The image does not configure FIPS mode; if your
+  deployment requires it, wait for an image built on 3.14.11.
 - A request is no longer sent on a database connection that has sat idle for longer than
   `ARANGO_MAX_IDLE_SECONDS` (default 30, 0 = off); the connection is opened again first. Idle
   connections can be dropped on the way without notice, and a request on one was then reset or
