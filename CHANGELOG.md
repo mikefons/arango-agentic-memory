@@ -9,13 +9,12 @@ ships. Until then (`0.x`), minor versions may carry breaking changes; see
 The Python core (`arango-memory`) and the Vercel adapter (`@arango-memory/vercel`)
 are versioned together and released from this repository.
 
-## [0.1.0] — 2026-12-02
+## [0.1.0] — 2026-12-03
 
 First public release, published to PyPI (`arango-memory`), npm (`@arango-memory/vercel`)
-and GHCR (the core image) from the `v0.1.0` tag. Release candidates (`v0.1.0-rc.N`) carry the
-same content.
+and GHCR (the core image) from the `v0.1.0` tag.
 
-The core image is published for `linux/amd64` and `linux/arm64` (`0.1.0-rc.1` was amd64 only).
+The core image is published for `linux/amd64` and `linux/arm64`.
 
 ### Documentation
 
