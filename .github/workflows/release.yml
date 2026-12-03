@@ -8,6 +8,8 @@ name: release
 #
 # To actually publish later, add repo secrets: PYPI_API_TOKEN, NPM_TOKEN; and set
 # the repo variable PUBLISH_IMAGE=true (image pushes to GHCR via GITHUB_TOKEN).
+#
+# Publishing also requires a `v*` tag, so a manual run on a branch is always a dry run.
 
 on:
   push:
@@ -62,7 +64,7 @@ jobs:
           path: core/dist/*
 
       - name: Publish to PyPI (gated on PYPI_API_TOKEN)
-        if: ${{ env.HAS_PYPI != '' }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && env.HAS_PYPI != '' }}
         env:
           HAS_PYPI: ${{ secrets.PYPI_API_TOKEN }}
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -113,7 +115,7 @@ jobs:
           path: packages/vercel/*.tgz
 
       - name: Publish to npm (gated on NPM_TOKEN)
-        if: ${{ env.NODE_AUTH_TOKEN != '' }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && env.NODE_AUTH_TOKEN != '' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         # A prerelease version (one with a "-" suffix) goes under the `next` dist-tag, so a
@@ -124,9 +126,19 @@ jobs:
           echo "Publishing $VERSION under dist-tag $TAG"
           npm publish --access public --tag "$TAG"
 
+  # Each architecture is built, scanned and pushed on its own native runner. The version tag
+  # users pull is only created by `image-manifest`, after every architecture has passed.
   image:
-    name: Container image — build, SBOM, (gated) push
-    runs-on: ubuntu-latest
+    name: Container image (${{ matrix.arch }}) — build, SBOM, (gated) push
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 
@@ -138,8 +150,8 @@ jobs:
         with:
           image: arango-memory-core:${{ github.ref_name }}
           format: cyclonedx-json
-          output-file: sbom-image.cdx.json
-          artifact-name: sbom-image.cdx.json
+          output-file: sbom-image-${{ matrix.arch }}.cdx.json
+          artifact-name: sbom-image-${{ matrix.arch }}.cdx.json
 
       # OS + package vulnerability scan of the built image. pip-audit (core job) sees only the
       # Python dependencies; this catches the base image's Debian packages too. Fails the
@@ -155,9 +167,22 @@ jobs:
           config: .grype.yaml
 
       - name: Push to GHCR (gated on PUBLISH_IMAGE=true)
-        if: ${{ vars.PUBLISH_IMAGE == 'true' }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_IMAGE == 'true' }}
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          IMAGE=ghcr.io/${{ github.repository }}/core:${{ github.ref_name }}-${{ matrix.arch }}
+          docker tag arango-memory-core:${{ github.ref_name }} "$IMAGE"
+          docker push "$IMAGE"
+
+  image-manifest:
+    name: Container image — multi-arch tag (gated)
+    needs: image
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_IMAGE == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the version tag over both architectures
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
           IMAGE=ghcr.io/${{ github.repository }}/core:${{ github.ref_name }}
-          docker tag arango-memory-core:${{ github.ref_name }} "$IMAGE"
-          docker push "$IMAGE"
+          docker buildx imagetools create -t "$IMAGE" "$IMAGE-amd64" "$IMAGE-arm64"
+          docker buildx imagetools inspect "$IMAGE"
