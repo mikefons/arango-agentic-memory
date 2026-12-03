@@ -125,6 +125,7 @@ arango-agentic-memory/
 │       ├── api/           ← local/service HTTP API (FastAPI) — the boundary
 │       └── telemetry/     ← OpenTelemetry instrumentation
 ├── packages/
+│   ├── client/            ← typed HTTP client; types generated from the core's OpenAPI schema
 │   └── vercel/            ← thin TypeScript client (LanguageModelV2Middleware)
 │       └── package.json   ← pnpm (npm in practice; pnpm not installed locally)
 ├── examples/

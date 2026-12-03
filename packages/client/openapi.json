@@ -1,0 +1,2191 @@
+{
+  "components": {
+    "schemas": {
+      "AccessContext": {
+        "properties": {
+          "access_level": {
+            "enum": [
+              "read",
+              "write"
+            ],
+            "title": "Access Level",
+            "type": "string"
+          },
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "read_agent_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Agent Ids"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "agent_id"
+        ],
+        "title": "AccessContext",
+        "type": "object"
+      },
+      "CommunityRequest": {
+        "properties": {
+          "ctx": {
+            "$ref": "#/components/schemas/AccessContext"
+          }
+        },
+        "required": [
+          "ctx"
+        ],
+        "title": "CommunityRequest",
+        "type": "object"
+      },
+      "CommunityResponse": {
+        "properties": {
+          "communities": {
+            "title": "Communities",
+            "type": "integer"
+          },
+          "entities": {
+            "title": "Entities",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "communities",
+          "entities"
+        ],
+        "title": "CommunityResponse",
+        "type": "object"
+      },
+      "DecayRequest": {
+        "properties": {
+          "ctx": {
+            "$ref": "#/components/schemas/AccessContext"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ctx"
+        ],
+        "title": "DecayRequest",
+        "type": "object"
+      },
+      "DecayResponse": {
+        "properties": {
+          "decayed": {
+            "title": "Decayed",
+            "type": "integer"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "decayed",
+          "dry_run"
+        ],
+        "title": "DecayResponse",
+        "type": "object"
+      },
+      "DreamRequest": {
+        "properties": {
+          "ctx": {
+            "$ref": "#/components/schemas/AccessContext"
+          }
+        },
+        "required": [
+          "ctx"
+        ],
+        "title": "DreamRequest",
+        "type": "object"
+      },
+      "DreamResponse": {
+        "properties": {
+          "breaker_tripped": {
+            "title": "Breaker Tripped",
+            "type": "boolean"
+          },
+          "cleared": {
+            "title": "Cleared",
+            "type": "integer"
+          },
+          "consolidated": {
+            "title": "Consolidated",
+            "type": "integer"
+          },
+          "memories_superseded": {
+            "title": "Memories Superseded",
+            "type": "integer"
+          },
+          "merged": {
+            "title": "Merged",
+            "type": "integer"
+          },
+          "reviewed": {
+            "title": "Reviewed",
+            "type": "integer"
+          },
+          "superseded": {
+            "title": "Superseded",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "breaker_tripped",
+          "cleared",
+          "consolidated",
+          "memories_superseded",
+          "merged",
+          "reviewed",
+          "superseded"
+        ],
+        "title": "DreamResponse",
+        "type": "object"
+      },
+      "EntitiesResponse": {
+        "properties": {
+          "entities": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Entities",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entities"
+        ],
+        "title": "EntitiesResponse",
+        "type": "object"
+      },
+      "EntityMerge": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "into_id": {
+            "title": "Into Id",
+            "type": "string"
+          },
+          "into_name": {
+            "title": "Into Name",
+            "type": "string"
+          },
+          "into_retired_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Into Retired At"
+          },
+          "into_samples": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Into Samples",
+            "type": "array"
+          },
+          "merged_at": {
+            "title": "Merged At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "samples": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Samples",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "into_id",
+          "into_name",
+          "into_retired_at",
+          "into_samples",
+          "merged_at",
+          "name",
+          "samples"
+        ],
+        "title": "EntityMerge",
+        "type": "object"
+      },
+      "EntityResponse": {
+        "properties": {
+          "entity": {
+            "additionalProperties": true,
+            "title": "Entity",
+            "type": "object"
+          },
+          "related": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Related",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entity",
+          "related"
+        ],
+        "title": "EntityResponse",
+        "type": "object"
+      },
+      "FlushRequest": {
+        "properties": {
+          "ctx": {
+            "$ref": "#/components/schemas/AccessContext"
+          },
+          "timeout_ms": {
+            "title": "Timeout Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ctx"
+        ],
+        "title": "FlushRequest",
+        "type": "object"
+      },
+      "FlushResponse": {
+        "properties": {
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "flushed",
+              "timeout"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pending",
+          "status"
+        ],
+        "title": "FlushResponse",
+        "type": "object"
+      },
+      "ForgetRequest": {
+        "properties": {
+          "access_level": {
+            "enum": [
+              "read",
+              "write"
+            ],
+            "title": "Access Level",
+            "type": "string"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "hard": {
+            "title": "Hard",
+            "type": "boolean"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id"
+        ],
+        "title": "ForgetRequest",
+        "type": "object"
+      },
+      "ForgetResponse": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "in_flight": {
+            "title": "In Flight",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "forgotten",
+              "purged"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "counts",
+          "in_flight",
+          "status"
+        ],
+        "title": "ForgetResponse",
+        "type": "object"
+      },
+      "GraphResponse": {
+        "properties": {
+          "edges": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "edges",
+          "nodes"
+        ],
+        "title": "GraphResponse",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "MemoryHit": {
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id",
+          "score",
+          "source",
+          "text"
+        ],
+        "title": "MemoryHit",
+        "type": "object"
+      },
+      "MergesResponse": {
+        "properties": {
+          "merges": {
+            "items": {
+              "$ref": "#/components/schemas/EntityMerge"
+            },
+            "title": "Merges",
+            "type": "array"
+          }
+        },
+        "required": [
+          "merges"
+        ],
+        "title": "MergesResponse",
+        "type": "object"
+      },
+      "OntologyDecisionRequest": {
+        "properties": {
+          "ctx": {
+            "$ref": "#/components/schemas/AccessContext"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ctx",
+          "key"
+        ],
+        "title": "OntologyDecisionRequest",
+        "type": "object"
+      },
+      "OntologyScanRequest": {
+        "properties": {
+          "ctx": {
+            "$ref": "#/components/schemas/AccessContext"
+          }
+        },
+        "required": [
+          "ctx"
+        ],
+        "title": "OntologyScanRequest",
+        "type": "object"
+      },
+      "OntologyScanResponse": {
+        "properties": {
+          "clusters": {
+            "title": "Clusters",
+            "type": "integer"
+          },
+          "proposed": {
+            "title": "Proposed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "clusters",
+          "proposed"
+        ],
+        "title": "OntologyScanResponse",
+        "type": "object"
+      },
+      "PrimeInclude": {
+        "properties": {
+          "episodic": {
+            "title": "Episodic",
+            "type": "boolean"
+          },
+          "procedural": {
+            "title": "Procedural",
+            "type": "boolean"
+          },
+          "semantic": {
+            "title": "Semantic",
+            "type": "boolean"
+          }
+        },
+        "title": "PrimeInclude",
+        "type": "object"
+      },
+      "PrimeOptions": {
+        "properties": {
+          "include": {
+            "$ref": "#/components/schemas/PrimeInclude"
+          },
+          "k": {
+            "title": "K",
+            "type": "integer"
+          },
+          "max_memory_tokens": {
+            "title": "Max Memory Tokens",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "lite",
+              "full",
+              "multihop"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "title": "PrimeOptions",
+        "type": "object"
+      },
+      "PrimeRequest": {
+        "properties": {
+          "ctx": {
+            "$ref": "#/components/schemas/AccessContext"
+          },
+          "opts": {
+            "$ref": "#/components/schemas/PrimeOptions"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "ctx"
+        ],
+        "title": "PrimeRequest",
+        "type": "object"
+      },
+      "PrimeResponse": {
+        "properties": {
+          "context": {
+            "title": "Context",
+            "type": "string"
+          },
+          "entities": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryHit"
+            },
+            "title": "Hits",
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "tokens_injected": {
+            "title": "Tokens Injected",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "context",
+          "entities",
+          "hits",
+          "steps",
+          "tokens_injected"
+        ],
+        "title": "PrimeResponse",
+        "type": "object"
+      },
+      "RetrieveOptions": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "candidate_pool": {
+            "title": "Candidate Pool",
+            "type": "integer"
+          },
+          "entity_summaries": {
+            "title": "Entity Summaries",
+            "type": "boolean"
+          },
+          "fact_keys": {
+            "title": "Fact Keys",
+            "type": "boolean"
+          },
+          "k": {
+            "title": "K",
+            "type": "integer"
+          },
+          "max_memory_tokens": {
+            "title": "Max Memory Tokens",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "lite",
+              "full",
+              "multihop"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "n_probe": {
+            "title": "N Probe",
+            "type": "integer"
+          },
+          "neighbor_turns": {
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Neighbor Turns",
+            "type": "integer"
+          },
+          "rerank": {
+            "title": "Rerank",
+            "type": "boolean"
+          },
+          "supersession": {
+            "title": "Supersession",
+            "type": "boolean"
+          }
+        },
+        "title": "RetrieveOptions",
+        "type": "object"
+      },
+      "RetrieveRequest": {
+        "properties": {
+          "ctx": {
+            "$ref": "#/components/schemas/AccessContext"
+          },
+          "opts": {
+            "$ref": "#/components/schemas/RetrieveOptions"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "ctx"
+        ],
+        "title": "RetrieveRequest",
+        "type": "object"
+      },
+      "RetrieveResponse": {
+        "properties": {
+          "context": {
+            "title": "Context",
+            "type": "string"
+          },
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryHit"
+            },
+            "title": "Hits",
+            "type": "array"
+          },
+          "tokens_injected": {
+            "title": "Tokens Injected",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "context",
+          "hits",
+          "tokens_injected"
+        ],
+        "title": "RetrieveResponse",
+        "type": "object"
+      },
+      "SalienceRequest": {
+        "properties": {
+          "ctx": {
+            "$ref": "#/components/schemas/AccessContext"
+          }
+        },
+        "required": [
+          "ctx"
+        ],
+        "title": "SalienceRequest",
+        "type": "object"
+      },
+      "SalienceResponse": {
+        "properties": {
+          "entities": {
+            "title": "Entities",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entities"
+        ],
+        "title": "SalienceResponse",
+        "type": "object"
+      },
+      "SeedRequest": {
+        "properties": {
+          "ctx": {
+            "$ref": "#/components/schemas/AccessContext"
+          },
+          "profile": {
+            "additionalProperties": true,
+            "title": "Profile",
+            "type": "object"
+          }
+        },
+        "required": [
+          "profile",
+          "ctx"
+        ],
+        "title": "SeedRequest",
+        "type": "object"
+      },
+      "SeedResponse": {
+        "properties": {
+          "entity_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entity Ids",
+            "type": "array"
+          },
+          "status": {
+            "const": "seeded",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_ids",
+          "status"
+        ],
+        "title": "SeedResponse",
+        "type": "object"
+      },
+      "StatsResponse": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "counts"
+        ],
+        "title": "StatsResponse",
+        "type": "object"
+      },
+      "StepRequest": {
+        "properties": {
+          "arguments": {
+            "additionalProperties": true,
+            "title": "Arguments",
+            "type": "object"
+          },
+          "ctx": {
+            "$ref": "#/components/schemas/AccessContext"
+          },
+          "outcome": {
+            "enum": [
+              "success",
+              "failure"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "pattern_summary": {
+            "title": "Pattern Summary",
+            "type": "string"
+          },
+          "prev_step_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Step Key"
+          },
+          "source_memory_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Memory Key"
+          },
+          "sync": {
+            "title": "Sync",
+            "type": "boolean"
+          },
+          "tool_name": {
+            "title": "Tool Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool_name",
+          "outcome",
+          "ctx"
+        ],
+        "title": "StepRequest",
+        "type": "object"
+      },
+      "StepResponse": {
+        "properties": {
+          "status": {
+            "enum": [
+              "queued",
+              "committed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "step_id"
+        ],
+        "title": "StepResponse",
+        "type": "object"
+      },
+      "StepsResponse": {
+        "properties": {
+          "steps": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "title": "StepsResponse",
+        "type": "object"
+      },
+      "StoreRequest": {
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "ctx": {
+            "$ref": "#/components/schemas/AccessContext"
+          },
+          "memory_type": {
+            "enum": [
+              "episodic",
+              "working"
+            ],
+            "title": "Memory Type",
+            "type": "string"
+          },
+          "source_reliability": {
+            "title": "Source Reliability",
+            "type": "number"
+          },
+          "sync": {
+            "title": "Sync",
+            "type": "boolean"
+          },
+          "turn_index": {
+            "title": "Turn Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "content",
+          "ctx"
+        ],
+        "title": "StoreRequest",
+        "type": "object"
+      },
+      "StoreResponse": {
+        "properties": {
+          "episode_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode Id"
+          },
+          "memory_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Memory Ids",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "committed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "episode_id",
+          "memory_ids",
+          "status"
+        ],
+        "title": "StoreResponse",
+        "type": "object"
+      },
+      "SupersedeRequest": {
+        "properties": {
+          "ctx": {
+            "$ref": "#/components/schemas/AccessContext"
+          },
+          "new_key": {
+            "title": "New Key",
+            "type": "string"
+          },
+          "old_key": {
+            "title": "Old Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "new_key",
+          "old_key",
+          "ctx"
+        ],
+        "title": "SupersedeRequest",
+        "type": "object"
+      },
+      "SupersedeResponse": {
+        "properties": {
+          "status": {
+            "const": "superseded",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "SupersedeResponse",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Agentic memory core for ArangoDB \u2014 durable ingestion, hybrid retrieval, lifecycle consolidation, and decay over the `/v1` boundary.\n\n**Auth:** open by default; set `API_KEYS` to require `Authorization: Bearer <key>` (tenant + scope derive from the key). `/health` and these docs are always public. **Embeddings are never returned over the API** (inversion defense, \u00a717).",
+    "title": "arango-memory core",
+    "version": "0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Health Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/ready": {
+      "get": {
+        "operationId": "ready_ready_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ready",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/v1/community": {
+      "post": {
+        "description": "Recompute LPA community labels for the tenant's entities (\u00a79/\u00a713) \u2014 write-only.",
+        "operationId": "community_endpoint_v1_community_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommunityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommunityResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Community Endpoint",
+        "tags": [
+          "lifecycle"
+        ]
+      }
+    },
+    "/v1/decay": {
+      "post": {
+        "description": "Soft-deprecate the tenant's faded episodic memories (\u00a711) \u2014 write-only.\n\nThe decay rate and floor are server settings: a caller cannot choose them.",
+        "operationId": "decay_endpoint_v1_decay_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecayResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decay Endpoint",
+        "tags": [
+          "lifecycle"
+        ]
+      }
+    },
+    "/v1/dream": {
+      "post": {
+        "description": "Run Dream State consolidation for the tenant (\u00a713) \u2014 mutating, write-only.",
+        "operationId": "dream_endpoint_v1_dream_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DreamRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DreamResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dream Endpoint",
+        "tags": [
+          "lifecycle"
+        ]
+      }
+    },
+    "/v1/entities": {
+      "get": {
+        "operationId": "entities_endpoint_v1_entities_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Agent Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "label",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Label"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntitiesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Entities Endpoint",
+        "tags": [
+          "entities & graph"
+        ]
+      }
+    },
+    "/v1/entities/merges": {
+      "get": {
+        "description": "Short names merged into longer ones, with memories to judge each merge by (\u00a712).",
+        "operationId": "merges_endpoint_v1_entities_merges_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MergesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Merges Endpoint",
+        "tags": [
+          "entities & graph"
+        ]
+      }
+    },
+    "/v1/entity": {
+      "get": {
+        "operationId": "entity_endpoint_v1_entity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntityResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Entity Endpoint",
+        "tags": [
+          "entities & graph"
+        ]
+      }
+    },
+    "/v1/flush": {
+      "post": {
+        "description": "Block until this tenant's queued writes have committed and the search view\nreflects them (MA-1 handoff barrier). Returns \"timeout\" (still HTTP 200) if the\nqueue hasn't drained by `timeout_ms`.",
+        "operationId": "flush_endpoint_v1_flush_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlushRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlushResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Flush Endpoint",
+        "tags": [
+          "ingestion"
+        ]
+      }
+    },
+    "/v1/forget": {
+      "post": {
+        "operationId": "forget_endpoint_v1_forget_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forget Endpoint",
+        "tags": [
+          "memory ops"
+        ]
+      }
+    },
+    "/v1/graph": {
+      "get": {
+        "description": "The tenant's full semantic graph (entities + relates_to/Supersedes), \u00a711.",
+        "operationId": "graph_endpoint_v1_graph_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Graph Endpoint",
+        "tags": [
+          "entities & graph"
+        ]
+      }
+    },
+    "/v1/ontology/approve": {
+      "post": {
+        "description": "Approve a proposal \u2192 relabel the tenant's matching co-occurrence edges \u2014 write-only.",
+        "operationId": "ontology_approve_endpoint_v1_ontology_approve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OntologyDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Ontology Approve Endpoint V1 Ontology Approve Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ontology Approve Endpoint",
+        "tags": [
+          "lifecycle"
+        ]
+      }
+    },
+    "/v1/ontology/proposals": {
+      "get": {
+        "description": "List relationship proposals for human review (\u00a713) \u2014 flag-gated.",
+        "operationId": "ontology_proposals_endpoint_v1_ontology_proposals_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "access_level",
+            "required": false,
+            "schema": {
+              "enum": [
+                "read",
+                "write"
+              ],
+              "title": "Access Level",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Ontology Proposals Endpoint V1 Ontology Proposals Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ontology Proposals Endpoint",
+        "tags": [
+          "lifecycle"
+        ]
+      }
+    },
+    "/v1/ontology/reject": {
+      "post": {
+        "description": "Reject a proposal (no graph change) \u2014 write-only.",
+        "operationId": "ontology_reject_endpoint_v1_ontology_reject_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OntologyDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Ontology Reject Endpoint V1 Ontology Reject Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ontology Reject Endpoint",
+        "tags": [
+          "lifecycle"
+        ]
+      }
+    },
+    "/v1/ontology/scan": {
+      "post": {
+        "description": "Propose typed relationships from co-occurrence clusters (\u00a713) \u2014 write-only, flag-gated.",
+        "operationId": "ontology_scan_endpoint_v1_ontology_scan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OntologyScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OntologyScanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ontology Scan Endpoint",
+        "tags": [
+          "lifecycle"
+        ]
+      }
+    },
+    "/v1/prime": {
+      "post": {
+        "description": "Task briefing for a handoff (MA-3): history + key entities + prior tool runs,\nassembled under one token budget, spanning ctx.read_agent_ids.",
+        "operationId": "prime_endpoint_v1_prime_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrimeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrimeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prime Endpoint",
+        "tags": [
+          "retrieval"
+        ]
+      }
+    },
+    "/v1/retrieve": {
+      "post": {
+        "operationId": "retrieve_endpoint_v1_retrieve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetrieveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetrieveResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retrieve Endpoint",
+        "tags": [
+          "retrieval"
+        ]
+      }
+    },
+    "/v1/salience": {
+      "post": {
+        "description": "Recompute PageRank centrality for the tenant's entities (\u00a79/\u00a713) \u2014 write-only.",
+        "operationId": "salience_endpoint_v1_salience_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalienceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalienceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Salience Endpoint",
+        "tags": [
+          "lifecycle"
+        ]
+      }
+    },
+    "/v1/seed": {
+      "post": {
+        "operationId": "seed_endpoint_v1_seed_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Seed Endpoint",
+        "tags": [
+          "entities & graph"
+        ]
+      }
+    },
+    "/v1/stats": {
+      "get": {
+        "operationId": "stats_endpoint_v1_stats_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stats Endpoint",
+        "tags": [
+          "memory ops"
+        ]
+      }
+    },
+    "/v1/step": {
+      "post": {
+        "operationId": "step_endpoint_v1_step_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Step Endpoint",
+        "tags": [
+          "ingestion"
+        ]
+      }
+    },
+    "/v1/steps": {
+      "get": {
+        "operationId": "steps_endpoint_v1_steps_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tool_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tool Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Steps Endpoint",
+        "tags": [
+          "ingestion"
+        ]
+      }
+    },
+    "/v1/store": {
+      "post": {
+        "operationId": "store_endpoint_v1_store_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Store Endpoint",
+        "tags": [
+          "ingestion"
+        ]
+      }
+    },
+    "/v1/supersede": {
+      "post": {
+        "description": "Record `new` superseding `old` (Supersedes edge + soft-deprecate old, \u00a712).",
+        "operationId": "supersede_endpoint_v1_supersede_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupersedeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupersedeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Supersede Endpoint",
+        "tags": [
+          "entities & graph"
+        ]
+      }
+    }
+  },
+  "tags": [
+    {
+      "description": "Liveness, readiness, and process-global latency.",
+      "name": "system"
+    },
+    {
+      "description": "Write conversation turns and tool/action traces.",
+      "name": "ingestion"
+    },
+    {
+      "description": "Hybrid BM25 + vector + graph retrieval.",
+      "name": "retrieval"
+    },
+    {
+      "description": "Read/seed entities and the memory graph.",
+      "name": "entities & graph"
+    },
+    {
+      "description": "Consolidation, salience, communities, ontology.",
+      "name": "lifecycle"
+    },
+    {
+      "description": "Per-tenant stats and right-to-be-forgotten.",
+      "name": "memory ops"
+    }
+  ]
+}

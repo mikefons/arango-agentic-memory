@@ -170,6 +170,7 @@ docs/ops.md            Operations runbook (run · config · jobs · security)
 docs/adapters/         Per-adapter guides (vercel · langchain · crewai · mcp)
 core/                  Python core (uv): ingest · retrieve · lifecycle ·
                        security · telemetry · sim · eval
+packages/client/       Typed TS client for the HTTP API + vitest
 packages/vercel/       Thin TS client middleware (npm) + vitest
 examples/vercel-agent/ Minimal reference agent (adapter → core → ArangoDB)
 examples/dungeon/      The Guild: multi-agent handoff as a game (Next.js)

@@ -143,6 +143,32 @@ jobs:
           npm run typecheck
           npm test
 
+  client:
+    name: Client (types current, typecheck, test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/client
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: packages/client/package-lock.json
+
+      # openapi.json is checked against the API by the core tests; this checks the types
+      # generated from it.
+      - name: Check generated types, type-check, build, test
+        run: |
+          npm ci
+          npm run generate
+          git diff --exit-code src/schema.ts
+          npm run typecheck
+          npm run build
+          npm test
+
   image:
     name: Core image (build smoke) — ${{ matrix.arch }}
     strategy:
