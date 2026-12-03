@@ -9,6 +9,25 @@ ships. Until then (`0.x`), minor versions may carry breaking changes; see
 The Python core (`arango-memory`) and the Vercel adapter (`@arango-memory/vercel`)
 are versioned together and released from this repository.
 
+## [Unreleased]
+
+### Added
+
+- **MCP OAuth mode (MCP-1).** `python -m arango_memory.mcp --transport http --auth oauth` makes the
+  MCP server an OAuth 2.1 resource server per the MCP authorization spec, for clients that connect
+  to remote servers only through OAuth. It publishes RFC 9728 protected-resource metadata (and points
+  to it from the 401), accepts only IdP-issued JWTs whose audience is the MCP resource URL, and
+  **never passes that token through**: it calls the core with its own delegate key, asserting the
+  verified tenant, scope and agents. A Keycloak reference setup (`core/scripts/keycloak_mcp_realm.py`)
+  was verified end to end: dynamic client registration, PKCE login, role-based write access, tenant
+  enforcement. `core/scripts/mcp_oauth_e2e.py` reproduces it.
+  The server checks that the discovery document's `issuer` equals the configured issuer, and
+  limits JWKS refetches for unknown `kid`s the same way the core does.
+- **Core delegate keys.** An `API_KEYS` entry with `"delegate": true` acts on behalf of a caller it
+  asserts in `X-On-Behalf-Of-Tenant` / `-Scope` / `-Agents`, capped by the key's tenant (or `"*"`),
+  scope and agents. A delegate that asserts nothing, or a non-delegate credential sending those
+  headers, gets `403`.
+
 ## [0.1.0] — 2026-12-03
 
 First public release, published to PyPI (`arango-memory`), npm (`@arango-memory/vercel`)
