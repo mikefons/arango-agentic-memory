@@ -2792,10 +2792,12 @@ Never commit `ARANGO_LICENSE_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `AR
 - **Release pipeline** (rev 69, `.github/workflows/release.yml`): a `v*` tag builds the
   core wheel/sdist, the adapter npm tarball, and the container image; emits a
   **CycloneDX SBOM** + a dependency scan (pip-audit / npm audit) for each; and uploads
-  them as artifacts. **Publishing is gated** — PyPI/npm steps no-op until
+  them as artifacts. The image is built and scanned natively for `linux/amd64` and
+  `linux/arm64`; the version tag is created only after both pass. **Publishing is gated** —
+  it needs a `v*` tag (a manual run on a branch is a dry run), PyPI/npm steps no-op until
   `PYPI_API_TOKEN`/`NPM_TOKEN` secrets exist, and the image pushes to GHCR only when
   the `PUBLISH_IMAGE` repo variable is `true`. Both packages carry full metadata
-  (license `MIT`, URLs, classifiers/keywords); the repo `LICENSE` is MIT.
+  (license `Apache-2.0`, URLs, classifiers/keywords); the repo `LICENSE` is Apache-2.0.
 
 ---
 
