@@ -1,6 +1,6 @@
 [project]
 name = "arango-memory"
-version = "0.1.0rc1"
+version = "0.1.0rc2"
 description = "Agentic memory core for ArangoDB — ingestion, retrieval, consolidation, decay"
 readme = "README.md"
 requires-python = ">=3.11"
