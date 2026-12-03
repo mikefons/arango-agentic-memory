@@ -1,8 +1,8 @@
-"""LongMemEval benchmark runner (HX-1, DESIGN.md §23).
+"""LongMemEval benchmark runner (LME-1, DESIGN.md §23).
 
 Where `benchmark.py` scores *retrieval* (Recall@k) on LoCoMo/MuSiQue, this harness scores
-**end-to-end answer accuracy** on LongMemEval — the metric the long-term-memory field (and
-competing products) actually report. For each question it ingests the multi-session history
+**end-to-end answer accuracy** on LongMemEval — the metric the long-term-memory field
+actually reports. For each question it ingests the multi-session history
 (tenant = question, so distractors are bounded), retrieves + answers from memory, and an
 **LLM judge** grades the answer against the gold answer → accuracy, overall and per
 question-type. Abstention questions (unanswerable by construction) are judged for whether

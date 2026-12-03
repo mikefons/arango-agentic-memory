@@ -8,9 +8,9 @@ import pytest
 from arango.database import StandardDatabase
 
 import arango_memory.retrieve.search as search_mod
-from arango_memory.ingest.store import store
+from arango_memory.ingest.store import StoreItem, store, store_many
 from arango_memory.retrieve.search import RetrieveResult, retrieve
-from arango_memory.telemetry import LatencyRecorder, MemoryMetrics, latency, metrics
+from arango_memory.telemetry import LatencyRecorder, MemoryMetrics, StageTimer, latency, metrics
 
 
 @pytest.fixture(autouse=True)
@@ -57,6 +57,82 @@ def test_latency_recorder_window_evicts_oldest() -> None:
 def test_latency_snapshot_skips_empty_keys() -> None:
     rec = LatencyRecorder()
     assert rec.snapshot() == {}
+
+
+def test_stage_timer_sums_repeated_stages_and_records_once() -> None:
+    latency.clear()
+    timer = StageTimer("op")
+    for _ in range(3):
+        with timer.stage("loop"):
+            pass
+    with timer.stage("once"):
+        pass
+    assert latency.snapshot() == {}  # nothing recorded until record()
+    timer.record()
+    snap = latency.snapshot()
+    assert set(snap) == {"op.loop", "op.once"}
+    assert snap["op.loop"]["count"] == 1  # one sample per operation, not per iteration
+
+
+def test_stage_timer_records_a_stage_that_raised() -> None:
+    latency.clear()
+    timer = StageTimer("op")
+    with pytest.raises(ValueError), timer.stage("boom"):
+        raise ValueError("x")
+    timer.record()
+    assert "op.boom" in latency.snapshot()
+
+
+def test_store_reports_where_the_write_time_went(db: StandardDatabase) -> None:
+    latency.clear()
+    store(
+        db, content="Ada Lovelace worked with Charles Babbage in London.",
+        tenant_id="t_stage", agent_id="a",
+    )
+    snap = latency.snapshot()
+    for key in ("write", "write.episode", "write.embed", "write.memory", "write.entities"):
+        assert key in snap, key
+    assert "write.entities.extract" in snap
+    assert snap["write.entities"]["p50"] >= snap["write.entities.extract"]["p50"]
+
+
+def test_store_many_reports_where_a_batch_went(db: StandardDatabase) -> None:
+    latency.clear()
+    items = [
+        StoreItem(content=f"Ada Lovelace met Charles Babbage in London, note {i}.", turn_index=i)
+        for i in range(4)
+    ]
+    store_many(db, items, tenant_id="t_stage_many", agent_id="a", extract=True)
+    snap = latency.snapshot()
+    batch_keys = ("embed", "insert", "entities")
+    for key in (f"write_many.{k}" for k in batch_keys):
+        assert key in snap, key
+    for stage in ("extract", "embed", "pool", "match", "upsert", "edges"):
+        assert f"write_many.entities.{stage}" in snap, stage
+    assert all(snap[k]["count"] == 1 for k in snap if k.startswith("write_many."))  # per batch
+
+
+def test_retrieve_reports_where_a_read_went(
+    db: StandardDatabase,
+    wait_for_searchable: Callable[..., RetrieveResult],
+) -> None:
+    ctx = {"tenant_id": "t_retr_stage", "agent_id": "a"}
+    store(db, content="Ada Lovelace worked with Charles Babbage in London.", **ctx)
+    wait_for_searchable(db, query="Lovelace", **ctx)
+    latency.clear()
+    result = retrieve(db, query="Lovelace Babbage", **ctx)
+    assert result.hits
+    snap = latency.snapshot()
+    stages = ("bm25", "vector_check", "fuse", "mmr", "neighbors", "assemble", "access")
+    for stage in stages:
+        assert f"retrieve.{stage}" in snap, stage
+    assert all(snap[k]["count"] == 1 for k in snap if k.startswith("retrieve."))  # per read
+    # a stage that did not run for this read has no sample (no vector index so no query
+    # embedding, MMR at lambda=1.0, no reranker, no entity summaries)
+    assert "retrieve.embed" not in snap
+    assert "retrieve.mmr_embeddings" not in snap
+    assert "retrieve.rerank" not in snap
+    assert "retrieve.entities" not in snap
 
 
 def test_retrieval_feeds_global_latency_per_mode(

@@ -13,6 +13,7 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any, cast
 
 from arango.cursor import Cursor
@@ -20,13 +21,15 @@ from arango.database import StandardDatabase
 
 from ..config import settings
 from ..embedding import Embedder, get_embedder
-from ..embedding_cache import embed_batch_cached, embed_cached
+from ..embedding_cache import embed_batch_cached
 from ..generation import Generator, get_generator
 from ..models import idempotency_key, utcnow_iso
-from ..security.redact import redact
-from ..telemetry import metrics, span
-from .entities import GraphMemory, write_entities, write_entities_many
-from .extract import Extractor, get_extractor
+from ..repeats import new_op
+from ..security.redact import redact, redact_regex
+from ..telemetry import StageTimer, metrics, span
+from .conflicts import retry_on_conflict
+from .entities import GraphMemory, extract_entities, write_entities, write_entities_many
+from .extract import ExtractedEntity, Extractor, get_extractor
 from .prospective import generate_prospective
 
 
@@ -89,6 +92,30 @@ def _working_expires(now: str) -> str:
     return (datetime.fromisoformat(now) + delta).isoformat()
 
 
+# A batch's record in one round trip: both collections, all or nothing. It returns the keys of
+# the episodes that are new (an ignored duplicate has no NEW), which alone feed the graph.
+# A query the driver sent twice (`repeats`) finds its first run's episodes by @op and counts
+# them as new, or their entity links would never be written.
+_INSERT_BATCH = """
+LET resent = (
+  FOR doc IN @episodes
+    LET stored = DOCUMENT(episodes, doc._key)
+    FILTER stored != null AND stored.op == @op
+    RETURN stored._key
+)
+LET fresh = (
+  FOR doc IN @episodes
+    INSERT MERGE(doc, { op: @op }) INTO episodes OPTIONS { overwriteMode: "ignore" }
+    RETURN NEW._key
+)
+LET recorded = (
+  FOR doc IN @memories
+    INSERT doc INTO memories OPTIONS { overwriteMode: "ignore" }
+)
+RETURN APPEND(resent, fresh)
+"""
+
+
 def store_many(
     db: StandardDatabase,
     items: Sequence[StoreItem],
@@ -115,6 +142,7 @@ def store_many(
     if not items:
         return []
     emb = embedder or get_embedder()
+    timer = StageTimer("write_many")  # /health write_many.<stage>: where a batch's time goes
     now = utcnow_iso()
 
     # 1. redact + idempotency key per item — deterministic, identical to store().
@@ -132,22 +160,14 @@ def store_many(
         prepared.append((item, content, ep_key))
 
     # 2. one embed batch for all distinct contents (cache-aware, §16).
-    vec_by_text = embed_batch_cached(emb, [c for _, c, _ in prepared], tenant_id=tenant_id)
+    with timer.stage("embed"):
+        vec_by_text = embed_batch_cached(emb, [c for _, c, _ in prepared], tenant_id=tenant_id)
 
-    # 3. which episodes already exist (one round trip) — replays must not re-feed the graph.
-    existing: set[str] = set()
-    if extract:
-        cursor = cast(Cursor, db.aql.execute(
-            "FOR d IN DOCUMENT('episodes', @keys) RETURN d._key",
-            bind_vars={"keys": list({k for _, _, k in prepared})},
-        ))
-        existing = set(cursor)
-
-    # 4. build docs, then 5. bulk-insert record, then 6. (optional) batched graph pass.
+    # 3. build docs, 4. bulk-insert the record, then 5. (optional) batched graph pass.
     episodes: list[dict[str, Any]] = []
     memories: list[dict[str, Any]] = []
     order: list[tuple[str, str]] = []  # (episode_key, memory_key), for building results
-    graph_inputs: list[GraphMemory] = []
+    graph_candidates: list[GraphMemory] = []
     for item, content, ep_key in prepared:
         is_working = item.memory_type == "working"
         mem_key = f"{ep_key}-mem"
@@ -164,11 +184,9 @@ def store_many(
             turn_index=item.turn_index,
         ))
         order.append((ep_key, mem_key))
-        # Working memory never mints durable entities; only new episodes feed the graph, once
-        # each even if repeated within the batch (mirrors _store_impl's `is_new` gate).
-        if extract and not is_working and ep_key not in existing:
-            existing.add(ep_key)
-            graph_inputs.append(GraphMemory(
+        # Working memory never mints durable entities.
+        if extract and not is_working:
+            graph_candidates.append(GraphMemory(
                 memory_key=mem_key, episode_key=ep_key, content=content,
                 source_reliability=item.source_reliability,
             ))
@@ -176,13 +194,24 @@ def store_many(
     started = time.perf_counter()
     ent_by_mem: dict[str, list[str]] = {}
     with span("memory.write_many", tenant_id=tenant_id):
-        db.collection("episodes").insert_many(episodes, overwrite_mode="ignore", silent=True)
-        db.collection("memories").insert_many(memories, overwrite_mode="ignore", silent=True)
+        with timer.stage("insert"):
+            cursor = cast(Cursor, retry_on_conflict(partial(
+                db.aql.execute, _INSERT_BATCH,
+                bind_vars={"episodes": episodes, "memories": memories, "op": new_op()},
+            )))
+            fresh = {key for key in next(iter(cursor)) if key}
+        # Only new episodes feed the graph (a replay must not count twice), once each even if
+        # repeated within the batch (mirrors _store_impl's `is_new` gate).
+        graph_inputs = list(
+            {m.episode_key: m for m in graph_candidates if m.episode_key in fresh}.values()
+        )
         if graph_inputs:  # IN-2: reflect the whole batch into the graph in a few round trips
-            ent_by_mem = write_entities_many(
-                db, graph_inputs, tenant_id=tenant_id, agent_id=agent_id,
-                extractor=extractor or get_extractor(), embedder=emb,
-            )
+            with timer.stage("entities"):
+                ent_by_mem = write_entities_many(
+                    db, graph_inputs, tenant_id=tenant_id, agent_id=agent_id,
+                    extractor=extractor or get_extractor(), embedder=emb,
+                )
+    timer.record()
     metrics.emit("write", duration_ms=(time.perf_counter() - started) * 1000.0, count=len(items))
     return [
         StoreResult(episode_id=ep, memory_ids=[mem], entity_ids=ent_by_mem.get(mem, []))
@@ -371,23 +400,28 @@ def _store_impl(
     first store of a turn so idempotent replays don't double-count (DESIGN.md §8).
     """
     emb = embedder or get_embedder()
-    # Redact PII before anything is persisted or hashed — the original is never
-    # stored (§17). Everything below operates on the redacted content.
+    timer = StageTimer("write")  # where a store's time goes → /health write.<stage>
+    # Redact PII before anything is persisted or hashed (§17). Everything below operates
+    # on the redacted content, except the idempotency key: it hashes the regex pass alone,
+    # so it matches the id returned at enqueue and doesn't vary with the model's rewrite.
+    keyed = redact_regex(content) if settings.redact_pii else content
     if settings.redact_pii:
-        content = redact(
-            content,
-            mode=mode,
-            generator=(generator or get_generator()) if mode == "full" else None,
-        )
+        with timer.stage("redact"):
+            content = redact(
+                content,
+                mode=mode,
+                generator=(generator or get_generator()) if mode == "full" else None,
+            )
     now = utcnow_iso()
     key = idempotency_key(
         tenant_id=tenant_id,
         agent_id=agent_id,
         session_id=session_id,
-        content=content,
+        content=keyed,
         turn_index=turn_index,
     )
-    is_new = not db.collection("episodes").has(key)
+    with timer.stage("episode"):
+        is_new = not db.collection("episodes").has(key)
 
     prospective: list[str] = []
     if is_new and mode == "full":
@@ -397,7 +431,8 @@ def _store_impl(
         key, content=content, agent_id=agent_id, tenant_id=tenant_id, session_id=session_id,
         message_type=message_type, source_reliability=source_reliability, now=now,
     )
-    db.collection("episodes").insert(episode, overwrite_mode="ignore", silent=True)
+    with timer.stage("episode"):
+        db.collection("episodes").insert(episode, overwrite_mode="ignore", silent=True)
 
     # Working memory (§5/§14): a session-scoped scratch tier that auto-expires via a
     # TTL index. Episodic memories carry expires_at=null (the TTL index ignores them).
@@ -409,14 +444,36 @@ def _store_impl(
         else None
     )
 
-    turn_vec = embed_cached(emb, content, tenant_id=tenant_id)
+    # Working memory is ephemeral scratch — it never mints durable semantic entities;
+    # `extract=False` (BX-3) skips extraction for bulk ingest where per-write entity
+    # resolution is the bottleneck. Extraction runs before embedding so the turn and its
+    # entity names share one provider call; if it fails, the memory is still stored and the
+    # error is raised afterwards.
+    wants_graph = is_new and not is_working and extract
+    extracted: list[ExtractedEntity] = []
+    extract_error: Exception | None = None
+    if wants_graph:
+        extractor = extractor or get_extractor()
+        graph_timer = StageTimer("write.entities")
+        try:
+            extracted = extract_entities(extractor, content, graph_timer)
+        except Exception as exc:  # noqa: BLE001 — re-raised once the memory is written
+            extract_error = exc
+        graph_timer.record()
+
+    with timer.stage("embed"):
+        vectors = embed_batch_cached(
+            emb, [content, *(ent.name for ent in extracted)], tenant_id=tenant_id
+        )
+    turn_vec = vectors[content]
     # GAM semantic boundary (§13): track the session's running topic before writing
     # this turn's memory, so a detected shift flushes the *prior* working buffer.
     if is_new and session_id is not None:
-        _track_session_topic(
-            db, tenant_id=tenant_id, agent_id=agent_id, session_id=session_id,
-            turn_vec=turn_vec, now=now,
-        )
+        with timer.stage("session"):
+            _track_session_topic(
+                db, tenant_id=tenant_id, agent_id=agent_id, session_id=session_id,
+                turn_vec=turn_vec, now=now,
+            )
 
     mem_key = f"{key}-mem"
     memory = _memory_doc(
@@ -424,26 +481,30 @@ def _store_impl(
         expires_at=expires_at, session_id=session_id, agent_id=agent_id, tenant_id=tenant_id,
         emb=emb, prospective=prospective, now=now, event_time=event_time, turn_index=turn_index,
     )
-    db.collection("memories").insert(memory, overwrite_mode="ignore", silent=True)
+    with timer.stage("memory"):
+        db.collection("memories").insert(memory, overwrite_mode="ignore", silent=True)
 
     if is_new and is_working:
         _enforce_working_capacity(db, tenant_id=tenant_id, agent_id=agent_id, session_id=session_id)
 
+    if extract_error is not None:
+        raise extract_error
     entity_ids: list[str] = []
-    # Working memory is ephemeral scratch — it never mints durable semantic entities;
-    # `extract=False` (BX-3) skips extraction for bulk ingest where per-write entity
-    # resolution is the bottleneck.
-    if is_new and not is_working and extract:
-        entity_ids = write_entities(
-            db,
-            memory_key=mem_key,
-            episode_key=key,
-            content=content,
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            extractor=extractor or get_extractor(),
-            embedder=emb,
-            source_reliability=source_reliability,
-        )
+    if extractor is not None and extracted:
+        with timer.stage("entities"):
+            entity_ids = write_entities(
+                db,
+                memory_key=mem_key,
+                episode_key=key,
+                content=content,
+                tenant_id=tenant_id,
+                agent_id=agent_id,
+                extractor=extractor,
+                embedder=emb,
+                source_reliability=source_reliability,
+                extracted=extracted,
+                vectors=vectors,
+            )
 
+    timer.record()
     return StoreResult(episode_id=key, memory_ids=[mem_key], entity_ids=entity_ids)

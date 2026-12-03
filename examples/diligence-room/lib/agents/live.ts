@@ -16,9 +16,10 @@ import {
   salience,
   storeClaim,
 } from "../core";
-import type { Claim } from "../types";
+import type { Claim, FlushResult } from "../types";
 import type { SpecialistConfig } from "./types";
 import { makeExtractor } from "./extract";
+import { describeLlm, stageLine, type LlmCallStats } from "./llm-stats";
 import { runSpecialist } from "./specialist";
 import { disputeText, makeDisputeFinder, runRedTeam } from "./redteam";
 import { makeMemoWriter, memoHeadline, runSynthesis, type Memo } from "./synthesis";
@@ -38,13 +39,20 @@ const SYNTHESIS_TASK =
 // claim caps this is plenty of drain window; the barrier is best-effort anyway (see flushStep).
 const FLUSH_TIMEOUT_MS = Number(process.env.DILIGENCE_FLUSH_MS ?? 30000);
 
-/** Run one specialist with the real extractor + async store (drained at flush:specialists). */
+// Claims go through the core's async write queue (drained at the flush barriers), which the core
+// commits in batches (ROADMAP WQ-1, PF-1b). DILIGENCE_SYNC_WRITES=1 opts in to synchronous
+// commits instead; leave it off on a hosted core. Each sync store forces an ArangoSearch view
+// sync, and 16 concurrent ones saturated the core (all four specialists and the red-team timed
+// out, 2026-11-20). The core has changed since, but that setting has not been re-tested.
+const SYNC_WRITES = process.env.DILIGENCE_SYNC_WRITES === "1";
+
+/** Run one specialist with the real extractor + store (drained at flush:specialists). */
 export function liveSpecialist(roomId: string, config: SpecialistConfig) {
   const extract = makeExtractor(getModel());
   return runSpecialist(config, {
     extract,
     store: async (agentId, doc, triple) => {
-      await storeClaim(roomId, agentId, claimFromDoc(doc, triple), { sync: false });
+      await storeClaim(roomId, agentId, claimFromDoc(doc, triple), { sync: SYNC_WRITES });
     },
   });
 }
@@ -66,11 +74,16 @@ const REDTEAM_K = Number(process.env.DILIGENCE_REDTEAM_K ?? 24);
 
 /** Cross-examine shared memory and record the red-team's disputes. */
 export async function liveRedTeam(roomId: string) {
+  const t0 = Date.now();
   const pool = await gatherClaims(roomId, GATHER_QUERY, REDTEAM_K);
+  const gatherMs = Date.now() - t0;
   const claims = pool.hits.map((h) => ({ text: h.text, agent_id: h.agent_id }));
-  return runRedTeam({
+  const seen: { llm?: LlmCallStats } = {};
+  const run = await runRedTeam({
     claims,
-    find: makeDisputeFinder(getModel()),
+    find: makeDisputeFinder(getModel(), (s) => {
+      seen.llm = s;
+    }),
     record: async (d) => {
       const finding: Claim = {
         subject: d.subject,
@@ -79,15 +92,40 @@ export async function liveRedTeam(roomId: string) {
         source: "red-team analysis",
         source_reliability: d.confidence,
       };
-      await storeClaim(roomId, "redteam", finding, { sync: false });
+      await storeClaim(roomId, "redteam", finding, { sync: SYNC_WRITES });
     },
   });
+  // Where this step's time goes: the core read, the model call, then recording the findings.
+  const afterGather = Date.now() - t0 - gatherMs;
+  console.log(
+    stageLine("redteam", [
+      ["gather", `${gatherMs}ms (${claims.length} claims)`],
+      ["llm", seen.llm ? describeLlm(seen.llm) : "n/a (call failed)"],
+      ["record+other", `${afterGather - (seen.llm?.ms ?? 0)}ms (${run.disputes.length} disputes)`],
+    ]),
+  );
+  return run;
 }
 
 /** Prime the team briefing, write the memo, and capture the verdict (MA-4). */
 export async function liveSynthesis(roomId: string): Promise<Memo> {
-  const briefing = await prime(roomId, SYNTHESIS_TASK);
-  const memo = await runSynthesis(briefing.context, makeMemoWriter(getModel()));
+  const t0 = Date.now();
+  // One retry: the briefing read can hit a core that is still busy with the preceding writes.
+  let retried = false;
+  const briefing = await prime(roomId, SYNTHESIS_TASK).catch((err) => {
+    retried = true;
+    console.warn("[campaign] prime failed, retrying once:", err instanceof Error ? err.message : err);
+    return prime(roomId, SYNTHESIS_TASK);
+  });
+  const primeMs = Date.now() - t0;
+  const seen: { llm?: LlmCallStats } = {};
+  const memo = await runSynthesis(
+    briefing.context,
+    makeMemoWriter(getModel(), (s) => {
+      seen.llm = s;
+    }),
+  );
+  const tVerdict = Date.now();
   const verdict: Claim = {
     subject: memo.target,
     predicate: "memo:verdict",
@@ -96,11 +134,18 @@ export async function liveSynthesis(roomId: string): Promise<Memo> {
     source_reliability: 0.9,
   };
   await storeClaim(roomId, "synthesis", verdict, { sync: false });
+  console.log(
+    stageLine("synthesis", [
+      ["prime", `${primeMs}ms (${briefing.context.length} chars${retried ? ", retried" : ""})`],
+      ["llm", seen.llm ? describeLlm(seen.llm) : "n/a"],
+      ["verdict write", `${Date.now() - tVerdict}ms (${memo.findings.length} findings)`],
+    ]),
+  );
   return memo;
 }
 
 /** The read-your-writes barrier bound to a Room — generous timeout so the queue actually
  *  drains (all extraction done) before the next phase reads. */
-export function liveFlush(roomId: string): Promise<void> {
-  return flush(roomId, "synthesis", FLUSH_TIMEOUT_MS).then(() => undefined);
+export function liveFlush(roomId: string): Promise<FlushResult> {
+  return flush(roomId, "synthesis", FLUSH_TIMEOUT_MS);
 }

@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import threading
 from collections import OrderedDict
 from collections.abc import Sequence
 from typing import Any
@@ -30,6 +31,11 @@ from .telemetry import metrics
 _REDIS_TTL_SECONDS = 30 * 24 * 3600
 
 
+def _tenant_prefix(tenant_id: str) -> str:
+    """Hashed, so a tenant id can't act as a key pattern when its entries are removed."""
+    return hashlib.sha256(tenant_id.encode("utf-8")).hexdigest()[:32] + ":"
+
+
 class EmbeddingCache:
     """In-process LRU for embedding vectors, keyed + namespaced per tenant."""
 
@@ -38,6 +44,9 @@ class EmbeddingCache:
         self._max_size = max_size
         self._hits = 0
         self._lookups = 0
+        # Guards the LRU (request threads and the write worker share it), never the
+        # provider call.
+        self._lock = threading.Lock()
 
     @property
     def hit_rate(self) -> float:
@@ -49,29 +58,44 @@ class EmbeddingCache:
             f"{tenant_id}\x1f{embedder.model}\x1f{embedder.version}"
             f"\x1f{embedder.dimensions}\x1f{text}"
         )
-        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        return _tenant_prefix(tenant_id) + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    def drop_tenant(self, tenant_id: str) -> None:
+        prefix = _tenant_prefix(tenant_id)
+        with self._lock:
+            for key in [k for k in self._store if k.startswith(prefix)]:
+                del self._store[key]
+
+    def size(self, tenant_id: str) -> int:
+        prefix = _tenant_prefix(tenant_id)
+        with self._lock:
+            return sum(k.startswith(prefix) for k in self._store)
+
+    def _lookup(self, key: str) -> list[float] | None:
+        with self._lock:
+            self._lookups += 1
+            cached = self._store.get(key)
+            if cached is not None:
+                self._hits += 1
+                self._store.move_to_end(key)  # LRU bump
+        if cached is not None:
+            metrics.emit("embedding_cache", hit=True, hit_rate=self.hit_rate)
+        return cached
 
     def embed(self, embedder: Embedder, text: str, *, tenant_id: str) -> list[float]:
         key = self._key(embedder, text, tenant_id)
-        self._lookups += 1
-        cached = self._store.get(key)
+        cached = self._lookup(key)
         if cached is not None:
-            self._hits += 1
-            self._store.move_to_end(key)  # LRU bump
-            metrics.emit("embedding_cache", hit=True, hit_rate=self.hit_rate)
             return cached
-
         vec = embedder.embed(text)
-        self._store[key] = vec
-        if len(self._store) > self._max_size:
-            self._store.popitem(last=False)  # evict least-recently-used
-        metrics.emit("embedding_cache", hit=False, hit_rate=self.hit_rate)
+        self._store_miss(key, vec)
         return vec
 
     def _store_miss(self, key: str, vec: list[float]) -> None:
-        self._store[key] = vec
-        if len(self._store) > self._max_size:
-            self._store.popitem(last=False)  # evict least-recently-used
+        with self._lock:
+            self._store[key] = vec
+            if len(self._store) > self._max_size:
+                self._store.popitem(last=False)  # evict least-recently-used
         metrics.emit("embedding_cache", hit=False, hit_rate=self.hit_rate)
 
     def embed_many(
@@ -83,13 +107,8 @@ class EmbeddingCache:
         result: dict[str, list[float]] = {}
         misses: list[str] = []
         for text in dict.fromkeys(texts):  # dedupe, preserve order
-            key = self._key(embedder, text, tenant_id)
-            self._lookups += 1
-            cached = self._store.get(key)
+            cached = self._lookup(self._key(embedder, text, tenant_id))
             if cached is not None:
-                self._hits += 1
-                self._store.move_to_end(key)  # LRU bump
-                metrics.emit("embedding_cache", hit=True, hit_rate=self.hit_rate)
                 result[text] = cached
             else:
                 misses.append(text)
@@ -100,9 +119,10 @@ class EmbeddingCache:
         return result
 
     def clear(self) -> None:
-        self._store.clear()
-        self._hits = 0
-        self._lookups = 0
+        with self._lock:
+            self._store.clear()
+            self._hits = 0
+            self._lookups = 0
 
 
 class RedisEmbeddingCache:
@@ -169,6 +189,15 @@ class RedisEmbeddingCache:
                 result[text] = vec
         return result
 
+    def drop_tenant(self, tenant_id: str) -> None:
+        from .redis_client import get_redis
+
+        client = get_redis()
+        pattern = f"{self._PREFIX}{_tenant_prefix(tenant_id)}*"
+        keys = list(client.scan_iter(match=pattern, count=1000))
+        for start in range(0, len(keys), 1000):
+            client.delete(*keys[start : start + 1000])
+
     def clear(self) -> None:
         # Reset local counters only — never flush the shared store from a process.
         self._hits = 0
@@ -184,6 +213,13 @@ redis_embedding_cache = RedisEmbeddingCache()
 
 def _active_cache() -> EmbeddingCache | RedisEmbeddingCache:
     return redis_embedding_cache if settings.redis_url else embedding_cache
+
+
+def forget_tenant_embeddings(tenant_id: str) -> None:
+    """Remove a tenant's cached vectors from this process, and from Redis when shared."""
+    embedding_cache.drop_tenant(tenant_id)
+    if settings.redis_url:
+        redis_embedding_cache.drop_tenant(tenant_id)
 
 
 def embed_cached(embedder: Embedder, text: str, *, tenant_id: str) -> list[float]:

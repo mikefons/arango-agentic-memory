@@ -17,10 +17,11 @@ import tiktoken
 from arango.cursor import Cursor
 from arango.database import StandardDatabase
 
+from ..client import ArmRunner
 from ..embedding import Embedder
 from ..generation import Generator
 from .enrich import QueryCache
-from .search import MemoryHit, retrieve
+from .search import AccessSink, MemoryHit, retrieve
 
 _ENCODER = tiktoken.get_encoding("cl100k_base")
 
@@ -49,7 +50,7 @@ FOR mem_key IN @keys
 # Most-reused tool runs across the read agents (procedural memory, §11).
 _STEPS_FOR_AGENTS = """
 FOR s IN steps
-  FILTER s.tenant_id == @tenant_id AND s.agent_id IN @agent_ids
+  FILTER s.tenant_id == @tenant_id AND s.agent_id IN @agent_ids AND s.invalid_at == null
   SORT s.use_count DESC
   LIMIT @limit
   RETURN { tool_name: s.tool_name, outcome: s.outcome, use_count: s.use_count,
@@ -158,10 +159,12 @@ def prime(
     embedder: Embedder | None = None,
     generator: Generator | None = None,
     cache: QueryCache | None = None,
+    access_sink: AccessSink | None = None,
+    arm_runner: ArmRunner | None = None,
 ) -> PrimeResult:
     """Assemble a task briefing (history + entities + tool runs) under one budget."""
     inc = include or Include()
-    agent_ids = read_agent_ids or [agent_id]
+    agent_ids = [agent_id] if read_agent_ids is None else read_agent_ids
 
     hits: list[MemoryHit] = []
     entities: list[dict[str, Any]] = []
@@ -172,6 +175,7 @@ def prime(
             db, query=task, tenant_id=tenant_id, agent_id=agent_id,
             read_agent_ids=read_agent_ids, k=k, max_memory_tokens=max_memory_tokens,
             embedder=embedder, mode=mode, generator=generator, cache=cache,
+            access_sink=access_sink, arm_runner=arm_runner,
         )
         hits = result.hits
         if inc.semantic:

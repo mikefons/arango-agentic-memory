@@ -14,7 +14,7 @@ import dataclasses
 import math
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, cast
@@ -22,7 +22,9 @@ from typing import Any, cast
 import tiktoken
 from arango.cursor import Cursor
 from arango.database import StandardDatabase
+from arango.exceptions import AQLQueryExecuteError
 
+from ..client import ArmRunner
 from ..config import settings
 from ..embedding import Embedder, get_embedder
 from ..embedding_cache import embed_cached
@@ -31,12 +33,13 @@ from ..lifecycle.decay import effective_strength, reset_access
 from ..models import utcnow_iso
 from ..schema.collections import (
     SEARCH_VIEW,
-    ensure_vector_index,
+    forget_vector_state,
     has_vector_index,
+    vector_index_ready,
     vector_index_state,
     vector_training_threshold,
 )
-from ..telemetry import metrics, span
+from ..telemetry import StageTimer, metrics, span
 from ..telemetry.logging import logger
 from .decompose import decompose
 from .enrich import QueryCache, hyde, should_skip_retrieval
@@ -60,7 +63,7 @@ FOR doc IN {SEARCH_VIEW}
   SORT BM25(doc) * ({_DECAY}) DESC
   LIMIT @pool
   RETURN {{ key: doc._key, text: doc.text, score: BM25(doc), agent_id: doc.agent_id,
-            embedding: doc.embedding, type: doc.type, event_time: doc.event_time,
+            type: doc.type, event_time: doc.event_time,
             strength: doc.strength, accessed_at: doc.accessed_at, created_at: doc.created_at }}
 """
 
@@ -74,7 +77,7 @@ FOR doc IN {SEARCH_VIEW}
   SORT BM25(doc) DESC
   LIMIT @pool
   RETURN {{ key: doc._key, text: doc.text, score: BM25(doc), agent_id: doc.agent_id,
-            embedding: doc.embedding, type: doc.type, event_time: doc.event_time,
+            type: doc.type, event_time: doc.event_time,
             strength: doc.strength, accessed_at: doc.accessed_at, created_at: doc.created_at }}
 """
 
@@ -88,7 +91,7 @@ FOR doc IN memories
   SORT score DESC
   LIMIT @pool
   RETURN { key: doc._key, text: doc.text, score: score, agent_id: doc.agent_id,
-           embedding: doc.embedding, type: doc.type, event_time: doc.event_time,
+           type: doc.type, event_time: doc.event_time,
            strength: doc.strength, accessed_at: doc.accessed_at, created_at: doc.created_at }
 """
 _TENANT_SIZE = """
@@ -121,13 +124,13 @@ FOR doc IN memories
      AND doc.agent_id IN @agent_ids
      AND doc.invalid_at == null
   // nProbe = IVF cells searched (§7). ArangoDB defaults to 1 when omitted, which loses
-  // recall badly once the index trains (HX-2 found ~30% vs the exact pre-train scan); pass
+  // recall badly once the index trains (RCV-1 found ~30% vs the exact pre-train scan); pass
   // settings.n_probe so more of the trained index is searched. Higher = better recall, slower.
   LET score = APPROX_NEAR_COSINE(doc.embedding, @qvec, {nProbe: @nprobe})
   SORT score DESC
   LIMIT @pool
   RETURN { key: doc._key, text: doc.text, score: score, agent_id: doc.agent_id,
-           embedding: doc.embedding, type: doc.type, event_time: doc.event_time,
+           type: doc.type, event_time: doc.event_time,
            strength: doc.strength, accessed_at: doc.accessed_at, created_at: doc.created_at }
 """
 
@@ -163,8 +166,8 @@ FOR start IN @seed_ids
         LET path_w = LENGTH(p.edges) == 0 ? 0 : AVERAGE(p.edges[*].weight)
         // Aggregate only the scalar ranking fields — NOT the memory doc. All rows for a
         // given key are the same `mem`, so MAX() of its scalars returns that constant;
-        // this avoids buffering the 1536-dim embedding of every path row through the
-        // COLLECT (which blew the AQL memory limit on a real-embedding corpus, MA-8).
+        // buffering the whole doc (embedding included) of every path row through the
+        // COLLECT blew the AQL memory limit on a real-embedding corpus (MA-8).
         COLLECT key = mem._key AGGREGATE hops = MIN(LENGTH(p.edges)),
                                           belief = MAX(related.belief),
                                           centrality = MAX(related.centrality),
@@ -181,11 +184,11 @@ FOR start IN @seed_ids
         LET score = (1.0 / (1.0 + hops)) * (0.5 + 0.5 * salience) * decay
         SORT score DESC
         LIMIT @pool
-        // Fetch the heavy fields (text/embedding) only for the surviving pool — a point
-        // lookup per row, so embeddings never enter the traversal's memory footprint.
+        // Fetch the text only for the surviving pool — a point lookup per row, so it never
+        // enters the traversal's memory footprint.
         LET doc = DOCUMENT("memories", key)
         RETURN { key: key, score: score, agent_id: doc.agent_id,
-                 text: doc.text, embedding: doc.embedding, type: doc.type,
+                 text: doc.text, type: doc.type,
                  event_time: doc.event_time, created_at: doc.created_at,
                  strength: strength, accessed_at: accessed_at }
 """
@@ -212,7 +215,7 @@ FOR key IN @keys
   LET doc = DOCUMENT("memories", key)
   FILTER doc != null AND doc.tenant_id == @tenant_id AND doc.agent_id IN @agent_ids
      AND doc.invalid_at == null
-  RETURN { key: doc._key, text: doc.text, agent_id: doc.agent_id, embedding: doc.embedding,
+  RETURN { key: doc._key, text: doc.text, agent_id: doc.agent_id,
            type: doc.type, event_time: doc.event_time, created_at: doc.created_at,
            strength: doc.strength, accessed_at: doc.accessed_at,
            superseded_by: doc.superseded_by, valid_to: doc.valid_to }
@@ -254,6 +257,14 @@ FOR key IN @keys
     RETURN MERGE(n, { anchor: key })
 """
 
+# The arms don't return embeddings (they are most of a read's bytes); only MMR's diversity
+# term reads them, so they are fetched for it alone.
+_EMBEDDINGS = """
+FOR doc IN memories
+  FILTER doc._key IN @keys
+  RETURN { key: doc._key, embedding: doc.embedding }
+"""
+
 _ENCODER = tiktoken.get_encoding("cl100k_base")
 
 _RRF_K = 60
@@ -266,6 +277,10 @@ _TIER_FRACTIONS = {"working": 0.267, "episodic": 0.467, "semantic": 0.20, "reaso
 _TIER_ORDER = ("working", "episodic", "semantic", "reasoning")
 _TYPE_TO_TIER = {"working": "working", "episodic": "episodic", "semantic": "semantic",
                  "step": "reasoning"}
+
+
+# Takes the surfaced memory keys, to record their access somewhere else.
+AccessSink = Callable[[list[str]], None]
 
 
 @dataclass
@@ -288,7 +303,7 @@ class RetrieveResult:
 class _Candidate:
     key: str
     text: str
-    embedding: list[float]
+    embedding: list[float]  # empty unless MMR's diversity term needs it
     type: str
     signals: set[str] = field(default_factory=set)
     fused_score: float = 0.0
@@ -460,21 +475,40 @@ def _mmr(
     lo = min(c.fused_score for c in candidates)
     hi = max(c.fused_score for c in candidates)
     span = (hi - lo) or 1.0
+    relevance = [(c.fused_score - lo) / span for c in candidates]
+    if lam >= 1.0:
+        # The diversity term is multiplied by zero, so skip the cosines (O(k²·n) pure-Python
+        # dot products over full embeddings). Stable sort keeps the first-listed on ties,
+        # which is what the strict `>` scan below picks.
+        order = sorted(range(len(candidates)), key=lambda i: -relevance[i])
+        return [candidates[i] for i in order[:k]]
+    # Each candidate's max cosine to the picked set only changes by the newest pick, so keep
+    # it as a running max instead of recomputing against every pick each round.
+    diversity = [0.0] * len(candidates)
+    remaining = list(range(len(candidates)))
     selected: list[_Candidate] = []
-    remaining = list(candidates)
     while remaining and len(selected) < k:
-        best: _Candidate | None = None
+        best = remaining[0]
         best_val = -math.inf
-        for cand in remaining:
-            relevance = (cand.fused_score - lo) / span
-            diversity = max((_cos(cand.embedding, s.embedding) for s in selected), default=0.0)
-            val = lam * relevance - (1.0 - lam) * diversity
+        for i in remaining:
+            val = lam * relevance[i] - (1.0 - lam) * diversity[i]
             if val > best_val:
-                best_val, best = val, cand
-        assert best is not None
-        selected.append(best)
+                best_val, best = val, i
         remaining.remove(best)
+        picked = candidates[best]
+        selected.append(picked)
+        for i in remaining:  # first pick replaces the 0.0 default (cosines may be negative)
+            sim = _cos(candidates[i].embedding, picked.embedding)
+            diversity[i] = sim if len(selected) == 1 else max(diversity[i], sim)
     return selected
+
+
+def _load_embeddings(db: StandardDatabase, candidates: list[_Candidate]) -> None:
+    """Fill the candidates' embeddings in one query, for MMR with `lambda_ < 1`."""
+    rows = _run(db, _EMBEDDINGS, {"keys": [c.key for c in candidates]})
+    by_key = {row["key"]: row["embedding"] for row in rows}
+    for cand in candidates:
+        cand.embedding = by_key.get(cand.key) or []
 
 
 def _neighbors(
@@ -582,6 +616,8 @@ def retrieve(
     as_of: str | None = None,
     neighbor_turns: int | None = None,
     fact_keys: bool | None = None,
+    access_sink: AccessSink | None = None,
+    arm_runner: ArmRunner | None = None,
 ) -> RetrieveResult:
     """Instrumented retrieval (DESIGN.md §18): span + metrics + §15 degradation.
 
@@ -599,17 +635,22 @@ def retrieve(
     `settings.retrieve_neighbor_turns`: also inject the turns within that many positions of
     each hit, in its session, from whatever budget the hits left. `fact_keys=None` uses
     `settings.retrieve_fact_keys` (FK-1): also match the query against the facts Dream State
-    stored on each memory. Any failure degrades to an empty
-    (memory-less) result and a `degraded` event, so a memory fault never breaks the turn.
+    stored on each memory. `access_sink` receives the surfaced keys instead of the access
+    refresh being written here, so a server can write it after responding. `arm_runner` runs
+    the BM25, vector and fact arms at once when the vector arm is on. Any failure degrades
+    to an empty (memory-less) result and a `degraded` event, so a memory fault never breaks
+    the turn.
     """
     if as_of and _event_sort_key(as_of) is None:  # a caller error, not a memory fault
         raise ValueError(f"unparseable as_of {as_of!r}; use an ISO date or date-time")
     pool = candidate_pool if candidate_pool is not None else settings.candidate_pool
     started = time.perf_counter()
+    timer = StageTimer("retrieve")  # /health retrieve.<stage>: where a read's time goes
     try:
         with span("memory.retrieve", mode=mode):
             result = _retrieve_impl(
                 db,
+                timer=timer,
                 query=query,
                 tenant_id=tenant_id,
                 agent_id=agent_id,
@@ -633,6 +674,8 @@ def retrieve(
                 as_of=as_of,
                 neighbor_turns=neighbor_turns,
                 fact_keys=fact_keys,
+                access_sink=access_sink,
+                arm_runner=arm_runner,
             )
     except Exception as exc:  # noqa: BLE001 — §15: memory failures never break the turn
         metrics.emit("degraded", op="retrieve", reason=type(exc).__name__)
@@ -643,6 +686,7 @@ def retrieve(
             extra={"reason": type(exc).__name__, "detail": str(exc)},
         )
         return RetrieveResult()
+    timer.record()
     metrics.emit(
         "retrieval",
         duration_ms=(time.perf_counter() - started) * 1000.0,
@@ -651,6 +695,29 @@ def retrieve(
         mode=mode,
     )
     return result
+
+
+def _vector_ready(db: StandardDatabase, *, dimensions: int, n_lists: int | None) -> bool:
+    return vector_index_ready(
+        db,
+        dimensions=dimensions,
+        n_lists=n_lists or settings.vector_n_lists,
+        train_factor=settings.vector_train_factor,
+    )
+
+
+def _vector_arm(
+    db: StandardDatabase, bind_vars: dict[str, Any]
+) -> list[dict[str, Any]] | None:
+    """The vector arm's rows, or None if the index turns out to be gone: another process can
+    drop it while this one still has it cached as ready. Any other failure propagates."""
+    try:
+        return _run(db, _VECTOR_QUERY, bind_vars)
+    except AQLQueryExecuteError:
+        forget_vector_state(db)
+        if has_vector_index(db):
+            raise
+        return None
 
 
 def _gather_fused(
@@ -667,81 +734,101 @@ def _gather_fused(
     decay_binds: dict[str, Any],
     now: str,
     fact_keys: bool = False,
+    vector_ready: bool | None = None,
+    arm_runner: ArmRunner | None = None,
+    timer: StageTimer | None = None,
 ) -> list[_Candidate]:
     """One query's arms (BM25 + vector + graph) → RRF fusion → recency boost.
 
     The per-query core of retrieval, sorted by the recency-decayed fused score.
     Multihop (RQ-1) calls this once per sub-query and fuses the results a second time.
     """
+    t = timer if timer is not None else StageTimer("retrieve")
     scope = {"tenant_id": tenant_id, "agent_ids": agent_ids, "pool": candidate_pool}
-    bm25_rows = _run(db, _BM25_QUERY, {"query": query, **scope, **decay_binds})
-
-    ranked_lists = [bm25_rows]
-    names = ["bm25"]
     # Self-healing cold start (§7): once the corpus is warm, the first retrieval
     # builds the index lazily; until then we run BM25-only. The one-time build
     # cost moves to the durable write path in Step 3.
-    vector_ready = has_vector_index(db) or ensure_vector_index(
-        db,
-        dimensions=dimensions,
-        n_lists=n_lists or settings.vector_n_lists,
-        train_factor=settings.vector_train_factor,
-    )
-    if vector_ready and query_vec:  # query_vec empty → embedder degraded, BM25-only (§15)
-        vector_rows = _run(
-            db, _VECTOR_QUERY, {"qvec": query_vec, "nprobe": settings.n_probe, **scope}
-        )
-        ranked_lists.append(vector_rows)
-        names.append("vector")
+    if vector_ready is None:
+        with t.stage("vector_check"):
+            vector_ready = _vector_ready(db, dimensions=dimensions, n_lists=n_lists)
+    # query_vec empty → embedder degraded (or the arm was off when asked), BM25-only (§15)
+    use_vector = bool(vector_ready and query_vec)
+
+    def bm25_arm(handle: StandardDatabase) -> list[tuple[str, list[dict[str, Any]]]]:
+        with t.stage("bm25"):
+            return [("bm25", _run(handle, _BM25_QUERY, {"query": query, **scope, **decay_binds}))]
+
+    def vector_arm(handle: StandardDatabase) -> list[tuple[str, list[dict[str, Any]]]]:
+        with t.stage("vector"):
+            rows = _vector_arm(
+                handle, {"qvec": query_vec, "nprobe": settings.n_probe, **scope}
+            )
+        return [] if rows is None else [("vector", rows)]
 
     # FK-1: match the query against the facts stored on each memory.
+    def fact_arm(handle: StandardDatabase) -> list[tuple[str, list[dict[str, Any]]]]:
+        found: list[tuple[str, list[dict[str, Any]]]] = []
+        with t.stage("facts"):
+            fact_rows = _run(handle, _FACT_BM25_QUERY, {"query": query, **scope})
+            if fact_rows:
+                found.append(("fact_bm25", fact_rows))
+            size = cast(int, next(iter(cast(Cursor, handle.aql.execute(
+                _TENANT_SIZE, bind_vars={"tenant_id": tenant_id, "agent_ids": agent_ids})))))
+            if query_vec and size <= settings.fact_vector_scan_max:
+                fact_vec_rows = _run(handle, _FACT_VECTOR_QUERY, {"qvec": query_vec, **scope})
+                if fact_vec_rows:
+                    found.append(("fact_vector", fact_vec_rows))
+        return found
+
+    arms = [bm25_arm]
+    if use_vector:
+        arms.append(vector_arm)
     if fact_keys:
-        fact_rows = _run(db, _FACT_BM25_QUERY, {"query": query, **scope})
-        if fact_rows:
-            ranked_lists.append(fact_rows)
-            names.append("fact_bm25")
-        size = cast(int, next(iter(cast(Cursor, db.aql.execute(
-            _TENANT_SIZE, bind_vars={"tenant_id": tenant_id, "agent_ids": agent_ids})))))
-        if query_vec and size <= settings.fact_vector_scan_max:
-            fact_vec_rows = _run(db, _FACT_VECTOR_QUERY, {"qvec": query_vec, **scope})
-            if fact_vec_rows:
-                ranked_lists.append(fact_vec_rows)
-                names.append("fact_vector")
+        arms.append(fact_arm)
+    # With the vector arm on, a caller that has spare handles runs the arms at once.
+    if arm_runner is not None and use_vector:
+        results = arm_runner(db, arms)
+    else:
+        results = [arm(db) for arm in arms]
+    names = [name for result in results for name, _ in result]
+    ranked_lists = [rows for result in results for _, rows in result]
 
     # Graph expansion (§9 stage 4): traverse from the entities of the top hits to
     # surface connected memories that lexical/vector search alone would miss.
     seed_keys = _seed_keys(ranked_lists)
     if seed_keys:
-        graph_rows = _run(
-            db,
-            _GRAPH_QUERY,
-            {
-                "seed_ids": [f"memories/{k}" for k in seed_keys],
-                "seed_keys": seed_keys,
-                "tenant_id": tenant_id,
-                "agent_ids": agent_ids,
-                "hops": graph_hops if graph_hops is not None else settings.graph_hops,
-                "max_neighbors": settings.graph_max_neighbors,
-                "max_memories_per_entity": settings.graph_max_memories_per_entity,
-                "pool": candidate_pool,
-                **decay_binds,
-            },
-        )
+        with t.stage("graph"):
+            graph_rows = _run(
+                db,
+                _GRAPH_QUERY,
+                {
+                    "seed_ids": [f"memories/{k}" for k in seed_keys],
+                    "seed_keys": seed_keys,
+                    "tenant_id": tenant_id,
+                    "agent_ids": agent_ids,
+                    "hops": graph_hops if graph_hops is not None else settings.graph_hops,
+                    "max_neighbors": settings.graph_max_neighbors,
+                    "max_memories_per_entity": settings.graph_max_memories_per_entity,
+                    "pool": candidate_pool,
+                    **decay_binds,
+                },
+            )
         if graph_rows:
             ranked_lists.append(graph_rows)
             names.append("graph")
 
-    fused = _rrf_fuse(ranked_lists, names)
+    with t.stage("fuse"):
+        fused = _rrf_fuse(ranked_lists, names)
 
-    # Recency/access boost (§9 stage 5, §11): decay the fused score by time since
-    # last access, so stale memories sink in ranking and token-budget priority.
-    # (The AQL arms above also fold decay into candidate *selection*; this uniform
-    # pass weights final magnitude — RRF discards per-arm score magnitude.)
-    for cand in fused:
-        cand.fused_score *= effective_strength(
-            cand.strength, cand.accessed_at or now, now, settings.decay_lambda
-        )
-    fused.sort(key=lambda c: -c.fused_score)
+        # Recency/access boost (§9 stage 5, §11): decay the fused score by time since
+        # last access, so stale memories sink in ranking and token-budget priority.
+        # (The AQL arms above also fold decay into candidate *selection*; this uniform
+        # pass weights final magnitude — RRF discards per-arm score magnitude.)
+        for cand in fused:
+            cand.fused_score *= effective_strength(
+                cand.strength, cand.accessed_at or now, now, settings.decay_lambda
+            )
+        fused.sort(key=lambda c: -c.fused_score)
     return fused
 
 
@@ -1007,6 +1094,9 @@ def _retrieve_impl(
     as_of: str | None = None,
     neighbor_turns: int | None = None,
     fact_keys: bool | None = None,
+    access_sink: AccessSink | None = None,
+    arm_runner: ArmRunner | None = None,
+    timer: StageTimer | None = None,
 ) -> RetrieveResult:
     """BM25 (+ vector when trained) → RRF → (rerank) → MMR → tiered token-budget assembly.
 
@@ -1017,16 +1107,17 @@ def _retrieve_impl(
     shared MMR/assembly tail — so it is a superset of the single-shot result.
     """
     emb = embedder or get_embedder()
+    t = timer if timer is not None else StageTimer("retrieve")
 
     # Reference instant + decay rate shared by the AQL arms and the post-fusion pass.
     now = utcnow_iso()
     decay_binds = {"now": now, "neg_lam": -settings.decay_lambda}
     # Multi-agent read (MA-2): a 1-element list on the default path keeps the same plan.
-    agent_ids = read_agent_ids or [agent_id]
+    agent_ids = [agent_id] if read_agent_ids is None else read_agent_ids
 
     use_fact_keys = settings.retrieve_fact_keys if fact_keys is None else fact_keys
 
-    def gather(q: str, vec: list[float]) -> list[_Candidate]:
+    def gather(q: str, vec: list[float], ready: bool | None = None) -> list[_Candidate]:
         """Run the per-query arm gather with this call's shared scope bound."""
         return _gather_fused(
             db,
@@ -1041,6 +1132,9 @@ def _retrieve_impl(
             decay_binds=decay_binds,
             now=now,
             fact_keys=use_fact_keys,
+            vector_ready=ready,
+            arm_runner=arm_runner,
+            timer=t,
         )
 
     if mode == "multihop":
@@ -1061,6 +1155,7 @@ def _retrieve_impl(
     else:
         # Full-mode enrichment (§9 stages 1–2). The query vector is computed once
         # here and reused for both vector search and MMR relevance.
+        ready: bool | None = None
         if mode == "full":
             gen = generator or get_generator()
             if should_skip_retrieval(query, generator=gen, cache=cache):
@@ -1074,8 +1169,15 @@ def _retrieve_impl(
                 )
                 query_vec = _embed_query(emb, query, tenant_id=tenant_id)
         else:
-            query_vec = _embed_query(emb, query, tenant_id=tenant_id)
-        fused = gather(query, query_vec)
+            # Check the vector arm first: with it off (and no fact keys) nothing reads the
+            # query embedding, so don't pay for the provider call.
+            with t.stage("vector_check"):
+                ready = _vector_ready(db, dimensions=emb.dimensions, n_lists=n_lists)
+            query_vec = []
+            if ready or use_fact_keys:
+                with t.stage("embed"):
+                    query_vec = _embed_query(emb, query, tenant_id=tenant_id)
+        fused = gather(query, query_vec, ready)
 
     as_of_key = _event_sort_key(as_of) if as_of else None
     if as_of_key is not None:
@@ -1090,41 +1192,55 @@ def _retrieve_impl(
     if settings.rerank_enabled if rerank is None else rerank:
         if use_fact_keys:
             _attach_facts(db, fused[: settings.rerank_top_n])
-        fused = _rerank(
-            fused, query, reranker=reranker, top_n=settings.rerank_top_n,
-            scoring=rerank_scoring or settings.rerank_scoring,
-            time_weight=(settings.rerank_time_weight if rerank_time_weight is None
-                         else rerank_time_weight),
-        )
+        with t.stage("rerank"):
+            fused = _rerank(
+                fused, query, reranker=reranker, top_n=settings.rerank_top_n,
+                scoring=rerank_scoring or settings.rerank_scoring,
+                time_weight=(settings.rerank_time_weight if rerank_time_weight is None
+                             else rerank_time_weight),
+            )
 
-    selected = _mmr(fused, k)
-    selected.sort(key=lambda c: -c.fused_score)
+    if settings.mmr_lambda < 1.0:
+        with t.stage("mmr_embeddings"):
+            _load_embeddings(db, fused)
+    with t.stage("mmr"):
+        selected = _mmr(fused, k)
+        selected.sort(key=lambda c: -c.fused_score)
     if settings.fact_supersession if supersession is None else supersession:
-        selected = _supersession(db, selected, k, tenant_id=tenant_id, agent_ids=agent_ids,
-                                 as_of=as_of_key)
-    # Entity summaries (Graphiti's ENTITIES section) take up to the semantic tier's share of
+        with t.stage("supersession"):
+            selected = _supersession(db, selected, k, tenant_id=tenant_id,
+                                     agent_ids=agent_ids, as_of=as_of_key)
+    # Entity summaries take up to the semantic tier's share of
     # the budget first; the memories fill the rest, so the total stays within max_memory_tokens.
     entities, entity_tokens = "", 0
     if settings.retrieve_entity_summaries if entity_summaries is None else entity_summaries:
-        entities, entity_tokens = _entity_block(
-            db, [c.key for c in selected], tenant_id,
-            int(_TIER_FRACTIONS["semantic"] * max_memory_tokens),
-        )
+        with t.stage("entities"):
+            entities, entity_tokens = _entity_block(
+                db, [c.key for c in selected], tenant_id,
+                int(_TIER_FRACTIONS["semantic"] * max_memory_tokens),
+            )
     window = settings.retrieve_neighbor_turns if neighbor_turns is None else neighbor_turns
-    nearby = (
-        _neighbors(db, selected, window, tenant_id=tenant_id, as_of=as_of_key)
-        if window > 0 else []
-    )
-    context, tokens, nearby = _assemble_tiered(
-        selected, max_memory_tokens - entity_tokens, nearby
-    )
+    with t.stage("neighbors"):
+        nearby = (
+            _neighbors(db, selected, window, tenant_id=tenant_id, as_of=as_of_key)
+            if window > 0 else []
+        )
+    with t.stage("assemble"):
+        context, tokens, nearby = _assemble_tiered(
+            selected, max_memory_tokens - entity_tokens, nearby
+        )
     if entities:
         context = f"{context}\n\n{entities}" if context else entities
         tokens += entity_tokens
 
     # Spaced repetition (§11): refresh the memories actually surfaced (Δt → 0).
     if record_access:
-        reset_access(db, [c.key for c in selected])
+        keys = [c.key for c in selected]
+        if access_sink is not None:
+            access_sink(keys)
+        else:
+            with t.stage("access"):
+                reset_access(db, keys)
 
     hits = [
         MemoryHit(text=c.text, score=round(c.fused_score, 6),
@@ -1156,7 +1272,7 @@ def diagnose_pool(
     emb = embedder or get_embedder()
     now = utcnow_iso()
     decay_binds = {"now": now, "neg_lam": -settings.decay_lambda}
-    agent_ids = read_agent_ids or [agent_id]
+    agent_ids = [agent_id] if read_agent_ids is None else read_agent_ids
     query_vec = _embed_query(emb, query, tenant_id=tenant_id)
     fused = _gather_fused(
         db,
@@ -1198,6 +1314,7 @@ def diagnose_vector(
     n_lists = settings.vector_n_lists
     factor = settings.vector_train_factor
     corpus = cast(int, db.collection("memories").count())
+    forget_vector_state(db)  # probe the live index, not a cached answer
     report: dict[str, Any] = {
         "corpus": corpus,
         "n_lists": n_lists,

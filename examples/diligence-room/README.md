@@ -116,6 +116,6 @@ to Vercel.
 
 `vercel.json` enables **Fluid Compute** (`"fluid": true`) so the SSE campaign stream and the
 agent fan-out share warm instances efficiently. Deploy this directory as its own Vercel
-project; point `CORE_URL` at a hosted core container (Railway/Fly/a VM — not Vercel) and set a
+project; point `CORE_URL` at a hosted core container (a container platform or a VM — not Vercel) and set a
 provider key to run live. With no core/key reachable, the deployed page still runs the canned
 replay, so the demo degrades gracefully.

@@ -14,23 +14,33 @@ from typing import Any, cast
 from arango.cursor import Cursor
 from arango.database import StandardDatabase
 
+from ..config import settings
 from ..models import utcnow_iso
+from ..repeats import new_op
+from ..security.redact import redact_regex, redact_value
 
 _UPSERT_STEP = """
 UPSERT { tenant_id: @tenant_id, agent_id: @agent_id, tool_name: @tool_name, outcome: @outcome }
-INSERT @doc
-UPDATE { use_count: OLD.use_count + 1, last_used_at: @now, arguments: @arguments }
+INSERT MERGE(@doc, { ops: [@op] })
+UPDATE ((@op IN NOT_NULL(OLD.ops, [])) ? {}
+  // a forgotten step recorded again starts over: nothing of the old one returns
+  : OLD.invalid_at != null ? MERGE(UNSET(@doc, "_key"), { invalid_at: null, ops: [@op] })
+  : {
+    use_count: OLD.use_count + 1, last_used_at: @now, arguments: @arguments,
+    ops: SLICE(PUSH(NOT_NULL(OLD.ops, []), @op), -16)
+  })
 IN steps
+OPTIONS { mergeObjects: false }  // `arguments` is replaced, never merged with the old call's
 RETURN NEW._key
 """
 
 _GET_STEPS = """
 FOR s IN steps
-  FILTER s.tenant_id == @tenant_id AND s.agent_id == @agent_id
+  FILTER s.tenant_id == @tenant_id AND s.agent_id == @agent_id AND s.invalid_at == null
   FILTER @tool_name == null OR s.tool_name == @tool_name
   SORT s.use_count DESC
   LIMIT @limit
-  RETURN s
+  RETURN UNSET(s, "ops")
 """
 
 
@@ -39,9 +49,17 @@ def step_key(tenant_id: str, agent_id: str, tool_name: str, outcome: str) -> str
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def _edge(db: StandardDatabase, collection: str, key: str, from_id: str, to_id: str) -> None:
+def _edge(
+    db: StandardDatabase, collection: str, key: str, from_id: str, to_id: str, tenant_id: str
+) -> None:
     db.collection(collection).insert(
-        {"_key": key, "_from": from_id, "_to": to_id, "ingestion_time": utcnow_iso()},
+        {
+            "_key": key,
+            "_from": from_id,
+            "_to": to_id,
+            "tenant_id": tenant_id,
+            "ingestion_time": utcnow_iso(),
+        },
         overwrite_mode="ignore",
         silent=True,
     )
@@ -60,6 +78,9 @@ def record_step(
     prev_step_key: str | None = None,
 ) -> str:
     """Persist a tool trace; reuse bumps use_count. Returns the step key."""
+    if settings.redact_pii:  # in-process adapters call this directly (§17)
+        arguments = redact_value(arguments)
+        pattern_summary = redact_regex(pattern_summary)
     now = utcnow_iso()
     key = step_key(tenant_id, agent_id, tool_name, outcome)
     doc: dict[str, Any] = {
@@ -83,15 +104,16 @@ def record_step(
         "doc": doc,
         "arguments": arguments,
         "now": now,
+        "op": new_op(),
     }
     db.aql.execute(_UPSERT_STEP, bind_vars=bind_vars)
 
     if source_memory_key:
         _edge(db, "TOUCHED", f"{key}__{source_memory_key}",
-              f"steps/{key}", f"memories/{source_memory_key}")
+              f"steps/{key}", f"memories/{source_memory_key}", tenant_id)
     if prev_step_key and prev_step_key != key:
         _edge(db, "TRANSITION", f"{prev_step_key}__{key}",
-              f"steps/{prev_step_key}", f"steps/{key}")
+              f"steps/{prev_step_key}", f"steps/{key}", tenant_id)
     return key
 
 

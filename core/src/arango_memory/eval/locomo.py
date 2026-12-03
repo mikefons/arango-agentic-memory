@@ -59,7 +59,7 @@ class QA:
     gold_facts: list[str] = field(default_factory=list)  # multi-evidence support set
     category: str | None = None  # e.g. single-hop | multi-hop | temporal (LoCoMo)
     abstention: bool = False  # question unanswerable from memory — the model should decline
-                              # (LongMemEval, HX-1). Default False leaves all other datasets
+                              # (LongMemEval, LME-1). Default False leaves all other datasets
                               # unchanged; retrieval-recall scoring ignores it.
     # LongMemEval evidence turns (`longmemeval_convert --evidence`, RQ-3): each
     # {"text", "event_time", "session_id"} for a `has_answer` turn. Kept apart from `gold_facts`

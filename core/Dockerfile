@@ -1,10 +1,10 @@
-# Digest-pinned for reproducible, supply-chain-safe builds (python:3.14.7-slim).
+# Digest-pinned for reproducible, supply-chain-safe builds (python:3.14.10-slim).
 # Pin the multi-arch *index* digest, not a per-arch manifest: a manifest digest locks the
 # build to one architecture, so arm64 hosts silently get an emulated amd64 image. The
 # index still pins exact content — Docker just resolves the right platform from it.
 # 3.14 (not the library's 3.11 floor) because it's the oldest line with no fixable High
 # advisories against the CPython interpreter itself (IMG-1); the wheel still supports >=3.11.
-FROM python@sha256:51dafde81dbdb6ebde285137a295cf18a47ca95234fe388a343719cb97305b3d
+FROM python@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
 # Debian security updates newer than the pinned base (e.g. OpenSSL), and drop the base
 # image's system pip: the app runs from the uv venv and never uses it.
@@ -20,7 +20,15 @@ COPY src ./src
 
 # The `mcp` extra lets this one image also run the MCP server over Streamable HTTP
 # (a different command; see docs/adapters/mcp.md). It adds ~9 small packages.
-RUN uv sync --no-dev --extra mcp
+# `extraction-spacy` makes EXTRACTION_PROVIDER=spacy work (the default stays `fake`, which
+# never imports it).
+RUN uv sync --no-dev --extra mcp --extra extraction-spacy
+
+# spaCy's English model isn't on PyPI, so it is installed from its release, pinned by hash. Its
+# minor version must match spaCy's (bounded in pyproject.toml).
+RUN echo "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl --hash=sha256:1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85" > /tmp/spacy-model.txt \
+    && uv pip install --python .venv/bin/python --require-hashes --no-deps -r /tmp/spacy-model.txt \
+    && rm /tmp/spacy-model.txt
 
 # Import from src directly so uvicorn finds the package regardless of the
 # editable-install state (uv's src-layout editable .pth can be flaky).

@@ -60,6 +60,18 @@ Static **bearer API keys**, configured on the core via `API_KEYS` (a JSON map
   another agent is `403`, and cross-agent reads are silently filtered to the allowed
   set. Writing an **`*::insight`** tier requires the ordered **`consolidate`** scope
   (`read < write < consolidate`). `agent_ids` omitted → any agent (unchanged default).
+  - `seed` is checked against `ctx.agent_id`. `supersede` is checked against `ctx.agent_id`
+    and the agents that own both entities (the agent that first created each).
+  - `dream`, `salience`, `community` and `ontology/*` writes change the whole tenant: an
+    agent-bound key needs **`consolidate`** scope for them. Unbound `write` keys are unaffected.
+  - `forget` needs an allowed `agent_id` from a bound key.
+  - **Reads:** `retrieve` and `prime` read only the allowed ids among `read_agent_ids` (or
+    `agent_id` when that is empty); none allowed returns an empty result. `steps`, and
+    `entities` filtered by `agent_id`, return nothing for another agent.
+  - `graph`, `stats`, `entity`, `entities` without `agent_id` and `ontology/proposals` span
+    the tenant: an agent-bound key needs **`consolidate`** scope (`403` otherwise).
+  - Entities are shared between agents, and their names and summaries can draw on several
+    agents' memories, including the ones `retrieve` and `prime` attach to allowed hits.
 - Clients pass it through: Vercel adapter `arangoMemory({ apiKey })`, the dungeon
   `CORE_API_KEY`, the MCP server `ARANGO_MEMORY_API_KEY`.
 
@@ -331,6 +343,20 @@ absent or forgotten. Embeddings excluded.
 { "entities": [ { "id": "…", "name": "Alice", "label": "Person", "belief": 0.875, "centrality": 1.0 } ] }
 ```
 
+#### `GET /v1/entities/merges` · *read*
+`?tenant_id=&limit=50` (1–200) → short names merged into longer ones (`MERGE_SHORT_FORMS`),
+newest first, with up to 3 memories on each side to judge a merge by. `samples` used the short
+name: their link was moved by the merge, or their text has it without the longer name.
+`into_samples` use the longer name; either list can be empty. `into_retired_at` is set if the
+longer entity has since been retired. A credential bound to agents sees only their memories,
+and a merge is left out when no memory it can read has the short name in it (or a link the
+merge moved).
+```json
+{ "merges": [ { "id": "…", "name": "Ridgeline", "into_id": "…", "into_name": "Ridgeline Ventures",
+                "into_retired_at": null, "merged_at": "2026-01-01T00:00:00+00:00", "samples": ["then Ridgeline met Orion."],
+                "into_samples": ["Ridgeline Ventures backs Orion."] } ] }
+```
+
 #### `GET /v1/graph` · *read*
 `?tenant_id=` → the **full semantic graph** for visualization — entities
 (**including superseded**, carrying `invalid_at`) + `relates_to`/`Supersedes` edges.
@@ -367,10 +393,12 @@ soft-deprecates `old` (`invalid_at`).
 
 #### `POST /v1/dream` · *write*
 Run Dream State consolidation (§13): review flagged/well-attested entities, confirm
-conflicts → supersede (better-attested survives), distill summaries; circuit breaker.
+conflicts → supersede (better-attested survives), distill summaries; circuit breaker. With
+`MERGE_SHORT_FORMS=true` it first merges short entity names into longer ones (`merged`).
 ```jsonc
 { "ctx": { "tenant_id": "acme", "agent_id": "a", "access_level": "write" } }
-// → { "reviewed": 4, "superseded": 1, "consolidated": 2, "cleared": 0, "breaker_tripped": false }
+// → { "reviewed": 4, "superseded": 1, "consolidated": 2, "cleared": 0, "breaker_tripped": false,
+//     "memories_superseded": 0, "merged": 0 }
 ```
 
 #### `POST /v1/salience` · *write*
@@ -418,13 +446,25 @@ proposed type. `POST /v1/ontology/reject` marks it rejected (no graph change).
 ### Administration
 
 #### `POST /v1/forget` · *write*
-Right to be forgotten (§17): soft-delete (set `invalid_at`) a tenant's — or one
-agent's — memories + entities. Note: ABAC field is top-level here, not under `ctx`.
+Right to be forgotten (§17) for a tenant, or one agent. Note: ABAC field is top-level here,
+not under `ctx`.
 ```jsonc
-{ "tenant_id": "acme", "agent_id": null, "access_level": "write" }
-// → { "status": "forgotten", "counts": { "memories": 12, "entities": 9 } }
+{ "tenant_id": "acme", "agent_id": null, "access_level": "write", "hard": false }
+// → { "status": "forgotten", "in_flight": 0,
+//     "counts": { "memories": 12, "entities": 9, "steps": 3, "episodes": 12, "write_intents": 1,
+//                 "failed_writes": 0, "ontology_proposals": 0 } }
 ```
-*(Hard delete — `purge` — is an ops-only callable, not an HTTP endpoint.)*
+- `hard: false` (default) sets `invalid_at` on memories, entities, tool steps and episodes; they leave
+  retrieval, prime, step lookups and the LangChain transcript. Stored documents remain, and
+  sending identical content again is skipped.
+- `hard: true` deletes the documents and edges, the sessions, and the cached embeddings
+  (`status: "purged"`).
+- Both remove the subject's queued writes, dead letters and ontology proposals. Neither can be
+  undone through the API.
+- A credential bound to agents (`agent_ids`) must name an `agent_id` it is allowed to write;
+  erasing a whole tenant takes an unbound credential.
+- The call first waits (up to 30 s) for writes the worker is already committing. `in_flight`
+  above 0 means some were still running: call again.
 
 #### `GET /v1/stats` · *read*
 `?tenant_id=` → per-tenant collection counts.

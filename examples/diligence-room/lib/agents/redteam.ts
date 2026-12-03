@@ -14,7 +14,9 @@
 
 import { generateObject, type LanguageModel } from "ai";
 import { z } from "zod";
-import { agentSignal } from "../model";
+import { mapLimit } from "../concurrency";
+import { llmStats, type OnLlmCall } from "./llm-stats";
+import { agentCallOptions } from "../model";
 
 /** The kinds of dispute the red-team can raise (mirror the planted-defect kinds). */
 export type DisputeKind =
@@ -82,23 +84,25 @@ const SYSTEM =
   "your confidence. Do not invent facts.";
 
 /** Build a DisputeFinder bound to a model. */
-export function makeDisputeFinder(model: LanguageModel): DisputeFinder {
+export function makeDisputeFinder(model: LanguageModel, onCall?: OnLlmCall): DisputeFinder {
   return async (claims: ClaimRecord[]): Promise<Dispute[]> => {
     const rendered = claims
       .map((c, i) => `${i + 1}. [${c.agent_id ?? "?"}] ${c.text}`)
       .join("\n");
     try {
-      const { object } = await generateObject({
+      const started = Date.now();
+      const result = await generateObject({
         model,
         schema: DisputeSchema,
         system: SYSTEM,
-        abortSignal: agentSignal(),
+        ...agentCallOptions(),
         // Cap the structured output so a long disputes list can't truncate mid-JSON — a truncated
         // response makes generateObject throw NoObjectGeneratedError and fail the whole phase.
         maxOutputTokens: 4096,
         prompt: `Claims in shared memory:\n${rendered}\n\nFind the disputes.`,
       });
-      return object.disputes;
+      onCall?.(llmStats(Date.now() - started, result));
+      return result.object.disputes;
     } catch (err) {
       // The red-team is one big structured-output call (small model, whole claim pool, 60s abort) —
       // the campaign's most fragile step. Degrade instead of hard-failing: log the real cause
@@ -116,10 +120,17 @@ export async function runRedTeam(deps: {
   find: DisputeFinder;
   record: RecordDisputeFn;
 }): Promise<RedTeamRun> {
-  const disputes = await deps.find(deps.claims);
-  for (const d of disputes) {
-    await deps.record(d);
+  // An empty pool means the specialists' claims are not readable yet (typically the core's write
+  // queue has not drained), not that the deal is clean. Reporting "0 disputes" there would look
+  // like a result, so fail the step instead and let the run say why.
+  if (deps.claims.length === 0) {
+    throw new Error(
+      "no claims in shared memory — the specialists' writes may not have committed (is the core's write queue draining?)",
+    );
   }
+  const disputes = await deps.find(deps.claims);
+  // Findings are independent writes; record them with bounded concurrency (see specialist.ts).
+  await mapLimit(disputes, 4, (d) => deps.record(d));
   return { claimsReviewed: deps.claims.length, disputes };
 }
 

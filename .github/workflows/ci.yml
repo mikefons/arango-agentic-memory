@@ -144,8 +144,16 @@ jobs:
           npm test
 
   image:
-    name: Core image (build smoke)
-    runs-on: ubuntu-latest
+    name: Core image (build smoke) — ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 

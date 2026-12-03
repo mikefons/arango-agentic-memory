@@ -18,7 +18,7 @@ classifiers = [
 ]
 dependencies = [
     "python-arango>=8.1.0",
-    "fastapi>=0.115.0",
+    "fastapi>=0.118.0",
     "uvicorn[standard]>=0.32.0",
     "pydantic>=2.9.0",
     "pydantic-settings>=2.6.0",
@@ -48,10 +48,11 @@ extraction = [
     "glirel>=1.0.0",
 ]
 # Lightweight spacy-only extractor (EXTRACTION_PROVIDER=spacy) — real typed NER without the
-# torch-heavy gliner/glirel tiers. The cheap first rung for the HX-1b graph-on benchmark.
+# torch-heavy gliner/glirel tiers. The cheap first rung for the LME-1b graph-on benchmark.
 # After installing, fetch the model: `make spacy-model` (python -m spacy download en_core_web_sm).
 extraction-spacy = [
-    "spacy>=3.8.0",
+    # Bounded to the minor the image's model wheel is built for (see the Dockerfile).
+    "spacy>=3.8.0,<3.9",
 ]
 mcp = [
     # 1.21.1: first release importable with pydantic 2.14 (older ones import a private helper

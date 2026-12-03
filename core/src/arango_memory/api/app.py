@@ -12,9 +12,11 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from enum import Enum
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+import anyio
+from arango.database import StandardDatabase
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
@@ -25,12 +27,13 @@ from ..embedding import Embedder, get_embedder
 from ..entity_api import get_entity, list_entities, seed
 from ..generation import Generator, get_generator
 from ..graph_api import tenant_graph
-from ..ingest.extract import Extractor, get_extractor
+from ..ingest.extract import Extractor, get_extractor, serialize_if_cpu_bound
 from ..ingest.procedural import get_steps
 from ..ingest.queue import ArangoQueue, InProcessQueue, StepIntent, WriteIntent, WriteQueue
 from ..ingest.worker import WriteWorker, commit_intent
 from ..lifecycle.community import compute_communities
-from ..lifecycle.conflict import supersede
+from ..lifecycle.conflict import CrossTenantSupersede, supersede
+from ..lifecycle.decay import reset_access
 from ..lifecycle.dream import run_dream_state
 from ..lifecycle.ontology import (
     approve_proposal,
@@ -39,21 +42,66 @@ from ..lifecycle.ontology import (
     reject_proposal,
 )
 from ..lifecycle.salience import compute_centrality
+from ..lifecycle.short_forms import merge_report
 from ..retrieve.enrich import QueryCache
 from ..retrieve.prime import Include, prime
-from ..retrieve.search import force_view_sync, memory_time_key, retrieve
-from ..schema.collections import ensure_schema, vector_index_state
+from ..retrieve.search import AccessSink, force_view_sync, memory_time_key, retrieve
+from ..schema.collections import (
+    WRITE_QUEUE_COLLECTION,
+    ensure_schema,
+    vector_index_state,
+)
 from ..security.auth import agent_allowed, require_principal
 from ..security.forget import forget, purge
 from ..stats import stats
-from ..telemetry import latency
+from ..telemetry import StageTimer, latency, metrics
 from ..telemetry.logging import RequestLogMiddleware, configure_logging, logger, tenant_var
 from .limits import RequestSizeLimitMiddleware, rate_limit
 
+# How long `/v1/forget` waits for writes a worker is already committing.
+_FORGET_WAIT_SECONDS = 30.0
 
-def get_client(request: Request) -> ArangoMemoryClient:
-    """Resolve the request-scoped Arango client from app state."""
-    return request.app.state.client  # type: ignore[no-any-return]
+
+@asynccontextmanager
+async def _leased(app: FastAPI) -> AsyncIterator[StandardDatabase]:
+    """A pooled database handle. The wait for one happens on the event loop, so queued
+    requests hold no thread (which also rules out threads and handles deadlocking)."""
+    async with app.state.db_slots:
+        with app.state.db_pool.lease() as db:
+            yield db
+
+
+async def get_db(request: Request) -> AsyncIterator[StandardDatabase]:
+    """This request's own database handle."""
+    async with _leased(request.app) as db:
+        yield db
+
+
+async def one_at_a_time(request: Request) -> AsyncIterator[None]:
+    """Run maintenance and bulk-mutation routes one at a time per process: each rewrites
+    much of a tenant's graph and isn't written to race another. Declare before `get_db`,
+    so a waiting request holds no handle."""
+    async with request.app.state.maintenance_lock:
+        yield
+
+
+def _record_access(db: StandardDatabase, keys: list[str]) -> None:
+    """The spaced-repetition write, run after the response (a lost one only costs decay)."""
+    timer = StageTimer("retrieve")
+    try:
+        with timer.stage("access"):
+            reset_access(db, keys)
+    except Exception as exc:  # noqa: BLE001 — §15: nothing is left to fail, so just report it
+        metrics.emit("degraded", op="access", reason=type(exc).__name__)
+        logger.warning("access write failed",
+                       extra={"reason": type(exc).__name__, "detail": str(exc)})
+    timer.record()
+
+
+def _after_response(background: BackgroundTasks, db: StandardDatabase) -> AccessSink:
+    """Write access once the response is sent, on the request's own handle: FastAPI keeps
+    `get_db`'s lease until background tasks finish, so the request takes no second one."""
+    return lambda keys: background.add_task(_record_access, db, keys)
 
 
 def get_embedder_dep(request: Request) -> Embedder:
@@ -106,6 +154,7 @@ def _authorize(
     write: bool = False,
     agent_id: str | None = None,
     read_agent_ids: list[str] | None = None,
+    tenant_wide: bool = False,
 ) -> list[str] | None:
     """ABAC + authn (§17, MA-7). Returns the (possibly filtered) `read_agent_ids`.
 
@@ -114,10 +163,14 @@ def _authorize(
     credential, and if the credential binds specific agents (MA-7) then writes must
     target an allowed `agent_id` (else 403) while cross-agent reads are silently filtered
     to the allowed set (§15 — degrade, never break). Writes to an `*::insight` tier
-    additionally require `consolidate` scope. Open mode (no credential): the body-asserted
-    `access_level` governs writes, exactly as before — agent binding does not apply.
+    additionally require `consolidate` scope, as does a `tenant_wide` call (one that
+    reads or changes every agent's data) from an agent-bound credential. A filtered read
+    list can come back empty: that must read nothing, never fall back to another id.
+    Open mode (no credential): the body-asserted `access_level` governs writes, exactly as
+    before — agent binding does not apply.
     """
     tenant_var.set(tenant_id)  # correlation: tag this request's logs with the tenant
+    request.state.tenant = tenant_id  # …and the access line (see RequestLogMiddleware)
     principal = getattr(request.state, "principal", None)
     if principal is None:  # open mode — body-asserted ABAC (unchanged)
         if write and access_level != "write":
@@ -127,6 +180,15 @@ def _authorize(
         raise HTTPException(status_code=403, detail="tenant mismatch")
     if write and not scope_allows(principal.scope, "write"):
         raise HTTPException(status_code=403, detail="write access required")
+    if (
+        tenant_wide
+        and principal.agent_ids is not None
+        and not scope_allows(principal.scope, "consolidate")
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="an agent-bound credential needs consolidate scope for tenant-wide data",
+        )
     if write and agent_id is not None:
         if _is_insight_tier(agent_id) and not scope_allows(principal.scope, "consolidate"):
             raise HTTPException(
@@ -138,6 +200,16 @@ def _authorize(
     if read_agent_ids is not None and principal.agent_ids is not None:
         return [a for a in read_agent_ids if agent_allowed(principal.agent_ids, a)]
     return read_agent_ids
+
+
+def _may_read_tenant(request: Request) -> bool:
+    """Whether the credential may read data of every agent (the `tenant_wide` rule)."""
+    principal = getattr(request.state, "principal", None)
+    return (
+        principal is None
+        or principal.agent_ids is None
+        or scope_allows(principal.scope, "consolidate")
+    )
 
 
 class RetrieveOptions(BaseModel):
@@ -283,6 +355,8 @@ class ForgetRequest(BaseModel):
 class ForgetResponse(BaseModel):
     status: Literal["forgotten", "purged"] = "forgotten"
     counts: dict[str, int] = Field(default_factory=dict)
+    # Writes still committing when the wait ran out; call again to erase what they land.
+    in_flight: int = 0
 
 
 # ── /v1/stats (graph health) ──────────────────────────────
@@ -298,6 +372,21 @@ class EntityResponse(BaseModel):
 
 class EntitiesResponse(BaseModel):
     entities: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class EntityMerge(BaseModel):
+    id: str
+    name: str
+    into_id: str
+    into_name: str
+    into_retired_at: str | None = None  # set if the longer entity has since been retired
+    merged_at: str
+    samples: list[str]  # memories that used the short name; may be none to find
+    into_samples: list[str]  # memories that use the longer one
+
+
+class MergesResponse(BaseModel):
+    merges: list[EntityMerge] = Field(default_factory=list)
 
 
 class SeedRequest(BaseModel):
@@ -339,6 +428,7 @@ class DreamResponse(BaseModel):
     cleared: int = 0
     breaker_tripped: bool = False
     memories_superseded: int = 0  # GX-2 links made (FACT_SUPERSESSION)
+    merged: int = 0  # short entity names merged into longer ones (MERGE_SHORT_FORMS)
 
 
 # ── /v1/salience (graph centrality, §9/§13) ───────────────
@@ -381,48 +471,81 @@ def _require_ontology() -> None:
 
 
 # ── Route handlers ────────────────────────────────────────
-async def health(client: ArangoMemoryClient = Depends(get_client)) -> dict[str, object]:
+# A handler that touches the database, embedder, generator or extractor is a plain `def`,
+# so FastAPI runs it in its threadpool and one slow call doesn't stall every other request.
+# The few `async` ones push their blocking calls to a thread themselves.
+_PROBE_WAIT_SECONDS = 1.5  # under the image HEALTHCHECK's 2 s
+
+
+class DatabaseProbe:
+    """How the database is, for /health and /ready.
+
+    One question at a time, on a connection of its own. Callers share it and wait at most
+    `_PROBE_WAIT_SECONDS`: a database that stops answering is reported as unreachable
+    instead of holding the probes up behind it."""
+
+    def __init__(self, client: ArangoMemoryClient) -> None:
+        self.client = client
+        self._asking: asyncio.Task[tuple[bool, str]] | None = None
+        self._limiter = anyio.CapacityLimiter(1)  # the probe's own thread slot and handle
+
+    async def check(self) -> tuple[bool, str]:
+        """(reachable, vector index state)."""
+        if self._asking is None or self._asking.done():
+            self._asking = asyncio.create_task(
+                anyio.to_thread.run_sync(self._ask, limiter=self._limiter))
+        asking = self._asking
+        done, _ = await asyncio.wait({asking}, timeout=_PROBE_WAIT_SECONDS)
+        return asking.result() if done else (False, "unknown")
+
+    def _ask(self) -> tuple[bool, str]:
+        if not self.client.ping():
+            return False, "unknown"
+        # Vector arm state (MA-8): 'trained'/'deferred' when the DB is reachable.
+        try:
+            return True, vector_index_state(self.client.db)
+        except Exception:  # noqa: BLE001 — health must never raise
+            return True, "unknown"
+
+
+async def health(request: Request) -> dict[str, object]:
     # **Liveness** — is the process up? Always 200 when serving; *not* gated on the DB
     # (so a DB blip can't trigger a liveness-probe restart loop — that's /ready's job).
     # `arango` is informational; `latency` is process-global p50/p95/p99 (§18/§23),
     # surfaced here (not /v1/stats, which is per-tenant). Wire k8s livenessProbe here.
-    arango = client.ping()
-    # Vector arm state (MA-8) — 'trained'/'deferred' when the DB is reachable, else
-    # 'unknown'. Best-effort so a DB blip can't fail the liveness probe.
-    vector = "unknown"
-    if arango:
-        try:
-            vector = vector_index_state(client.db)
-        except Exception:  # noqa: BLE001 — health must never raise
-            vector = "unknown"
+    arango, vector = await request.app.state.probe.check()
+    # The write worker drains every async write. If its thread is gone, queued writes pile up
+    # unseen, so say so here. Still 200: restarting on it is the platform's call, not liveness's.
+    worker = getattr(request.app.state, "worker", None)
     return {
         "status": "ok",
         "arango": arango,
         "vector": vector,
         "mode": settings.memory_mode,
+        "write_worker": "running" if worker is not None and worker.is_alive() else "stopped",
         "latency_ms": latency.snapshot(),
     }
 
 
-async def ready(client: ArangoMemoryClient = Depends(get_client)) -> JSONResponse:
+async def ready(request: Request) -> JSONResponse:
     # **Readiness** — can the service actually serve (DB reachable)? `503` when not,
     # so an orchestrator stops routing traffic without restarting the pod. Wire k8s
     # readinessProbe here.
-    ok = client.ping()
+    ok, _ = await request.app.state.probe.check()
     return JSONResponse(
         {"status": "ready" if ok else "unavailable", "arango": ok},
         status_code=200 if ok else 503,
     )
 
 
-def _sync_commit(request: Request, intent: Any, *, tenant_id: str, sync_view: bool) -> None:
+def _sync_commit(
+    state: Any, db: StandardDatabase, intent: Any, *, tenant_id: str, sync_view: bool
+) -> None:
     """Commit an intent inline on the request thread (MA-1 sync path), then force the
     search view to reflect it. Bypasses the queue — so no dead-letter; a commit failure
     surfaces to the caller as 503 (they asked to block on the result). Idempotency-keyed,
     so it can't duplicate a concurrent async commit of the same intent.
     """
-    state = request.app.state
-    db = state.client.db
     try:
         commit_intent(
             db, intent,
@@ -435,6 +558,15 @@ def _sync_commit(request: Request, intent: Any, *, tenant_id: str, sync_view: bo
         force_view_sync(db, tenant_id)
 
 
+async def _commit_now(app: FastAPI, intent: Any, *, tenant_id: str, sync_view: bool) -> None:
+    """`_sync_commit` in a thread. Inline commits go one at a time: two writing the same
+    entity would conflict, and a retried half-commit skips entity extraction."""
+    async with app.state.sync_write_lock, _leased(app) as db:
+        await anyio.to_thread.run_sync(
+            lambda: _sync_commit(app.state, db, intent, tenant_id=tenant_id, sync_view=sync_view)
+        )
+
+
 async def flush_endpoint(
     request: Request,
     req: FlushRequest,
@@ -445,13 +577,14 @@ async def flush_endpoint(
     queue hasn't drained by `timeout_ms`."""
     _authorize(request, tenant_id=req.ctx.tenant_id, access_level=req.ctx.access_level)
     deadline = time.monotonic() + req.timeout_ms / 1000.0
-    pending = queue.pending_count(req.ctx.tenant_id)
+    pending = await anyio.to_thread.run_sync(queue.pending_count, req.ctx.tenant_id)
     while pending > 0 and time.monotonic() < deadline:
         await asyncio.sleep(0.05)
-        pending = queue.pending_count(req.ctx.tenant_id)
+        pending = await anyio.to_thread.run_sync(queue.pending_count, req.ctx.tenant_id)
     if pending > 0:
         return FlushResponse(status="timeout", pending=pending)
-    force_view_sync(request.app.state.client.db, req.ctx.tenant_id)
+    async with _leased(request.app) as db:
+        await anyio.to_thread.run_sync(force_view_sync, db, req.ctx.tenant_id)
     return FlushResponse(status="flushed")
 
 
@@ -480,10 +613,10 @@ async def store_endpoint(
         memory_type=req.memory_type,
     )
     if req.sync:
-        _sync_commit(request, intent, tenant_id=req.ctx.tenant_id, sync_view=True)
+        await _commit_now(request.app, intent, tenant_id=req.ctx.tenant_id, sync_view=True)
         return StoreResponse(status="committed", episode_id=intent.key,
                              memory_ids=[f"{intent.key}-mem"])
-    queue.enqueue(intent)
+    await anyio.to_thread.run_sync(queue.enqueue, intent)
     return StoreResponse(episode_id=intent.key, memory_ids=[f"{intent.key}-mem"])
 
 
@@ -511,89 +644,149 @@ async def step_endpoint(
     )
     if req.sync:
         # Steps land in the `steps` collection (immediately consistent), so no view sync.
-        _sync_commit(request, intent, tenant_id=req.ctx.tenant_id, sync_view=False)
+        await _commit_now(request.app, intent, tenant_id=req.ctx.tenant_id, sync_view=False)
         return StepResponse(status="committed", step_id=intent.key)
-    queue.enqueue(intent)
+    await anyio.to_thread.run_sync(queue.enqueue, intent)
     return StepResponse(step_id=intent.key)
 
 
-async def steps_endpoint(
+def steps_endpoint(
     request: Request,
     tenant_id: str,
     agent_id: str,
     tool_name: str | None = None,
     limit: int = 20,
-    client: ArangoMemoryClient = Depends(get_client),
+    db: StandardDatabase = Depends(get_db),
 ) -> StepsResponse:
-    _authorize(request, tenant_id=tenant_id)
+    if not _authorize(request, tenant_id=tenant_id, read_agent_ids=[agent_id]):
+        return StepsResponse(steps=[])  # not one of the credential's agents
     steps = get_steps(
-        client.db, tenant_id=tenant_id, agent_id=agent_id, tool_name=tool_name, limit=limit
+        db, tenant_id=tenant_id, agent_id=agent_id, tool_name=tool_name, limit=limit
     )
     return StepsResponse(steps=steps)
+
+
+async def _settle_writes(
+    queue: WriteQueue, tenant_id: str, agent_id: str | None
+) -> tuple[int, int]:
+    """Drop a subject's queued writes and wait for the ones a worker holds, so none commits
+    after the erasure. Returns (dropped, still held when the wait ran out)."""
+    dropped, held = await anyio.to_thread.run_sync(queue.discard, tenant_id, agent_id)
+    deadline = time.monotonic() + _FORGET_WAIT_SECONDS
+    while held and time.monotonic() < deadline:
+        await anyio.sleep(0.05)
+        held = await anyio.to_thread.run_sync(queue.claimed, held)
+    if held:
+        logger.warning("forget ran while writes were still committing",
+                       extra={"writes": len(held)})
+    return dropped, len(held)
 
 
 async def forget_endpoint(
     request: Request,
     req: ForgetRequest,
-    client: ArangoMemoryClient = Depends(get_client),
+    _turn: None = Depends(one_at_a_time),
+    queue: WriteQueue = Depends(get_queue_dep),
 ) -> ForgetResponse:
     # Right to be forgotten (§17) — destructive, so requires write access. `hard` hard-deletes
     # (purge) instead of soft-deleting, so a subsequent re-store of the same content isn't
     # skipped by idempotency (the keys are gone, not just flagged).
-    _authorize(request, tenant_id=req.tenant_id, access_level=req.access_level, write=True)
-    if req.hard:
-        counts = purge(client.db, tenant_id=req.tenant_id, agent_id=req.agent_id)
-        return ForgetResponse(status="purged", counts=counts)
-    counts = forget(client.db, tenant_id=req.tenant_id, agent_id=req.agent_id)
-    return ForgetResponse(status="forgotten", counts=counts)
+    _authorize(request, tenant_id=req.tenant_id, access_level=req.access_level, write=True,
+               agent_id=req.agent_id)
+    principal = getattr(request.state, "principal", None)
+    if req.agent_id is None and principal is not None and principal.agent_ids is not None:
+        raise HTTPException(
+            status_code=403, detail="an agent-bound credential must name the agent_id to forget"
+        )
+    dropped, in_flight = await _settle_writes(queue, req.tenant_id, req.agent_id)
+    erase = purge if req.hard else forget
+    app = request.app
+    # Inline commits queued ahead of this finish first; later ones are new writes.
+    async with app.state.sync_write_lock, _leased(app) as db:
+        counts = await anyio.to_thread.run_sync(
+            lambda: erase(db, tenant_id=req.tenant_id, agent_id=req.agent_id)
+        )
+    counts[WRITE_QUEUE_COLLECTION] += dropped
+    return ForgetResponse(
+        status="purged" if req.hard else "forgotten", counts=counts, in_flight=in_flight
+    )
 
 
-async def stats_endpoint(
+def stats_endpoint(
     request: Request,
     tenant_id: str,
-    client: ArangoMemoryClient = Depends(get_client),
+    db: StandardDatabase = Depends(get_db),
 ) -> StatsResponse:
-    _authorize(request, tenant_id=tenant_id)
-    return StatsResponse(counts=stats(client.db, tenant_id=tenant_id))
+    _authorize(request, tenant_id=tenant_id, tenant_wide=True)
+    return StatsResponse(counts=stats(db, tenant_id=tenant_id))
 
 
-async def entity_endpoint(
+def entity_endpoint(
     request: Request,
     entity_id: str,
     tenant_id: str,
-    client: ArangoMemoryClient = Depends(get_client),
+    db: StandardDatabase = Depends(get_db),
 ) -> EntityResponse:
-    _authorize(request, tenant_id=tenant_id)
-    found = get_entity(client.db, entity_id=entity_id, tenant_id=tenant_id)
+    _authorize(request, tenant_id=tenant_id, tenant_wide=True)
+    found = get_entity(db, entity_id=entity_id, tenant_id=tenant_id)
     if found is None:
         raise HTTPException(status_code=404, detail="entity not found")
     return EntityResponse(entity=found["entity"], related=found["related"])
 
 
-async def entities_endpoint(
+def entities_endpoint(
     request: Request,
     tenant_id: str,
     agent_id: str | None = None,
     label: str | None = None,
     limit: int = 50,
-    client: ArangoMemoryClient = Depends(get_client),
+    db: StandardDatabase = Depends(get_db),
 ) -> EntitiesResponse:
-    _authorize(request, tenant_id=tenant_id)
+    allowed = _authorize(
+        request,
+        tenant_id=tenant_id,
+        read_agent_ids=None if agent_id is None else [agent_id],
+        tenant_wide=agent_id is None,
+    )
+    if agent_id is not None and not allowed and not _may_read_tenant(request):
+        return EntitiesResponse(entities=[])
     rows = list_entities(
-        client.db, tenant_id=tenant_id, agent_id=agent_id, label=label, limit=limit
+        db, tenant_id=tenant_id, agent_id=agent_id, label=label, limit=limit
     )
     return EntitiesResponse(entities=rows)
 
 
-async def seed_endpoint(
+def merges_endpoint(
+    request: Request,
+    tenant_id: str,
+    limit: int = Query(50, ge=1, le=200),
+    db: StandardDatabase = Depends(get_db),
+) -> MergesResponse:
+    """Short names merged into longer ones, with memories to judge each merge by (§12)."""
+    _authorize(request, tenant_id=tenant_id)
+    principal = getattr(request.state, "principal", None)
+    # It returns memory text, so a credential bound to some agents reads only theirs.
+    agent_ids = None if principal is None else principal.agent_ids
+    rows = merge_report(db, tenant_id=tenant_id, agent_ids=agent_ids, limit=limit)
+    return MergesResponse(merges=[EntityMerge(**row) for row in rows])
+
+
+def seed_endpoint(
     request: Request,
     req: SeedRequest,
-    client: ArangoMemoryClient = Depends(get_client),
+    _turn: None = Depends(one_at_a_time),
+    db: StandardDatabase = Depends(get_db),
     embedder: Embedder = Depends(get_embedder_dep),
 ) -> SeedResponse:
-    _authorize(request, tenant_id=req.ctx.tenant_id, access_level=req.ctx.access_level, write=True)
+    _authorize(
+        request,
+        tenant_id=req.ctx.tenant_id,
+        access_level=req.ctx.access_level,
+        write=True,
+        agent_id=req.ctx.agent_id,
+    )
     ids = seed(
-        client.db,
+        db,
         profile=req.profile,
         tenant_id=req.ctx.tenant_id,
         agent_id=req.ctx.agent_id,
@@ -602,37 +795,67 @@ async def seed_endpoint(
     return SeedResponse(entity_ids=ids)
 
 
-async def supersede_endpoint(
+def supersede_endpoint(
     request: Request,
     req: SupersedeRequest,
-    client: ArangoMemoryClient = Depends(get_client),
+    _turn: None = Depends(one_at_a_time),
+    db: StandardDatabase = Depends(get_db),
 ) -> SupersedeResponse:
     """Record `new` superseding `old` (Supersedes edge + soft-deprecate old, §12)."""
-    _authorize(request, tenant_id=req.ctx.tenant_id, access_level=req.ctx.access_level, write=True)
-    supersede(client.db, new_key=req.new_key, old_key=req.old_key)
+
+    def allow(agent_id: str) -> None:
+        _authorize(
+            request,
+            tenant_id=req.ctx.tenant_id,
+            access_level=req.ctx.access_level,
+            write=True,
+            agent_id=agent_id,
+        )
+
+    allow(req.ctx.agent_id)
+    # The credential must also be able to write the agents that own both entities. A missing
+    # or foreign entity is left to `supersede`, which answers 404 for either.
+    entities = db.collection("entities")
+    for key in (req.new_key, req.old_key):
+        doc = cast("dict[str, Any] | None", entities.get(key))
+        if doc is not None and doc.get("tenant_id") == req.ctx.tenant_id:
+            allow(doc.get("agent_id") or "")
+    try:
+        supersede(
+            db, tenant_id=req.ctx.tenant_id, new_key=req.new_key, old_key=req.old_key
+        )
+    except CrossTenantSupersede as exc:
+        raise HTTPException(status_code=404, detail="entity not found") from exc
     return SupersedeResponse()
 
 
-async def graph_endpoint(
+def graph_endpoint(
     request: Request,
     tenant_id: str,
-    client: ArangoMemoryClient = Depends(get_client),
+    db: StandardDatabase = Depends(get_db),
 ) -> GraphResponse:
     """The tenant's full semantic graph (entities + relates_to/Supersedes), §11."""
-    _authorize(request, tenant_id=tenant_id)
-    g = tenant_graph(client.db, tenant_id=tenant_id)
+    _authorize(request, tenant_id=tenant_id, tenant_wide=True)
+    g = tenant_graph(db, tenant_id=tenant_id)
     return GraphResponse(nodes=g["nodes"], edges=g["edges"])
 
 
-async def dream_endpoint(
+def dream_endpoint(
     request: Request,
     req: DreamRequest,
-    client: ArangoMemoryClient = Depends(get_client),
+    _turn: None = Depends(one_at_a_time),
+    db: StandardDatabase = Depends(get_db),
     generator: Generator = Depends(get_generator_dep),
 ) -> DreamResponse:
     """Run Dream State consolidation for the tenant (§13) — mutating, write-only."""
-    _authorize(request, tenant_id=req.ctx.tenant_id, access_level=req.ctx.access_level, write=True)
-    r = run_dream_state(client.db, tenant_id=req.ctx.tenant_id, generator=generator)
+    _authorize(
+        request,
+        tenant_id=req.ctx.tenant_id,
+        access_level=req.ctx.access_level,
+        write=True,
+        tenant_wide=True,
+    )
+    r = run_dream_state(db, tenant_id=req.ctx.tenant_id, generator=generator)
     return DreamResponse(
         reviewed=r.reviewed,
         superseded=r.superseded,
@@ -640,89 +863,126 @@ async def dream_endpoint(
         cleared=r.cleared,
         breaker_tripped=r.breaker_tripped,
         memories_superseded=r.memories_superseded,
+        merged=r.merged,
     )
 
 
-async def salience_endpoint(
+def salience_endpoint(
     request: Request,
     req: SalienceRequest,
-    client: ArangoMemoryClient = Depends(get_client),
+    _turn: None = Depends(one_at_a_time),
+    db: StandardDatabase = Depends(get_db),
 ) -> SalienceResponse:
     """Recompute PageRank centrality for the tenant's entities (§9/§13) — write-only."""
-    _authorize(request, tenant_id=req.ctx.tenant_id, access_level=req.ctx.access_level, write=True)
-    result = compute_centrality(client.db, tenant_id=req.ctx.tenant_id)
+    _authorize(
+        request,
+        tenant_id=req.ctx.tenant_id,
+        access_level=req.ctx.access_level,
+        write=True,
+        tenant_wide=True,
+    )
+    result = compute_centrality(db, tenant_id=req.ctx.tenant_id)
     return SalienceResponse(entities=result.get("entities", 0))
 
 
-async def community_endpoint(
+def community_endpoint(
     request: Request,
     req: CommunityRequest,
-    client: ArangoMemoryClient = Depends(get_client),
+    _turn: None = Depends(one_at_a_time),
+    db: StandardDatabase = Depends(get_db),
 ) -> CommunityResponse:
     """Recompute LPA community labels for the tenant's entities (§9/§13) — write-only."""
-    _authorize(request, tenant_id=req.ctx.tenant_id, access_level=req.ctx.access_level, write=True)
-    result = compute_communities(client.db, tenant_id=req.ctx.tenant_id)
+    _authorize(
+        request,
+        tenant_id=req.ctx.tenant_id,
+        access_level=req.ctx.access_level,
+        write=True,
+        tenant_wide=True,
+    )
+    result = compute_communities(db, tenant_id=req.ctx.tenant_id)
     return CommunityResponse(
         entities=result.get("entities", 0), communities=result.get("communities", 0)
     )
 
 
-async def ontology_scan_endpoint(
+def ontology_scan_endpoint(
     request: Request,
     req: OntologyScanRequest,
-    client: ArangoMemoryClient = Depends(get_client),
+    _turn: None = Depends(one_at_a_time),
+    db: StandardDatabase = Depends(get_db),
     generator: Generator = Depends(get_generator_dep),
 ) -> OntologyScanResponse:
     """Propose typed relationships from co-occurrence clusters (§13) — write-only, flag-gated."""
     _require_ontology()
-    _authorize(request, tenant_id=req.ctx.tenant_id, access_level=req.ctx.access_level, write=True)
+    _authorize(
+        request,
+        tenant_id=req.ctx.tenant_id,
+        access_level=req.ctx.access_level,
+        write=True,
+        tenant_wide=True,
+    )
     result = propose_relationship_types(
-        client.db, tenant_id=req.ctx.tenant_id, generator=generator
+        db, tenant_id=req.ctx.tenant_id, generator=generator
     )
     return OntologyScanResponse(
         clusters=result.get("clusters", 0), proposed=result.get("proposed", 0)
     )
 
 
-async def ontology_proposals_endpoint(
+def ontology_proposals_endpoint(
     request: Request,
     tenant_id: str,
     status: str | None = None,
     access_level: Literal["read", "write"] = "read",
-    client: ArangoMemoryClient = Depends(get_client),
+    db: StandardDatabase = Depends(get_db),
 ) -> list[dict[str, Any]]:
     """List relationship proposals for human review (§13) — flag-gated."""
     _require_ontology()
-    _authorize(request, tenant_id=tenant_id)
-    return list_proposals(client.db, tenant_id=tenant_id, status=status)
+    _authorize(request, tenant_id=tenant_id, tenant_wide=True)
+    return list_proposals(db, tenant_id=tenant_id, status=status)
 
 
-async def ontology_approve_endpoint(
+def ontology_approve_endpoint(
     request: Request,
     req: OntologyDecisionRequest,
-    client: ArangoMemoryClient = Depends(get_client),
+    _turn: None = Depends(one_at_a_time),
+    db: StandardDatabase = Depends(get_db),
 ) -> dict[str, Any]:
     """Approve a proposal → relabel the tenant's matching co-occurrence edges — write-only."""
     _require_ontology()
-    _authorize(request, tenant_id=req.ctx.tenant_id, access_level=req.ctx.access_level, write=True)
-    return approve_proposal(client.db, tenant_id=req.ctx.tenant_id, key=req.key)
+    _authorize(
+        request,
+        tenant_id=req.ctx.tenant_id,
+        access_level=req.ctx.access_level,
+        write=True,
+        tenant_wide=True,
+    )
+    return approve_proposal(db, tenant_id=req.ctx.tenant_id, key=req.key)
 
 
-async def ontology_reject_endpoint(
+def ontology_reject_endpoint(
     request: Request,
     req: OntologyDecisionRequest,
-    client: ArangoMemoryClient = Depends(get_client),
+    _turn: None = Depends(one_at_a_time),
+    db: StandardDatabase = Depends(get_db),
 ) -> dict[str, Any]:
     """Reject a proposal (no graph change) — write-only."""
     _require_ontology()
-    _authorize(request, tenant_id=req.ctx.tenant_id, access_level=req.ctx.access_level, write=True)
-    return reject_proposal(client.db, tenant_id=req.ctx.tenant_id, key=req.key)
+    _authorize(
+        request,
+        tenant_id=req.ctx.tenant_id,
+        access_level=req.ctx.access_level,
+        write=True,
+        tenant_wide=True,
+    )
+    return reject_proposal(db, tenant_id=req.ctx.tenant_id, key=req.key)
 
 
-async def retrieve_endpoint(
+def retrieve_endpoint(
     request: Request,
     req: RetrieveRequest,
-    client: ArangoMemoryClient = Depends(get_client),
+    background: BackgroundTasks,
+    db: StandardDatabase = Depends(get_db),
     embedder: Embedder = Depends(get_embedder_dep),
     generator: Generator = Depends(get_generator_dep),
     cache: QueryCache = Depends(get_cache_dep),
@@ -731,10 +991,11 @@ async def retrieve_endpoint(
         request,
         tenant_id=req.ctx.tenant_id,
         access_level=req.ctx.access_level,
-        read_agent_ids=req.ctx.read_agent_ids,
+        # the ids this call reads, so `agent_id` is held to the credential too
+        read_agent_ids=req.ctx.read_agent_ids or [req.ctx.agent_id],
     )
     result = retrieve(
-        client.db,
+        db,
         query=req.query,
         tenant_id=req.ctx.tenant_id,
         agent_id=req.ctx.agent_id,
@@ -752,6 +1013,8 @@ async def retrieve_endpoint(
         as_of=req.opts.as_of,
         neighbor_turns=req.opts.neighbor_turns,
         fact_keys=req.opts.fact_keys,
+        access_sink=_after_response(background, db),
+        arm_runner=request.app.state.arms,
     )
     return RetrieveResponse(
         context=result.context,
@@ -763,10 +1026,11 @@ async def retrieve_endpoint(
     )
 
 
-async def prime_endpoint(
+def prime_endpoint(
     request: Request,
     req: PrimeRequest,
-    client: ArangoMemoryClient = Depends(get_client),
+    background: BackgroundTasks,
+    db: StandardDatabase = Depends(get_db),
     embedder: Embedder = Depends(get_embedder_dep),
     generator: Generator = Depends(get_generator_dep),
     cache: QueryCache = Depends(get_cache_dep),
@@ -777,10 +1041,11 @@ async def prime_endpoint(
         request,
         tenant_id=req.ctx.tenant_id,
         access_level=req.ctx.access_level,
-        read_agent_ids=req.ctx.read_agent_ids,
+        # the ids this call reads, so `agent_id` is held to the credential too
+        read_agent_ids=req.ctx.read_agent_ids or [req.ctx.agent_id],
     )
     result = prime(
-        client.db,
+        db,
         task=req.task,
         tenant_id=req.ctx.tenant_id,
         agent_id=req.ctx.agent_id,
@@ -796,6 +1061,8 @@ async def prime_endpoint(
         embedder=embedder,
         generator=generator,
         cache=cache,
+        access_sink=_after_response(background, db),
+        arm_runner=request.app.state.arms,
     )
     return PrimeResponse(
         context=result.context,
@@ -849,18 +1116,26 @@ def create_app(client: ArangoMemoryClient | None = None) -> FastAPI:
     worker_client = ArangoMemoryClient(mem_client.config)  # own connection for the worker thread
     embedder = get_embedder()
     generator = get_generator()
-    extractor = get_extractor()
+    # Sync commits (request threads) and the worker share one CPU-bound extractor.
+    extractor = serialize_if_cpu_bound(get_extractor())
     cache = QueryCache()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ensure_schema(mem_client.connect())
+        pool_size = mem_client.config.arango_pool_size
+        app.state.db_pool = mem_client.pool(pool_size)
+        app.state.db_slots = anyio.Semaphore(pool_size)
+        app.state.arms = mem_client.parallel_arms(pool_size)
+        app.state.probe = DatabaseProbe(mem_client.probe())
+        app.state.sync_write_lock = anyio.Lock()
+        app.state.maintenance_lock = anyio.Lock()
         # Build the queue after the schema exists (the durable backend needs its
         # collection). "arango" survives restarts; "memory" is the dev/CI default.
         queue: WriteQueue
         if settings.write_queue_backend == "arango":
             queue = ArangoQueue(
-                ArangoMemoryClient(mem_client.config).connect(),
+                mem_client.pool(mem_client.config.arango_pool_size),
                 lease_seconds=settings.write_lease_seconds,
             )
         else:
@@ -869,6 +1144,7 @@ def create_app(client: ArangoMemoryClient | None = None) -> FastAPI:
         worker = WriteWorker(
             queue, worker_client.connect(),
             embedder=embedder, extractor=extractor, generator=generator,
+            db_factory=lambda: ArangoMemoryClient(mem_client.config).connect(),
         )
         worker.start()
         app.state.worker = worker
@@ -876,6 +1152,7 @@ def create_app(client: ArangoMemoryClient | None = None) -> FastAPI:
             yield
         finally:
             worker.stop()
+            app.state.arms.close()
 
     # Authn then rate limit (§17): require_principal runs first so rate_limit can key
     # off the authenticated tenant. Both no-op unless configured; /health stays open.
@@ -939,6 +1216,10 @@ def create_app(client: ArangoMemoryClient | None = None) -> FastAPI:
     )
     app.add_api_route(
         "/v1/entities", entities_endpoint, methods=["GET"], response_model=EntitiesResponse,
+        tags=eg_t,
+    )
+    app.add_api_route(
+        "/v1/entities/merges", merges_endpoint, methods=["GET"], response_model=MergesResponse,
         tags=eg_t,
     )
     app.add_api_route(
