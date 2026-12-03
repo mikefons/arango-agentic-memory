@@ -37,7 +37,7 @@ Every memory operation is scoped by an **access context**:
 ```
 
 **Mutating endpoints require write access** or they return **`403`**:
-`/v1/store`, `/v1/step`, `/v1/forget`, `/v1/seed`, `/v1/supersede`, `/v1/dream`,
+`/v1/store`, `/v1/step`, `/v1/forget`, `/v1/seed`, `/v1/supersede`, `/v1/dream`, `/v1/decay`,
 `/v1/salience`, `/v1/community`, `/v1/ontology/*`. Reads (`/v1/retrieve`, `/v1/entity*`, `/v1/graph`, `/v1/steps`,
 `/v1/stats`) allow read.
 
@@ -399,6 +399,16 @@ conflicts → supersede (better-attested survives), distill summaries; circuit b
 { "ctx": { "tenant_id": "acme", "agent_id": "a", "access_level": "write" } }
 // → { "reviewed": 4, "superseded": 1, "consolidated": 2, "cleared": 0, "breaker_tripped": false,
 //     "memories_superseded": 0, "merged": 0 }
+```
+
+#### `POST /v1/decay` · *write*
+Run the decay sweep (§11) for the caller's tenant: soft-deprecate (never delete) episodic
+memories whose effective strength is below `DECAY_FLOOR`. The rate and floor are server
+settings. `dry_run` counts what would be retired and changes nothing. A key bound to agents
+needs `consolidate` scope.
+```jsonc
+{ "dry_run": true, "ctx": { "tenant_id": "acme", "agent_id": "a", "access_level": "write" } }
+// → { "decayed": 12, "dry_run": true }
 ```
 
 #### `POST /v1/salience` · *write*

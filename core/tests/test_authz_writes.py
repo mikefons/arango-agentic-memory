@@ -14,6 +14,7 @@ from arango_memory.config import ApiKeyEntry, settings
 
 _TENANT_WIDE: dict[str, dict[str, Any]] = {
     "/v1/dream": {},
+    "/v1/decay": {},
     "/v1/salience": {},
     "/v1/community": {},
     "/v1/ontology/scan": {},

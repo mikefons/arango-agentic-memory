@@ -2395,7 +2395,7 @@ Split into three sub-steps (decided rev 14).
 #### Step 4a — Memory decay ✅ DONE
 Episodic decay + spaced repetition (`lifecycle/decay.py`). Delivered:
 - **Lazy decay**: `effective_strength = strength · exp(-λ · Δdays)` applied as a ranking multiplier in retrieval (recency/access boost, §9 stage 5) — always fresh, no batch. Folded into the **BM25 + graph AQL arm SORTs** (rev 48) so freshness shapes candidate *selection* (pool membership), plus a uniform post-fusion pass for final magnitude; the vector arm stays index-pure (`APPROX_NEAR_COSINE` can't combine without losing acceleration), reached via the post-fusion pass.
-- **Scheduled sweep**: `decay_sweep` soft-deprecates memories below `decay_floor` (`invalid_at`; never deletes). Callable now; scheduling is an ops concern (Step 7).
+- **Scheduled sweep**: `decay_sweep` soft-deprecates memories below `decay_floor` (`invalid_at`; never deletes). Callable now; scheduling is an ops concern (Step 7). `POST /v1/decay` runs it for one tenant (write; `consolidate` for agent-bound keys; `dry_run`; rate and floor are server settings).
 - **Spaced repetition**: surfaced memories get `accessed_at` reset + `access_count++` (Δt → 0).
 - **Config**: `decay_lambda`, `decay_floor`. **Verified**: 70 tests (3 decay + prior 67) — recency ranking, access refresh, sweep soft-deprecation.
 - *Deferred*: working-memory type + session TTL + SCM 7-item cap (separable feature).

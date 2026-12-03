@@ -36,27 +36,41 @@ def effective_strength(
     return strength * math.exp(-lambda_per_day * _age_days(accessed_at, now))
 
 
-_SWEEP = """
+_STALE = """
 FOR m IN memories
-  FILTER m.type == "episodic" AND m.invalid_at == null
+  {tenant}FILTER m.type == "episodic" AND m.invalid_at == null
   LET age_days = DATE_DIFF(m.accessed_at, @now, "s") / 86400.0
   LET eff = m.strength * EXP(@neg_lam * age_days)
   FILTER eff < @floor
-  UPDATE m WITH { invalid_at: @now } IN memories
-  RETURN 1
+  {action}
 """
+_DEPRECATE = "UPDATE m WITH { invalid_at: @now } IN memories\n  RETURN 1"
 
 
 def decay_sweep(
-    db: StandardDatabase, *, lambda_per_day: float, floor: float
+    db: StandardDatabase,
+    *,
+    lambda_per_day: float,
+    floor: float,
+    tenant_id: str | None = None,
+    dry_run: bool = False,
 ) -> int:
-    """Soft-deprecate episodic memories below the strength floor. Returns count."""
+    """Soft-deprecate episodic memories below the strength floor. Returns count.
+
+    `tenant_id=None` sweeps every tenant. `dry_run` counts without changing anything.
+    """
     now = utcnow_iso()
     bind_vars: dict[str, Any] = {"now": now, "neg_lam": -lambda_per_day, "floor": floor}
-    cursor = cast(Cursor, db.aql.execute(_SWEEP, bind_vars=bind_vars))
-    pruned = len(list(cursor))
-    metrics.emit("decay", pruned=pruned)
-    return pruned
+    tenant = ""
+    if tenant_id is not None:
+        tenant = "FILTER m.tenant_id == @tenant\n  "
+        bind_vars["tenant"] = tenant_id
+    query = _STALE.format(tenant=tenant, action="RETURN 1" if dry_run else _DEPRECATE)
+    cursor = cast(Cursor, db.aql.execute(query, bind_vars=bind_vars))
+    matched = len(list(cursor))
+    if not dry_run:
+        metrics.emit("decay", pruned=matched)
+    return matched
 
 
 def reset_access(db: StandardDatabase, memory_keys: list[str]) -> None:

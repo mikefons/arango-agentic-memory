@@ -13,6 +13,9 @@ are versioned together and released from this repository.
 
 ### Added
 
+- **`POST /v1/decay`** runs the decay sweep for the caller's tenant, with `dry_run` to preview.
+  It needs write access (`consolidate` for agent-bound keys); the rate and floor stay server
+  settings. `decay_sweep` gains optional `tenant_id` and `dry_run` arguments.
 - **MCP OAuth mode (MCP-1).** `python -m arango_memory.mcp --transport http --auth oauth` makes the
   MCP server an OAuth 2.1 resource server per the MCP authorization spec, for clients that connect
   to remote servers only through OAuth. It publishes RFC 9728 protected-resource metadata (and points
