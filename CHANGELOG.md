@@ -13,6 +13,8 @@ are versioned together and released from this repository.
 
 ### Added
 
+- **TypeScript client** (`@arango-memory/client`, not yet on npm): one typed method per route,
+  types generated from the core's OpenAPI schema, a deadline on every call and one error type.
 - **`POST /v1/decay`** runs the decay sweep for the caller's tenant, with `dry_run` to preview.
   It needs write access (`consolidate` for agent-bound keys); the rate and floor stay server
   settings. `decay_sweep` gains optional `tenant_id` and `dry_run` arguments.
