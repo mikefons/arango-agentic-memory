@@ -15,7 +15,7 @@ from pydantic import ConfigDict
 
 from ..embedding import Embedder
 from ..generation import Generator
-from ..retrieve.search import retrieve
+from ..retrieve.search import RetrieveResult, retrieve
 
 
 class ArangoMemoryRetriever(BaseRetriever):
@@ -26,26 +26,30 @@ class ArangoMemoryRetriever(BaseRetriever):
     db: StandardDatabase
     tenant_id: str
     agent_id: str
+    read_agent_ids: list[str] | None = None  # read these agents' memory instead of `agent_id`'s
     k: int = 10
     max_memory_tokens: int = 1500
     mode: str = "lite"
     embedder: Embedder | None = None
     generator: Generator | None = None
 
-    def _get_relevant_documents(
-        self, query: str, *, run_manager: CallbackManagerForRetrieverRun
-    ) -> list[Document]:
-        result = retrieve(
+    def _retrieve(self, query: str) -> RetrieveResult:
+        return retrieve(
             self.db,
             query=query,
             tenant_id=self.tenant_id,
             agent_id=self.agent_id,
+            read_agent_ids=self.read_agent_ids,
             k=self.k,
             max_memory_tokens=self.max_memory_tokens,
             mode=self.mode,
             embedder=self.embedder,
             generator=self.generator,
         )
+
+    def _get_relevant_documents(
+        self, query: str, *, run_manager: CallbackManagerForRetrieverRun
+    ) -> list[Document]:
         return [
             Document(
                 page_content=hit.text,
@@ -53,23 +57,12 @@ class ArangoMemoryRetriever(BaseRetriever):
                     "score": hit.score,
                     "source": hit.source,
                     "tenant_id": self.tenant_id,
-                    "agent_id": self.agent_id,
+                    "agent_id": hit.agent_id or self.agent_id,  # who wrote it
                 },
             )
-            for hit in result.hits
+            for hit in self._retrieve(query).hits
         ]
 
     def assemble_context(self, query: str) -> str:
         """Return the core's token-budgeted assembled context block for a query."""
-        result = retrieve(
-            self.db,
-            query=query,
-            tenant_id=self.tenant_id,
-            agent_id=self.agent_id,
-            k=self.k,
-            max_memory_tokens=self.max_memory_tokens,
-            mode=self.mode,
-            embedder=self.embedder,
-            generator=self.generator,
-        )
-        return result.context
+        return self._retrieve(query).context

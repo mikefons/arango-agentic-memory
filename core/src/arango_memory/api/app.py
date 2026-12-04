@@ -8,11 +8,9 @@ client lifecycle. Enrichment, lifecycle, and security land in later steps.
 from __future__ import annotations
 
 import asyncio
-import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime
 from enum import Enum
 from typing import Any, Literal, cast
 
@@ -45,6 +43,7 @@ from ..lifecycle.ontology import (
 )
 from ..lifecycle.salience import compute_centrality
 from ..lifecycle.short_forms import merge_report
+from ..models import is_iso_time
 from ..retrieve.enrich import QueryCache
 from ..retrieve.prime import Include, prime
 from ..retrieve.search import AccessSink, force_view_sync, memory_time_key, retrieve
@@ -240,11 +239,6 @@ class RetrieveOptions(BaseModel):
         return v
 
 
-# YYYY-MM-DD, optionally a time and a UTC offset
-_ISO_TIME = re.compile(
-    r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})?)?", re.ASCII
-)
-
 # ── /v1/store ─────────────────────────────────────────────
 class StoreRequest(BaseModel):
     content: str
@@ -263,15 +257,8 @@ class StoreRequest(BaseModel):
     @field_validator("event_time")
     @classmethod
     def _event_time_is_iso(cls, v: str | None) -> str | None:
-        # The value is written into retrieved context, so nothing but a date may pass.
-        if v is None:
+        if v is None or is_iso_time(v):
             return v
-        if _ISO_TIME.fullmatch(v):
-            try:
-                datetime.fromisoformat(v)
-                return v
-            except ValueError:
-                pass
         raise ValueError("event_time must be an ISO 8601 date or date-time")
 
 

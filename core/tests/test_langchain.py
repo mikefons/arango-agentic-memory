@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+import pytest
 from arango.database import StandardDatabase
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, MessagesState, StateGraph
@@ -176,3 +177,79 @@ def test_langgraph_state_graph_integration(
     out = app.invoke({"messages": [HumanMessage(content="what is the launch code?")]})
     texts = [m.content for m in out["messages"] if isinstance(m, SystemMessage)]
     assert any("alpha-seven" in t for t in texts)
+
+
+# ── shared memory, prime, event_time ──────────────────────
+def test_retriever_reads_across_agents(
+    db: StandardDatabase, wait_for_searchable: Callable[..., RetrieveResult]
+) -> None:
+    ArangoChatMessageHistory(db, tenant_id="lc11", agent_id="scout", session_id="s").add_message(
+        HumanMessage(content="The vault door is painted green")
+    )
+    wait_for_searchable(db, query="vault door", tenant_id="lc11", agent_id="scout")
+
+    own = ArangoMemoryRetriever(db=db, tenant_id="lc11", agent_id="writer")
+    assert own.invoke("vault door") == []
+    shared = ArangoMemoryRetriever(
+        db=db, tenant_id="lc11", agent_id="writer", read_agent_ids=["scout", "writer"]
+    )
+    assert any(d.metadata["agent_id"] == "scout" for d in shared.invoke("vault door"))
+    node = ArangoMemoryNode(db, tenant_id="lc11", agent_id="writer", read_agent_ids=["scout"])
+    update = node.recall({"messages": [HumanMessage(content="vault door")]})
+    assert "green" in update["messages"][0].content
+
+
+def test_memory_node_prime_injects_briefing(
+    db: StandardDatabase, wait_for_searchable: Callable[..., RetrieveResult]
+) -> None:
+    scout = ArangoMemoryNode(db, tenant_id="lc12", agent_id="scout", session_id="s")
+    scout.remember({"messages": [HumanMessage(content="The deploy pipeline is flaky")]})
+    scout._capture_tools(
+        [
+            AIMessage(content="", tool_calls=[{"name": "ci_logs", "args": {}, "id": "p1"}]),
+            ToolMessage(content="ok", tool_call_id="p1"),
+        ]
+    )
+    wait_for_searchable(db, query="deploy pipeline", tenant_id="lc12", agent_id="scout")
+
+    node = ArangoMemoryNode(db, tenant_id="lc12", agent_id="fixer", read_agent_ids=["scout"])
+    block = node.prime({"messages": [HumanMessage(content="fix the deploy pipeline")]})[
+        "messages"
+    ][0]
+    assert block.content.startswith("[MEMORY CONTEXT]")
+    assert "flaky" in block.content and "ci_logs" in block.content
+    assert node.prime({"messages": []}) == {}
+
+
+def _event_times(db: StandardDatabase, tenant_id: str) -> list[str | None]:
+    return list(
+        db.aql.execute(
+            "FOR m IN memories FILTER m.tenant_id == @t RETURN m.event_time",
+            bind_vars={"t": tenant_id},
+        )
+    )
+
+
+def test_history_and_node_store_event_time(db: StandardDatabase) -> None:
+    stamped = {"event_time": "2024-03-05"}
+    ArangoChatMessageHistory(db, tenant_id="lc13", agent_id="a", session_id="s").add_message(
+        HumanMessage(content="Moved to Lisbon", additional_kwargs=stamped)
+    )
+    ArangoMemoryNode(db, tenant_id="lc14", agent_id="a").remember(
+        {"messages": [HumanMessage(content="Adopted a cat", additional_kwargs=stamped)]}
+    )
+    assert _event_times(db, "lc13") == ["2024-03-05"]
+    assert _event_times(db, "lc14") == ["2024-03-05"]
+
+
+def test_invalid_event_time_writes_nothing(db: StandardDatabase) -> None:
+    messages = [
+        HumanMessage(content="fine"),
+        HumanMessage(content="bad", additional_kwargs={"event_time": "yesterday"}),
+    ]
+    history = ArangoChatMessageHistory(db, tenant_id="lc15", agent_id="a", session_id="s")
+    with pytest.raises(ValueError, match="ISO 8601"):
+        history.add_messages(messages)
+    with pytest.raises(ValueError, match="ISO 8601"):
+        ArangoMemoryNode(db, tenant_id="lc15", agent_id="a").remember({"messages": messages})
+    assert _event_times(db, "lc15") == []
