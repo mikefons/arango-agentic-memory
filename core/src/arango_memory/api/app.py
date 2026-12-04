@@ -535,6 +535,8 @@ async def health(request: Request) -> dict[str, object]:
         "mode": settings.memory_mode,
         "write_worker": "running" if worker is not None and worker.is_alive() else "stopped",
         "latency_ms": latency.snapshot(),
+        # Operations that fell back since start, e.g. a model provider rejecting its key.
+        "degraded": metrics.degraded_counts(),
     }
 
 

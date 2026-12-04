@@ -32,7 +32,8 @@ to connect and 3 s for an answer. A call that gets no answer isn't repeated; one
 connection breaks or is refused (an idle connection reset by the far end, for example) is tried
 once more. Two probes:
 - **liveness → `GET /health`** — always `200` when the process is up (never gated on the
-  DB), so a DB blip can't restart the pod.
+  DB), so a DB blip can't restart the pod. Its `degraded` field counts, per operation, the
+  fallbacks since start; a rising count usually means a model provider or index is failing.
 - **readiness → `GET /ready`** — `200` when the DB is reachable, **`503`** when not, so
   the orchestrator stops routing traffic without restarting. Both are public (no auth).
 

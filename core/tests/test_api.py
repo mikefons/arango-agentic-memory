@@ -16,6 +16,7 @@ def test_health(api: TestClient) -> None:
     resp = api.get("/health")
     assert resp.status_code == 200
     body = resp.json()
+    assert isinstance(body["degraded"], dict)
     assert body["status"] == "ok"
     assert body["arango"] is True
     assert body["vector"] in {"trained", "deferred"}  # MA-8: vector-arm state surfaced
