@@ -256,21 +256,21 @@ Hybrid retrieval (BM25 + vector + graph → RRF → MMR → tiered token budget,
     "candidate_pool": 100,          // per-arm candidates before fusion/rerank/MMR (RT-1). Raise
                                     //   (e.g. 500) with rerank on an open/large corpus to recover
                                     //   tail-reachable evidence, at more per-query DB work.
-    "entity_summaries": false,      // append an "Entity summaries:" section — Dream State summaries
+    "entity_summaries": false,      // experimental: append an "Entity summaries:" section — Dream State summaries
                                     //   of the entities the hits mention — within the same
                                     //   max_memory_tokens budget (≤20% of it). Needs a Dream pass.
-    "supersession": false,          // GX-2: rank a stale statement's current successor above it
+    "supersession": false,          // experimental: rank a stale statement's current successor above it
                                     //   and mark the stale line "(superseded <time>)". Needs a
                                     //   Dream pass with FACT_SUPERSESSION=true to make the links.
     "as_of": null,                  // ISO date/date-time: only memories that existed by then,
                                     //   supersession judged as of then. Unparseable → 422.
-    "neighbor_turns": 0             // 0–5: also inject the turns within this many positions of
+    "neighbor_turns": 0             // experimental, 0–5: also inject the turns within this many positions of
                                     //   each hit, in the hit's session (the reply to a retrieved
                                     //   question). They only use budget the hits left, sit next
                                     //   to their hit in turn order, and follow the k hits in
                                     //   `hits` with source "neighbor". Needs memories stored
                                     //   with a session_id and turn_index.
-    "fact_keys": false              // also match the query against the facts Dream State stored
+    "fact_keys": false              // experimental: also match the query against the facts Dream State stored
                                     //   on each memory (FACT_KEYS=true on the dream pass); the
                                     //   memory is still what is returned. Adds sources
                                     //   "fact_bm25" / "fact_vector" to `hits`.
@@ -344,7 +344,7 @@ absent or forgotten. Embeddings excluded.
 { "entities": [ { "id": "…", "name": "Alice", "label": "Person", "belief": 0.875, "centrality": 1.0 } ] }
 ```
 
-#### `GET /v1/entities/merges` · *read*
+#### `GET /v1/entities/merges` · *read* · *experimental*
 `?tenant_id=&limit=50` (1–200) → short names merged into longer ones (`MERGE_SHORT_FORMS`),
 newest first, with up to 3 memories on each side to judge a merge by. `samples` used the short
 name: their link was moved by the merge, or their text has it without the longer name.
@@ -395,7 +395,7 @@ soft-deprecates `old` (`invalid_at`).
 #### `POST /v1/dream` · *write*
 Run Dream State consolidation (§13): review flagged/well-attested entities, confirm
 conflicts → supersede (better-attested survives), distill summaries; circuit breaker. With
-`MERGE_SHORT_FORMS=true` it first merges short entity names into longer ones (`merged`).
+`MERGE_SHORT_FORMS=true` (experimental) it first merges short entity names into longer ones (`merged`).
 ```jsonc
 { "ctx": { "tenant_id": "acme", "agent_id": "a", "access_level": "write" } }
 // → { "reviewed": 4, "superseded": 1, "consolidated": 2, "cleared": 0, "breaker_tripped": false,
@@ -429,7 +429,7 @@ Dream State conflict review to same-community pairs.
 // → { "entities": 37, "communities": 5 }
 ```
 
-#### `POST /v1/ontology/scan` · *write* · *flag-gated*
+#### `POST /v1/ontology/scan` · *write* · *flag-gated* · *experimental*
 Propose typed relationships from recurring `associated_with` clusters (§13). **404
 unless `ONTOLOGY_EVOLUTION=true`**; needs a real generator to produce useful labels.
 Records proposals; never mutates the graph.
@@ -438,7 +438,7 @@ Records proposals; never mutates the graph.
 // → { "clusters": 4, "proposed": 2 }
 ```
 
-#### `GET /v1/ontology/proposals` · *read* · *flag-gated*
+#### `GET /v1/ontology/proposals` · *read* · *flag-gated* · *experimental*
 List relationship proposals for review. Params: `tenant_id`, optional `status`
 (`pending`/`approved`/`rejected`).
 ```jsonc
@@ -446,7 +446,7 @@ List relationship proposals for review. Params: `tenant_id`, optional `status`
 //       "support": 7, "status": "pending", ... } ]
 ```
 
-#### `POST /v1/ontology/approve` · *write* · *flag-gated*
+#### `POST /v1/ontology/approve` · *write* · *flag-gated* · *experimental*
 Approve a proposal → relabel the tenant's matching `associated_with` edges to the
 proposed type. `POST /v1/ontology/reject` marks it rejected (no graph change).
 ```jsonc
