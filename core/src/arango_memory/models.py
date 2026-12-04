@@ -8,7 +8,25 @@ See DESIGN.md §5.
 from __future__ import annotations
 
 import hashlib
+import re
 from datetime import UTC, datetime
+
+# YYYY-MM-DD, optionally a time and a UTC offset
+_ISO_TIME = re.compile(
+    r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})?)?", re.ASCII
+)
+
+
+def is_iso_time(value: str) -> bool:
+    """True for an ISO 8601 date or date-time. `event_time` is written into retrieved
+    context, so nothing but a date may pass."""
+    if not _ISO_TIME.fullmatch(value):
+        return False
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 def utcnow_iso() -> str:

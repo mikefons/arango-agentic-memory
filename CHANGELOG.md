@@ -17,6 +17,9 @@ repository.
 - `/v1/store` accepts `event_time` (ISO 8601): when the content happened, if not now. It is shown
   with the memory in retrieved context. The TypeScript client's types and the MCP `store` tool
   take it too.
+- LangChain / LangGraph adapter: `read_agent_ids` on the retriever and `ArangoMemoryNode`, an
+  `ArangoMemoryNode.prime` node, and `event_time` through a message's `additional_kwargs`.
+  A retrieved `Document`'s `agent_id` metadata now names the agent that wrote the memory.
 
 ### Changed
 

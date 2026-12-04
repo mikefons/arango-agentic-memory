@@ -1,10 +1,11 @@
 """`ArangoMemoryNode` — recall/remember nodes for LangGraph (DESIGN.md §21).
 
-Two graph nodes that mirror the Vercel adapter's middleware (§20):
+Graph nodes that mirror the Vercel adapter's middleware (§20):
 
+- `prime(state)`   — like `recall`, but injects a task briefing (history, key
+  entities, prior tool runs) for an agent picking up a job.
 - `recall(state)`  — retrieve relevant memory for the latest human turn and
-  inject it as a single `SystemMessage` (a stale memory block is replaced, not
-  stacked).
+  inject it as a single `SystemMessage`.
 - `remember(state)` — durably store the latest human/AI turns and capture
   completed tool calls as procedural memory, pairing each AI `tool_call` with
   its `ToolMessage` result and chaining them via `prev_step_key` (§11).
@@ -26,7 +27,9 @@ from ..embedding import Embedder
 from ..generation import Generator
 from ..ingest.procedural import record_step
 from ..ingest.store import store
+from ..retrieve.prime import prime
 from ..retrieve.search import retrieve
+from ._messages import event_time_of
 
 _MEMORY_TAG = "[MEMORY CONTEXT]"
 
@@ -40,7 +43,7 @@ def _last_human_text(messages: list[BaseMessage]) -> str:
 
 
 class ArangoMemoryNode:
-    """Recall + remember graph nodes bound to a tenant/agent and the core."""
+    """Prime, recall and remember graph nodes bound to a tenant/agent and the core."""
 
     def __init__(
         self,
@@ -49,6 +52,7 @@ class ArangoMemoryNode:
         tenant_id: str,
         agent_id: str,
         session_id: str | None = None,
+        read_agent_ids: list[str] | None = None,
         mode: str = "lite",
         k: int = 10,
         max_memory_tokens: int = 1500,
@@ -59,6 +63,7 @@ class ArangoMemoryNode:
         self.tenant_id = tenant_id
         self.agent_id = agent_id
         self.session_id = session_id
+        self.read_agent_ids = read_agent_ids  # read these agents instead of `agent_id`
         self.mode = mode
         self.k = k
         self.max_memory_tokens = max_memory_tokens
@@ -78,21 +83,40 @@ class ArangoMemoryNode:
             query=query,
             tenant_id=self.tenant_id,
             agent_id=self.agent_id,
+            read_agent_ids=self.read_agent_ids,
             k=self.k,
             max_memory_tokens=self.max_memory_tokens,
             mode=self.mode,
             embedder=self.embedder,
             generator=self.generator,
         )
-        if not result.context:
+        return _memory_update(result.context)
+
+    # ── prime: task briefing + inject ─────────────────────────
+    def prime(self, state: dict[str, Any]) -> dict[str, Any]:
+        messages: list[BaseMessage] = state.get("messages", [])
+        task = _last_human_text(messages)
+        if not task:
             return {}
-        block = SystemMessage(content=f"{_MEMORY_TAG}\n{result.context}")
-        return {"messages": [block]}
+        result = prime(
+            self.db,
+            task=task,
+            tenant_id=self.tenant_id,
+            agent_id=self.agent_id,
+            read_agent_ids=self.read_agent_ids,
+            k=self.k,
+            max_memory_tokens=self.max_memory_tokens,
+            mode=self.mode,
+            embedder=self.embedder,
+            generator=self.generator,
+        )
+        return _memory_update(result.context)
 
     # ── remember: store turns + capture tool steps ────────────
     def remember(self, state: dict[str, Any]) -> dict[str, Any]:
         messages: list[BaseMessage] = state.get("messages", [])
-        for message in messages:
+        event_times = [event_time_of(m) for m in messages]  # validate before any write
+        for message, event_time in zip(messages, event_times, strict=True):
             if _is_memory_block(message):
                 continue
             if message.type in ("human", "ai"):
@@ -107,6 +131,7 @@ class ArangoMemoryNode:
                         session_id=self.session_id,
                         mode=self.mode,
                         message_type=message.type,
+                        event_time=event_time,
                         embedder=self.embedder,
                         generator=self.generator,
                     )
@@ -137,6 +162,12 @@ class ArangoMemoryNode:
                     agent_id=self.agent_id,
                     prev_step_key=self._last_step_key,
                 )
+
+
+def _memory_update(context: str) -> dict[str, Any]:
+    if not context:
+        return {}
+    return {"messages": [SystemMessage(content=f"{_MEMORY_TAG}\n{context}")]}
 
 
 def _is_memory_block(message: BaseMessage) -> bool:

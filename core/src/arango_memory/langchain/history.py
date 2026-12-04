@@ -29,6 +29,7 @@ from langchain_core.messages import (
 
 from ..ingest.store import store
 from ..models import utcnow_iso
+from ._messages import event_time_of
 
 _LOAD = """
 FOR e IN episodes
@@ -109,6 +110,7 @@ class ArangoChatMessageHistory(BaseChatMessageHistory):
         return [_to_message(row["content"], row.get("message_type")) for row in cursor]
 
     def add_message(self, message: BaseMessage) -> None:
+        event_time = event_time_of(message)
         content = message.content if isinstance(message.content, str) else str(message.content)
         if not content:
             return
@@ -121,10 +123,13 @@ class ArangoChatMessageHistory(BaseChatMessageHistory):
             turn_index=self._turn,
             mode=self.mode,
             message_type=message.type,
+            event_time=event_time,
         )
         self._turn += 1
 
     def add_messages(self, messages: Sequence[BaseMessage]) -> None:
+        for message in messages:
+            event_time_of(message)  # reject the whole batch before writing any of it
         for message in messages:
             self.add_message(message)
 
