@@ -12,6 +12,8 @@ repository.
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-04
+
 ### Added
 
 - `REDACT_NAMES=false` keeps names of people and organizations in full mode's model redaction
@@ -736,5 +738,6 @@ The core image is published for `linux/amd64` and `linux/arm64`.
 - **`core/.dockerignore`** keeps `.env`, benchmark data, and caches out of the Docker build context, so
   a future broad `COPY` can't bake secrets into a published image.
 
+[0.3.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.3.0
 [0.2.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.2.0
 [0.1.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.1.0
