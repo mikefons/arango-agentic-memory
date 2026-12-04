@@ -27,6 +27,13 @@ class Generator(Protocol):
     def complete(self, prompt: str, *, system: str | None = None, max_tokens: int = 512) -> str: ...
 
 
+class Completion(str):
+    """Reply text that also says whether the model stopped at `max_tokens`. A plain `str`
+    from another generator counts as complete."""
+
+    truncated: bool = False
+
+
 class FakeGenerator:
     """Deterministic generator. `handler` (if given) maps (prompt, system) → text."""
 
@@ -71,7 +78,9 @@ class AnthropicGenerator:
             **extra,
         )
         parts = [block.text for block in resp.content if block.type == "text"]
-        return "".join(parts)
+        out = Completion("".join(parts))
+        out.truncated = resp.stop_reason == "max_tokens"
+        return out
 
 
 def get_generator(config: Settings | None = None) -> Generator:

@@ -126,13 +126,44 @@ def redact_value(value: Any, *, secret: bool = False, depth: int = 0) -> Any:
     return [redact_value(item, secret=secret, depth=depth + 1) for item in value]
 
 
+# The model pass rewrites the text, so its reply is as long as the input. Long text goes in
+# pieces, each with an output budget above its size (a token is rarely under one character,
+# and the margin covers placeholders and thinking).
+_CHUNK_CHARS = 6000
+_OUTPUT_MARGIN = 2048
+
+
+def _chunks(text: str) -> list[str]:
+    """Split into pieces of at most `_CHUNK_CHARS`, preferably after a line break or space.
+    Joining them gives back `text`."""
+    pieces = []
+    while len(text) > _CHUNK_CHARS:
+        cut = text.rfind("\n", 0, _CHUNK_CHARS) + 1 or text.rfind(" ", 0, _CHUNK_CHARS) + 1
+        cut = cut or _CHUNK_CHARS
+        pieces.append(text[:cut])
+        text = text[cut:]
+    return [*pieces, text]
+
+
+def _model_pass(text: str, generator: Generator, system: str) -> str:
+    body = text.strip()
+    if not body:
+        return text
+    out = generator.complete(body, system=system, max_tokens=len(body) + _OUTPUT_MARGIN)
+    if getattr(out, "truncated", False):
+        # Storing it would lose the rest; storing the input would keep the names.
+        raise RuntimeError("redaction model output was cut off; the text was not stored")
+    if not out.strip():
+        return text
+    start = text.index(body)
+    return text[:start] + out.strip() + text[start + len(body):]
+
+
 def redact(text: str, *, mode: str = "lite", generator: Generator | None = None) -> str:
     """Redact PII. Regex always; full mode adds a generator pass for contextual PII
     (names only while `redact_names` is on)."""
     redacted = redact_regex(text)
     if mode == "full" and generator is not None:
         system = _LLM_SYSTEM if settings.redact_names else _LLM_SYSTEM_KEEP_NAMES
-        out = generator.complete(redacted, system=system).strip()
-        if out:
-            redacted = out
+        redacted = "".join(_model_pass(p, generator, system) for p in _chunks(redacted))
     return redacted

@@ -37,7 +37,7 @@ class _StubMessages:
 
     def create(self, **kw: object) -> object:
         self.calls.append(kw)
-        return SimpleNamespace(content=self._content)
+        return SimpleNamespace(content=self._content, stop_reason="end_turn")
 
 
 def _stubbed(thinking: bool, content: list[object]) -> tuple[AnthropicGenerator, _StubMessages]:
