@@ -23,6 +23,23 @@ import type {
   StoreResult,
 } from "./types";
 
+// Callers fall back to empty results, so this log line is how a broken core shows up. It names
+// the route and the failure only: no query string, host, key or body.
+const loggedFetch: typeof fetch = async (input, init) => {
+  const path = String(input).split("?")[0]?.match(/\/(health|ready|v1\/.*)$/)?.[0] ?? "(unknown)";
+  try {
+    const res = await fetch(input, { ...init, cache: "no-store" });
+    if (!res.ok) console.error(`memory core call failed: ${path} status=${res.status}`);
+    return res;
+  } catch (error) {
+    const { name, cause } = error as { name?: string; cause?: { code?: string } };
+    console.error(
+      `memory core call failed: ${path} error=${name ?? "unknown"}${cause?.code ? ` code=${cause.code}` : ""}`,
+    );
+    throw error;
+  }
+};
+
 // Default to 127.0.0.1 (not "localhost"): server-side fetch can resolve
 // "localhost" to IPv6 ::1, which a Docker-published (IPv4) core won't answer —
 // the request then hangs. Forcing IPv4 avoids that.
@@ -30,7 +47,7 @@ const memory = new MemoryClient({
   baseUrl: process.env.CORE_URL ?? "http://127.0.0.1:8080",
   apiKey: process.env.CORE_API_KEY, // bearer key when the core enforces auth (§17)
   timeoutMs: 8000, // a slow or unreachable core can't hang the UI (§15)
-  fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
+  fetch: loggedFetch,
 });
 
 export async function health(): Promise<boolean> {

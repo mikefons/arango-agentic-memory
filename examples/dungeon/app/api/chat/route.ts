@@ -5,7 +5,7 @@ import {
   wrapLanguageModel,
   type UIMessage,
 } from "ai";
-import { arangoMemory } from "@arango-memory/vercel";
+import { arangoMemory, type MemoryFailure } from "@arango-memory/vercel";
 import { DM_SYSTEM } from "@/lib/prompt";
 import { getFlags } from "@/lib/flags";
 import { resolveModel } from "@/lib/model";
@@ -27,6 +27,12 @@ const CORE_API_KEY = process.env.CORE_API_KEY;  // bearer key when the core enfo
 // One playthrough = one tenant. Within it, each expedition is an ephemeral hero
 // (its own agent_id); the shared guild ledger (GUILD_TIER) outlives them (E-1).
 const TENANT = "dungeon-player";
+
+function logFailure({ operation, reason, status }: MemoryFailure): void {
+  console.error(
+    `memory ${operation} failed: reason=${reason}${status ? ` status=${status}` : ""}`,
+  );
+}
 
 export async function POST(req: Request) {
   const { messages, gameState }: { messages: UIMessage[]; gameState?: GameState } = await req.json();
@@ -53,6 +59,9 @@ export async function POST(req: Request) {
       readAgentIds: [state.heroId, GUILD_TIER],
       mode: "full",
       apiKey: CORE_API_KEY,
+      // The adapter reports failures only through these; without them a turn just has no memory.
+      onError: logFailure,
+      onDegraded: logFailure,
     }),
   });
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { flushDetail, normalizeCoreUrl, resetRoom, roomTenant } from "../lib/core";
+import { flushDetail, health, normalizeCoreUrl, resetRoom, roomTenant } from "../lib/core";
 
 describe("normalizeCoreUrl", () => {
   it("strips trailing slashes so paths never double up", () => {
@@ -59,5 +59,16 @@ describe("flushDetail", () => {
   it("reports a drained queue, or how many writes the barrier gave up on", () => {
     expect(flushDetail({ status: "flushed", pending: 0 })).toBe("drained");
     expect(flushDetail({ status: "timeout", pending: 42 })).toBe("timeout — 42 write(s) still queued");
+  });
+});
+
+describe("failed core calls are logged", () => {
+  it("names the route and status", async () => {
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 503 }));
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await health()).toBe(false);
+    expect(log).toHaveBeenCalledWith("memory core call failed: /health status=503");
+    log.mockRestore();
+    vi.unstubAllGlobals();
   });
 });

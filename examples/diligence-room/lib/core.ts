@@ -37,6 +37,23 @@ export function roomTenant(roomId: string): string {
   return `room:${slug || "untitled"}`;
 }
 
+// Callers fall back to empty results, so this log line is how a broken core shows up. It names
+// the route and the failure only: no query string, host, key or body.
+const loggedFetch: typeof fetch = async (input, init) => {
+  const path = String(input).split("?")[0]?.match(/\/(health|ready|v1\/.*)$/)?.[0] ?? "(unknown)";
+  try {
+    const res = await fetch(input, { ...init, cache: "no-store" });
+    if (!res.ok) console.error(`memory core call failed: ${path} status=${res.status}`);
+    return res;
+  } catch (error) {
+    const { name, cause } = error as { name?: string; cause?: { code?: string } };
+    console.error(
+      `memory core call failed: ${path} error=${name ?? "unknown"}${cause?.code ? ` code=${cause.code}` : ""}`,
+    );
+    throw error;
+  }
+};
+
 // Built on first use: the workflow bundle imports this module for its pure helpers.
 let client: MemoryClient | undefined;
 function memory(): MemoryClient {
@@ -44,7 +61,7 @@ function memory(): MemoryClient {
     baseUrl: CORE_URL,
     apiKey: process.env.CORE_API_KEY, // bearer key when the core enforces auth (§17)
     timeoutMs: DEFAULT_TIMEOUT_MS,
-    fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
+    fetch: loggedFetch,
   });
   return client;
 }
