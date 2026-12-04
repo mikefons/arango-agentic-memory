@@ -14,6 +14,9 @@ repository.
 
 ### Added
 
+- `REDACT_NAMES=false` keeps names of people and organizations in full mode's model redaction
+  pass, so they reach the memory graph. Secrets and other PII are still redacted. The default
+  is unchanged.
 - `/v1/store` accepts `event_time` (ISO 8601): when the content happened, if not now. It is shown
   with the memory in retrieved context. The TypeScript client's types and the MCP `store` tool
   take it too.

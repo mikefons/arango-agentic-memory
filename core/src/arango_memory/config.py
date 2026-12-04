@@ -196,6 +196,9 @@ class Settings(BaseSettings):
 
     # Security (DESIGN.md §17): redact PII at ingestion before anything is persisted.
     redact_pii: bool = True
+    # Full mode's model pass also replaces names. Off keeps them (for the entity graph);
+    # secrets and other PII are still redacted.
+    redact_names: bool = True
 
     # Enrichment mode (DESIGN.md §10)
     memory_mode: Literal["lite", "full"] = "lite"
