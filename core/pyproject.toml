@@ -27,8 +27,9 @@ dependencies = [
     "anthropic>=0.47.0",  # `thinking` param (BACKGROUND_THINKING=false sends disabled)
     "tiktoken>=0.8.0",
     "numpy>=1.26.0",  # vectorized entity resolution on the store path (IN-6)
-    "opentelemetry-api>=1.28.0",
-    "opentelemetry-sdk>=1.28.0",
+    # <1.46: 1.46.0 changed get_logger(), and FastAPI (0.165.1) then fails every request.
+    "opentelemetry-api>=1.28.0,<1.46",
+    "opentelemetry-sdk>=1.28.0,<1.46",
     "pyjwt[crypto]>=2.14.0",
 ]
 

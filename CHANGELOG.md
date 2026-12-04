@@ -30,6 +30,9 @@ repository.
 
 ### Fixed
 
+- A fresh install could resolve `opentelemetry-api` 1.46.0, which makes FastAPI fail every
+  request. OpenTelemetry is now capped below 1.46. Installs of 0.2.0 or earlier need the cap
+  added by hand: `"opentelemetry-api<1.46" "opentelemetry-sdk<1.46"`.
 - `@arango-memory/vercel` no longer re-sends earlier turns' tool calls when it is created per
   request, which inflated step use counts. It now records only the current turn's results. A
   result no later model call sees (the turn stopped at its step limit) is not recorded, and
