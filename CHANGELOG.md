@@ -32,6 +32,10 @@ repository.
 
 ### Fixed
 
+- `ArangoMemoryNode` no longer adds a memory block to the state on every turn: `recall` and
+  `prime` each replace their own. `remember` stores only the current turn, so a checkpointed
+  thread is not reprocessed on each call and a restarted node does not count earlier tool
+  calls again.
 - A fresh install could resolve `opentelemetry-api` 1.46.0, which makes FastAPI fail every
   request. OpenTelemetry is now capped below 1.46. Installs of 0.2.0 or earlier need the cap
   added by hand: `"opentelemetry-api<1.46" "opentelemetry-sdk<1.46"`.
