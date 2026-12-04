@@ -54,6 +54,26 @@ cache and the `/health` latency window remain per-instance either way. Correlati
 
 ---
 
+## Experimental features
+
+All are off by default. None has been shown to improve answers (some have not been measured for
+that), and their behaviour, settings and stored fields may change or be removed in any release.
+Try them on your own data before relying on them.
+
+| Feature | Turned on by |
+|---|---|
+| Entity summaries in retrieval | `RETRIEVE_ENTITY_SUMMARIES`, `opts.entity_summaries` |
+| Neighbour turns | `RETRIEVE_NEIGHBOR_TURNS`, `opts.neighbor_turns` |
+| Fact keys | `FACT_KEYS`, `RETRIEVE_FACT_KEYS`, `opts.fact_keys` |
+| Fact supersession | `FACT_SUPERSESSION`, `opts.supersession` |
+| Short-name merging | `MERGE_SHORT_FORMS` |
+| Ontology evolution | `ONTOLOGY_EVOLUTION` |
+| Alternative rerank scorings | `RERANK_SCORING=rrf` or `event_time` |
+
+Measurements, where there are any, are in [DESIGN §23](DESIGN.md).
+
+---
+
 ## Configuration (environment)
 
 Settings are env-driven (pydantic-settings; var = field name, case-insensitive;

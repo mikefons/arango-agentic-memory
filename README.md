@@ -89,6 +89,8 @@ Method, per-type tables and negative results: [DESIGN §23](docs/DESIGN.md) (rev
 
 ## Known limits
 
+- **Some features are experimental.** They are off by default and unproven:
+  [which ones](docs/ops.md#experimental-features).
 - **Vector search is conditional.** ArangoDB must run with `--vector-index`, and by default the
   index trains once there are 2,560 memories. Until then, and on managed services that can't set
   the flag, retrieval is BM25 + graph and `/health` reports `vector: deferred`.

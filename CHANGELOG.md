@@ -19,6 +19,7 @@ repository.
 
 ### Added
 
+- The docs mark the off-by-default, unproven features as experimental.
 - `/health` reports `degraded`: how often each operation has fallen back since the process started.
 
 - **TypeScript client** (`@arango-memory/client`, published from the next release): one typed
