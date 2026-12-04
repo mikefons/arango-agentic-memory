@@ -11,9 +11,12 @@
  * barrier, MA-1) helpers for orchestrating multi-agent handoffs (DESIGN.md §14).
  *
  * Tool capture note: a LanguageModel middleware wraps a single model round-trip,
- * so a tool's *outcome* is only known once its result appears in a later turn's
+ * so a tool's *outcome* is only known once its result appears in a later call's
  * prompt. We therefore record completed (call + result) pairs read from the
- * prompt history, de-duped by toolCallId — so there's a one-turn lag, by design.
+ * prompt, de-duped by toolCallId — so there's a one-call lag, by design. Only the
+ * current turn (after the last user message) is read: earlier turns were recorded
+ * when they ran, and a server that builds the adapter per request has no memory of
+ * having done so.
  */
 
 import type {
@@ -180,11 +183,15 @@ function failed(type: LanguageModelV4ToolResultPart['output']['type']): boolean 
   return type.startsWith('error') || type === 'execution-denied';
 }
 
-/** Pair tool calls with their results from the prompt history → completed steps. */
+/** Pair the current turn's tool calls with their results → completed steps. */
 function collectCompletedTools(prompt: LanguageModelV4Prompt): CompletedTool[] {
   const calls = new Map<string, LanguageModelV4ToolCallPart>();
   const completed: CompletedTool[] = [];
-  for (const msg of prompt) {
+  let lastUser = -1;
+  prompt.forEach((msg, i) => {
+    if (msg.role === 'user') lastUser = i;
+  });
+  for (const msg of prompt.slice(lastUser + 1)) {
     if (!Array.isArray(msg.content)) continue;
     for (const part of msg.content) {
       if (part.type === 'tool-call') {
@@ -223,7 +230,7 @@ async function captureToolTraces(
       sync,
     });
     // Stop at a failure, so an unresponsive core costs one timeout rather than one per
-    // step. The steps not yet tried are sent with a later turn.
+    // step. The steps not yet tried are sent with a later model call in the same turn.
     if (!res.ok) return;
     const data = res.data as { step_id?: string } | null;
     state.lastStepKey = data?.step_id ?? state.lastStepKey;
