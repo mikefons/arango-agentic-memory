@@ -94,7 +94,7 @@ export function makeDisputeFinder(model: LanguageModel, onCall?: OnLlmCall): Dis
       const result = await generateObject({
         model,
         schema: DisputeSchema,
-        system: SYSTEM,
+        instructions: SYSTEM,
         ...agentCallOptions(),
         // Cap the structured output so a long disputes list can't truncate mid-JSON — a truncated
         // response makes generateObject throw NoObjectGeneratedError and fail the whole phase.

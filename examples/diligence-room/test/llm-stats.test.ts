@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MockLanguageModelV2 } from "ai/test";
+import { MockLanguageModelV4 } from "ai/test";
 import { describeLlm, llmStats, stageLine, type LlmCallStats } from "../lib/agents/llm-stats";
 import { makeDisputeFinder } from "../lib/agents/redteam";
 import { makeMemoWriter } from "../lib/agents/synthesis";
@@ -37,11 +37,14 @@ describe("stageLine", () => {
 });
 
 function mockModel(json: unknown) {
-  return new MockLanguageModelV2({
+  return new MockLanguageModelV4({
     doGenerate: async () => ({
-      content: [{ type: "text", text: JSON.stringify(json) }],
-      finishReason: "stop",
-      usage: { inputTokens: 120, outputTokens: 30, totalTokens: 150 },
+      content: [{ type: "text" as const, text: JSON.stringify(json) }],
+      finishReason: { unified: "stop" as const, raw: "stop" },
+      usage: {
+        inputTokens: { total: 120, noCache: 120, cacheRead: 0, cacheWrite: 0 },
+        outputTokens: { total: 30, text: 30, reasoning: 0 },
+      },
       warnings: [],
     }),
   });

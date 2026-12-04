@@ -17,12 +17,12 @@
  */
 
 import type {
-  LanguageModelV2CallOptions,
-  LanguageModelV2Middleware,
-  LanguageModelV2Prompt,
-  LanguageModelV2StreamPart,
-  LanguageModelV2ToolCallPart,
-  LanguageModelV2ToolResultPart,
+  LanguageModelV4CallOptions,
+  LanguageModelV4Middleware,
+  LanguageModelV4Prompt,
+  LanguageModelV4StreamPart,
+  LanguageModelV4ToolCallPart,
+  LanguageModelV4ToolResultPart,
 } from '@ai-sdk/provider';
 
 /** Cap on a stored assistant response — long generations dilute retrieval (§16). */
@@ -143,7 +143,7 @@ interface CaptureState {
 }
 
 /** Extract the most recent user text from a model prompt (the retrieval cue). */
-function lastUserText(prompt: LanguageModelV2Prompt): string {
+function lastUserText(prompt: LanguageModelV4Prompt): string {
   for (let i = prompt.length - 1; i >= 0; i--) {
     const msg = prompt[i];
     if (msg.role !== 'user') continue;
@@ -158,9 +158,9 @@ function lastUserText(prompt: LanguageModelV2Prompt): string {
 
 /** Prepend a system message carrying retrieved memory context. */
 function injectContext(
-  params: LanguageModelV2CallOptions,
+  params: LanguageModelV4CallOptions,
   context: string,
-): LanguageModelV2CallOptions {
+): LanguageModelV4CallOptions {
   if (!context) return params;
   const block = `[MEMORY CONTEXT]\n${context}\n[END MEMORY CONTEXT]`;
   return {
@@ -175,9 +175,14 @@ function asArgs(input: unknown): Record<string, unknown> {
     : { value: input };
 }
 
+/** An error, or a call the user refused to let run. */
+function failed(type: LanguageModelV4ToolResultPart['output']['type']): boolean {
+  return type.startsWith('error') || type === 'execution-denied';
+}
+
 /** Pair tool calls with their results from the prompt history → completed steps. */
-function collectCompletedTools(prompt: LanguageModelV2Prompt): CompletedTool[] {
-  const calls = new Map<string, LanguageModelV2ToolCallPart>();
+function collectCompletedTools(prompt: LanguageModelV4Prompt): CompletedTool[] {
+  const calls = new Map<string, LanguageModelV4ToolCallPart>();
   const completed: CompletedTool[] = [];
   for (const msg of prompt) {
     if (!Array.isArray(msg.content)) continue;
@@ -185,13 +190,13 @@ function collectCompletedTools(prompt: LanguageModelV2Prompt): CompletedTool[] {
       if (part.type === 'tool-call') {
         calls.set(part.toolCallId, part);
       } else if (part.type === 'tool-result') {
-        const result = part as LanguageModelV2ToolResultPart;
+        const result = part as LanguageModelV4ToolResultPart;
         const call = calls.get(result.toolCallId);
         completed.push({
           toolCallId: result.toolCallId,
           toolName: result.toolName ?? call?.toolName ?? 'unknown',
           args: asArgs(call?.input),
-          outcome: result.output.type.startsWith('error') ? 'failure' : 'success',
+          outcome: failed(result.output.type) ? 'failure' : 'success',
         });
       }
     }
@@ -202,7 +207,7 @@ function collectCompletedTools(prompt: LanguageModelV2Prompt): CompletedTool[] {
 async function captureToolTraces(
   write: (body: Record<string, unknown>) => Promise<PostResult>,
   ctx: Ctx,
-  prompt: LanguageModelV2Prompt,
+  prompt: LanguageModelV4Prompt,
   state: CaptureState,
   sync: boolean,
 ): Promise<void> {
@@ -234,7 +239,7 @@ function assistantText(content: readonly unknown[]): string {
     .join('');
 }
 
-export function arangoMemory(options: ArangoMemoryOptions): LanguageModelV2Middleware {
+export function arangoMemory(options: ArangoMemoryOptions): LanguageModelV4Middleware {
   const {
     coreUrl,
     tenantId,
@@ -274,7 +279,7 @@ export function arangoMemory(options: ArangoMemoryOptions): LanguageModelV2Middl
   };
 
   /** Start the writes that don't depend on the reply: the user turn and tool steps. */
-  const startTurn = (prompt: LanguageModelV2Prompt) => {
+  const startTurn = (prompt: LanguageModelV4Prompt) => {
     const user = store(lastUserText(prompt));
     const steps = capture
       ? captureToolTraces((body) => write('step', body), ctx, prompt, state, syncWrites).catch(
@@ -306,6 +311,8 @@ export function arangoMemory(options: ArangoMemoryOptions): LanguageModelV2Middl
   };
 
   return {
+    specificationVersion: 'v4',
+
     // BEFORE the model call: retrieve + inject. Failures → unchanged params.
     transformParams: async ({ params }) => {
       const query = lastUserText(params.prompt);
@@ -346,7 +353,7 @@ export function arangoMemory(options: ArangoMemoryOptions): LanguageModelV2Middl
       keepAlive(turn.all); // covers a stream that is never read to its end
       if (!captureResponses && !syncWrites) return out;
       let assistant = '';
-      const tap = new TransformStream<LanguageModelV2StreamPart, LanguageModelV2StreamPart>({
+      const tap = new TransformStream<LanguageModelV4StreamPart, LanguageModelV4StreamPart>({
         transform(part, controller) {
           if (part.type === 'text-delta') assistant += part.delta;
           controller.enqueue(part);

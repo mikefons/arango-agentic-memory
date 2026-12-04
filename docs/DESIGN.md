@@ -126,7 +126,7 @@ arango-agentic-memory/
 │       └── telemetry/     ← OpenTelemetry instrumentation
 ├── packages/
 │   ├── client/            ← typed HTTP client; types generated from the core's OpenAPI schema
-│   └── vercel/            ← thin TypeScript client (LanguageModelV2Middleware)
+│   └── vercel/            ← thin TypeScript client (LanguageModelV4Middleware)
 │       └── package.json   ← pnpm (npm in practice; pnpm not installed locally)
 ├── examples/
 │   └── vercel-agent/      ← reference Next.js agent app: demo + simulation SUT (§22)
@@ -929,11 +929,11 @@ const model = wrapLanguageModel({
 const result = await streamText({ model, prompt }) // drop-in
 ```
 
-### Middleware type (corrected Rev 3)
-`ai@5` exposes the middleware as **`LanguageModelV2Middleware`** (the lower-level
-`LanguageModelV2CallOptions`/`LanguageModelV2Prompt` types come from
-`@ai-sdk/provider@2`). The earlier "V4 / specificationVersion `v3`" note was from
-preliminary docs and does not match the shipped `ai@5` API.
+### Middleware type
+`ai@7` exposes the middleware as **`LanguageModelV4Middleware`**
+(`specificationVersion: 'v4'`); it and the lower-level
+`LanguageModelV4CallOptions`/`LanguageModelV4Prompt` types come from
+`@ai-sdk/provider@4`. The adapter targeted `ai@5` through 0.2.0.
 
 ```
 transformParams (BEFORE):
@@ -2365,7 +2365,7 @@ Adapter procedural capture + a runnable reference agent. Delivered:
 - **Adapter** (`@arango-memory/vercel`): captures completed tool calls — pairs `tool-call` + `tool-result` parts from the prompt history (deduped by `toolCallId`, chained via `prev_step_key`) → `POST /v1/step`; outcome from the result output type (`error-*` → failure). Best-effort/non-blocking; one-turn lag is inherent to the LanguageModel middleware layer.
 - **vitest** unit tests (mocked fetch + fake model): retrieve/inject, memory-less degradation, store, tool capture (success/failure, dedup, chaining).
 - **CI**: new `adapter` job (typecheck + build + test) alongside `core`.
-- **`examples/vercel-agent/`**: a minimal `generateText` loop wrapping `arangoMemory` with a `weather` tool — the manual/nightly end-to-end check (adapter → core → ArangoDB), typechecked against `ai@5` + `@ai-sdk/anthropic@2`. Closes the Step 0 deferred live-turn item.
+- **`examples/vercel-agent/`**: a minimal `generateText` loop wrapping `arangoMemory` with a `weather` tool — the manual/nightly end-to-end check (adapter → core → ArangoDB), typechecked against `ai@7` + `@ai-sdk/anthropic@4`. Closes the Step 0 deferred live-turn item.
 
 #### Step 3.5c — Memory Dungeon (Next.js reference app) ✅ DONE (Standard scope)
 The reference UI is **Memory Dungeon** (`examples/dungeon/`): a text-adventure where the world persists across sessions and the **NPCs lie** — catching a lie is the backend's bi-temporal supersession + conflict detection made playable; the map is the knowledge graph; tool calls are procedural memory. Built on Next.js (App Router) + the Vercel **AI SDK** (`streamText` + tools + `useChat` generative UI) + the shipped `arangoMemory()` middleware, in Vercel's Geist aesthetic (dark "candle-lit" + light "dashboard white", both in the locked mockup `docs/mockups/dungeon-ui.html`). **Standard scope** (3.5c-0 scaffold → 3.5c-3 lie engine) complete; host decided later (built against `CORE_URL` + docker-compose).
@@ -2746,7 +2746,7 @@ Decisions about how the project is built, tested, and kept safe.
 
 ### Toolchain
 - **Python:** `uv` (3.11+), `hatchling` build backend, `src/` layout. Lint `ruff`, types `mypy --strict`.
-- **TypeScript:** `pnpm`/`npm`, `tsc` strict. Adapter targets `ai@5` + `@ai-sdk/provider@2`.
+- **TypeScript:** `pnpm`/`npm`, `tsc` strict. Adapter targets `ai@7` + `@ai-sdk/provider@4`.
 - **Containers:** Docker Compose for local ArangoDB + core sidecar.
 
 ### Dev venv relocation (resolved)

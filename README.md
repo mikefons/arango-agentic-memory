@@ -18,12 +18,12 @@ See [`docs/DESIGN.md`](docs/DESIGN.md) — the authoritative spec — and [`docs
 │  Vercel AI SDK app  │ ─────────────▶ │   Python core (FastAPI)  │ ──────────▶ │ ArangoDB  │
 │  @arango-memory/    │  /v1/store     │  ingest · retrieve ·     │             │ graph +   │
 │  vercel middleware  │  /v1/retrieve  │  lifecycle · security ·  │             │ vector +  │
-│  (LanguageModelV2)  │  /v1/step …    │  telemetry               │             │ BM25      │
+│  (LanguageModelV4)  │  /v1/step …    │  telemetry               │             │ BM25      │
 └─────────────────────┘                └──────────────────────────┘             └───────────┘
 ```
 
 - **Python-first core** (`core/`) — all memory intelligence: schema, ingestion, retrieval, lifecycle, security, telemetry.
-- **Thin TypeScript client** (`packages/vercel/`) — a `LanguageModelV2Middleware` (`ai@5`) that retrieves-and-injects before a turn, durably stores after, and captures tool calls as procedural memory. No memory logic of its own.
+- **Thin TypeScript client** (`packages/vercel/`) — a `LanguageModelV4Middleware` (`ai@7`) that retrieves-and-injects before a turn, durably stores after, and captures tool calls as procedural memory. No memory logic of its own.
 - **Example apps** (`examples/`) — [`vercel-agent`](examples/vercel-agent/), a minimal `generateText` loop on the adapter; [The Guild](examples/dungeon/), a game where agents hand off through shared memory; [The Due-Diligence Room](examples/diligence-room/), specialist agents cross-examining each other's claims.
 
 v1 ships the core + Vercel adapter. v2 adds three in-process adapters (the core API is adapter-neutral, so they're additive): an **MCP server** (`arango_memory/mcp/`, 11 tools over stdio or Streamable HTTP — worked example in [`examples/mcp-memory/`](examples/mcp-memory/)), a **LangChain/LangGraph adapter** (`arango_memory/langchain/` — `ArangoMemoryRetriever`, `ArangoChatMessageHistory`, `ArangoMemoryNode`), and a **CrewAI adapter** (`arango_memory/crewai/` — `ArangoCrewStorage` + `crew_memory()` G-Memory 3-tier + `to_crewai_storage()` shim).

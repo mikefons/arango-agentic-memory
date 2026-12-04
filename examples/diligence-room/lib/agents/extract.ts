@@ -43,7 +43,7 @@ export function makeExtractor(model: LanguageModel): ExtractFn {
     const { object } = await generateObject({
       model,
       schema: ClaimSchema,
-      system: SYSTEM,
+      instructions: SYSTEM,
       ...agentCallOptions(),
       prompt:
         `Mandate: ${mandate}\n\n` +

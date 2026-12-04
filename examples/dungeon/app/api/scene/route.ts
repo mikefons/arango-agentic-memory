@@ -21,7 +21,7 @@ export async function GET(req: Request) {
     const cached = await list({ prefix: key, limit: 1 });
     if (cached.blobs[0]) return Response.json({ url: cached.blobs[0].url });
 
-    const { experimental_generateImage: generateImage } = await import("ai");
+    const { generateImage } = await import("ai");
     const { openai } = await import("@ai-sdk/openai");
     const { image } = await generateImage({
       model: openai.image(process.env.SCENE_ART_MODEL ?? "dall-e-3"),

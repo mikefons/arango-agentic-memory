@@ -111,6 +111,25 @@ describe('wrapGenerate (store + tool capture)', () => {
     expect(m.of('/v1/step')[0].body.outcome).toBe('failure');
   });
 
+  it('marks a denied tool call as failure', async () => {
+    const m = mockFetch({
+      '/v1/store': () => ({ ok: true, json: async () => ({}) }),
+      '/v1/step': () => ({ ok: true, json: async () => ({ step_id: 'S1' }) }),
+    });
+    const mw = arangoMemory(OPTS);
+    const params: any = {
+      prompt: [
+        ...userPrompt('do it'),
+        { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'tc8', toolName: 'pay', input: {} }] },
+        { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'tc8', toolName: 'pay', output: { type: 'execution-denied' } }] },
+      ],
+    };
+
+    await mw.wrapGenerate!({ doGenerate: async () => ({}) as any, params, model: {} as any });
+    await vi.waitFor(() => expect(m.of('/v1/step').length).toBe(1));
+    expect(m.of('/v1/step')[0].body.outcome).toBe('failure');
+  });
+
   it('de-dupes a tool call across turns and chains prev_step_key', async () => {
     let n = 0;
     const m = mockFetch({
