@@ -10,7 +10,7 @@
 
 import { anthropic } from '@ai-sdk/anthropic';
 import { arangoMemory } from '@arango-memory/vercel';
-import { generateText, stepCountIs, tool, wrapLanguageModel } from 'ai';
+import { generateText, isStepCount, tool, wrapLanguageModel } from 'ai';
 import { z } from 'zod';
 
 const coreUrl = process.env.ARANGO_MEMORY_CORE_URL ?? 'http://localhost:8080';
@@ -36,7 +36,7 @@ async function turn(prompt: string): Promise<void> {
   const { text } = await generateText({
     model,
     tools: { weather },
-    stopWhen: stepCountIs(5),
+    stopWhen: isStepCount(5),
     prompt,
   });
   console.log(`\nUSER: ${prompt}\nASSISTANT: ${text}`);

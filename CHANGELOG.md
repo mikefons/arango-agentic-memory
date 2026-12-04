@@ -12,6 +12,13 @@ repository.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: `@arango-memory/vercel` now requires AI SDK 7** (`ai@^7`) and Node 22 or later; it
+  is a `LanguageModelV4Middleware`. Projects on AI SDK 5 stay on `@arango-memory/vercel@0.2.0`.
+  A tool call the user denied is recorded as a failure.
+- The demos and the reference agent run on AI SDK 7.
+
 ## [0.2.0] — 2026-12-04
 
 ### Added

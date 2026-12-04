@@ -1,5 +1,5 @@
-import { jsonSchema, stepCountIs, streamText, tool, wrapLanguageModel } from 'ai';
-import { MockLanguageModelV2, simulateReadableStream } from 'ai/test';
+import { jsonSchema, isStepCount, streamText, tool, wrapLanguageModel } from 'ai';
+import { MockLanguageModelV4, simulateReadableStream } from 'ai/test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { arangoMemory, flush, prime } from '../src/index.js';
@@ -107,14 +107,18 @@ describe('syncWrites waits for the writes', () => {
   it('streamText finishes only after the writes', async () => {
     const log = slowCore(40);
     const model = wrapLanguageModel({
-      model: new MockLanguageModelV2({
+      model: new MockLanguageModelV4({
         doStream: async () => ({
           stream: simulateReadableStream({
             chunks: [
               { type: 'text-start', id: '1' },
               { type: 'text-delta', id: '1', delta: 'answer' },
               { type: 'text-end', id: '1' },
-              { type: 'finish', finishReason: 'stop', usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+              },
             ] as any,
           }),
         }),
@@ -122,7 +126,7 @@ describe('syncWrites waits for the writes', () => {
       middleware: arangoMemory({ ...OPTS, syncWrites: true }),
     });
     const result = streamText({
-      model, prompt: 'ask', stopWhen: stepCountIs(2),
+      model, prompt: 'ask', stopWhen: isStepCount(2),
       tools: { noop: tool({ inputSchema: jsonSchema({ type: 'object' }), execute: async () => 1 }) },
       onFinish: () => { log.push('onFinish'); },
     });

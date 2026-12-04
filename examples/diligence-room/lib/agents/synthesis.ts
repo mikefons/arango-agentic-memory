@@ -71,7 +71,7 @@ export function makeMemoWriter(model: LanguageModel, onCall?: OnLlmCall): MemoWr
     const result = await generateObject({
       model,
       schema: MemoSchema,
-      system: SYSTEM,
+      instructions: SYSTEM,
       ...agentCallOptions(),
       prompt: `Deal-team briefing (from shared memory):\n${briefing}\n\nWrite the investment memo.`,
     });

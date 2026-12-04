@@ -1,6 +1,6 @@
 # Vercel AI SDK Adapter
 
-`@arango-memory/vercel` (`packages/vercel/`) — a thin `LanguageModelV2Middleware`
+`@arango-memory/vercel` (`packages/vercel/`) — a thin `LanguageModelV4Middleware`
 (no memory logic of its own). It (1) retrieves memory and **injects** it before a
 turn, (2) durably **stores** the turn after, and (3) **captures completed tool
 calls** as procedural memory. A core fault degrades to a working turn
@@ -9,8 +9,10 @@ calls** as procedural memory. A core fault degrades to a working turn
 ## Install
 ```jsonc
 // package.json — consumed via a workspace file: dep in this monorepo
-{ "dependencies": { "@arango-memory/vercel": "file:../../packages/vercel", "ai": "^5.0.0" } }
+{ "dependencies": { "@arango-memory/vercel": "file:../../packages/vercel", "ai": "^7.0.0" } }
 ```
+
+Requires AI SDK 7 and Node 22 or later. For AI SDK 5, use `@arango-memory/vercel@0.2.0` from npm.
 
 ## Usage
 ```ts
@@ -40,7 +42,7 @@ const model = wrapLanguageModel({
   }),
 });
 
-const result = streamText({ model, messages: convertToModelMessages(messages), tools });
+const result = streamText({ model, messages: await convertToModelMessages(messages), tools });
 ```
 
 ## Handoff helpers (multi-agent)

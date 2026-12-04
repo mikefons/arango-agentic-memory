@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "The Due-Diligence Room \u2014 a multi-agent business demo for the ArangoDB agentic memory core (docs/DILIGENCE.md)",
+  "description": "The Due-Diligence Room — a multi-agent business demo for the ArangoDB agentic memory core (docs/DILIGENCE.md)",
   "scripts": {
     "predev": "npm run prebuild",
     "dev": "next dev -p 3001",
@@ -15,11 +15,11 @@
     "lint": "next lint"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^2.0.0",
-    "@ai-sdk/gateway": "^2.0.0",
+    "@ai-sdk/anthropic": "^4.0.114",
+    "@ai-sdk/gateway": "^4.0.162",
     "@arango-memory/client": "file:../../packages/client",
     "@xyflow/react": "^12.11.2",
-    "ai": "^5.0.237",
+    "ai": "^7.1.0",
     "elkjs": "^0.9.3",
     "next": "^15.5.29",
     "react": "^19.0.0",
