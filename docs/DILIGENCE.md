@@ -95,6 +95,7 @@ whole time. Isolation is enforced structurally, not by discipline:
    `GraphExplorer`, generative-UI card patterns) are **copied** into the new app initially.
    Extracting them into a shared `packages/*` is a *separate, later* refactor with its own
    PR that must keep the dungeon importing an unchanged API — never bundled into feature work.
+   The typed core client has since been extracted this way (`packages/client`).
 3. **Separate port + separate Vercel project.** Dev server on **:3001** (dungeon keeps
    :3000); a distinct Vercel project for deploys. The dungeon's project is untouched.
 4. **Shared core, isolated tenants.** Both apps hit the same Python core, but the Diligence

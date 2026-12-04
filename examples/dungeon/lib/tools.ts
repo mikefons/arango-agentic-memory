@@ -42,7 +42,7 @@ export interface GameState {
 }
 
 const remember = (content: string, ctx: Ctx) =>
-  core.store(content, ctx, { mode: "full" }).catch(() => undefined);
+  core.store(content, ctx).catch(() => undefined);
 
 export function makeTools(ctx: Ctx, state: GameState) {
   return {

@@ -1,14 +1,16 @@
 /**
- * Typed server-side client over the Python core's /v1 HTTP API, scoped to a
+ * The Room's server-side calls to the Python core, over `@arango-memory/client`, scoped to a
  * Due-Diligence **Room** (one tenant == `room:<id>`, never the dungeon's tenant).
  *
  * Runs only on the server (route handlers / server actions / the campaign worker) —
- * never ship the core URL or raw memory to the browser. Adapted from the dungeon's
- * `lib/core.ts` (copied deliberately; see docs/DILIGENCE.md "copy, don't extract").
+ * never ship the core URL or raw memory to the browser. The transport is the shared client;
+ * the Room's own helpers stay here (docs/DILIGENCE.md).
  *
  * DR-0a ships `health()` + the pure tenant/URL helpers and thin, typed wrappers over
  * the verbs DR-1 needs (`storeClaim`, `retrieve`, `prime`, `flush`, `memoryGraph`).
  */
+
+import { MemoryClient } from "@arango-memory/client";
 
 import type { Claim, Ctx, FlushResult, PrimeResult, RetrieveResult, StoreResult } from "./types";
 import { SHARED_AGENT, SPECIALIST_AGENTS, TEAM_AGENTS } from "./types";
@@ -17,7 +19,6 @@ import { claimText } from "./claims";
 // Default to 127.0.0.1 (not "localhost"): server-side fetch can resolve "localhost"
 // to IPv6 ::1, which a Docker-published (IPv4) core won't answer.
 const CORE_URL = normalizeCoreUrl(process.env.CORE_URL ?? "http://127.0.0.1:8080");
-const CORE_API_KEY = process.env.CORE_API_KEY; // bearer key when the core enforces auth (§17)
 // Per-request timeout. 8s is fine for a local core, but a hosted core doing extraction +
 // embedding on a read/consolidate call can take longer — override with CORE_TIMEOUT_MS.
 const DEFAULT_TIMEOUT_MS = Number(process.env.CORE_TIMEOUT_MS ?? 30000);
@@ -36,32 +37,22 @@ export function roomTenant(roomId: string): string {
   return `room:${slug || "untitled"}`;
 }
 
-async function coreFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${CORE_URL}${path}`, {
-    ...init,
-    headers: {
-      "content-type": "application/json",
-      ...(CORE_API_KEY ? { authorization: `Bearer ${CORE_API_KEY}` } : {}),
-      ...(init?.headers ?? {}),
-    },
-    cache: "no-store",
-    signal: init?.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+// Built on first use: the workflow bundle imports this module for its pure helpers.
+let client: MemoryClient | undefined;
+function memory(): MemoryClient {
+  client ??= new MemoryClient({
+    baseUrl: CORE_URL,
+    apiKey: process.env.CORE_API_KEY, // bearer key when the core enforces auth (§17)
+    timeoutMs: DEFAULT_TIMEOUT_MS,
+    fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
   });
-  if (!res.ok) {
-    throw new Error(`core ${path} → ${res.status} ${res.statusText}`);
-  }
-  return res.json() as Promise<T>;
+  return client;
 }
-
-const qs = (params: Record<string, string | undefined>) =>
-  new URLSearchParams(
-    Object.entries(params).filter((e): e is [string, string] => e[1] != null),
-  ).toString();
 
 /** True when the core is reachable and healthy. Never throws. */
 export async function health(): Promise<boolean> {
   try {
-    await coreFetch("/health", { signal: AbortSignal.timeout(4000) });
+    await memory().health({ timeoutMs: 4000 });
     return true;
   } catch {
     return false;
@@ -79,16 +70,13 @@ export function storeClaim(
   claim: Claim,
   opts?: { sync?: boolean },
 ): Promise<StoreResult> {
-  return coreFetch<StoreResult>("/v1/store", {
-    method: "POST",
-    body: JSON.stringify({
-      content: claimText(claim),
-      ctx: { tenant_id: roomTenant(roomId), agent_id: agentId, access_level: "write" },
-      // Reliability weights belief (CC-*); kept out of the text so it doesn't pollute extraction.
-      source_reliability: claim.source_reliability,
-      sync: opts?.sync ?? true,
-    }),
-  });
+  return memory().store({
+    content: claimText(claim),
+    ctx: { tenant_id: roomTenant(roomId), agent_id: agentId, access_level: "write" },
+    // Reliability weights belief (CC-*); kept out of the text so it doesn't pollute extraction.
+    source_reliability: claim.source_reliability,
+    sync: opts?.sync ?? true,
+  }) as Promise<StoreResult>;
 }
 
 /** Retrieve across specialists for the Room (MA-2 `read_agent_ids`); shared tier included. */
@@ -105,10 +93,7 @@ export function retrieve(
     read_agent_ids: readAgentIds ?? [agentId, SHARED_AGENT],
     access_level: "read",
   };
-  return coreFetch<RetrieveResult>("/v1/retrieve", {
-    method: "POST",
-    body: JSON.stringify({ query, ctx, opts: { mode: "lite", k } }),
-  });
+  return memory().retrieve({ query, ctx, opts: { mode: "lite", k } });
 }
 
 /**
@@ -126,15 +111,11 @@ export function flushDetail(r: FlushResult): string {
 
 /** Read-your-writes barrier for the Room (MA-1): block until queued writes land. */
 export function flush(roomId: string, agentId: string, timeoutMs = 8000): Promise<FlushResult> {
-  return coreFetch<FlushResult>("/v1/flush", {
-    method: "POST",
-    body: JSON.stringify({
-      ctx: { tenant_id: roomTenant(roomId), agent_id: agentId },
-      timeout_ms: timeoutMs,
-    }),
+  return memory().flush(
+    { ctx: { tenant_id: roomTenant(roomId), agent_id: agentId }, timeout_ms: timeoutMs },
     // The core blocks up to timeout_ms draining the queue; the client abort must outlast it.
-    signal: AbortSignal.timeout(timeoutMs + 2000),
-  });
+    { timeoutMs: timeoutMs + 2000 },
+  ) as Promise<FlushResult>;
 }
 
 /**
@@ -143,9 +124,8 @@ export function flush(roomId: string, agentId: string, timeoutMs = 8000): Promis
  * This is the reasoning the memo is written from.
  */
 export function prime(roomId: string, task: string): Promise<PrimeResult> {
-  return coreFetch<PrimeResult>("/v1/prime", {
-    method: "POST",
-    body: JSON.stringify({
+  return memory().prime(
+    {
       task,
       ctx: {
         tenant_id: roomTenant(roomId),
@@ -154,14 +134,14 @@ export function prime(roomId: string, task: string): Promise<PrimeResult> {
         access_level: "read",
       },
       opts: { mode: "lite", k: 40, max_memory_tokens: 3000 },
-    }),
-    signal: AbortSignal.timeout(PRIME_TIMEOUT_MS),
-  });
+    },
+    { timeoutMs: PRIME_TIMEOUT_MS },
+  ) as Promise<PrimeResult>;
 }
 
 /** The Room's evidence graph (entities + relations) for the war-room UI (DR-3). */
 export function memoryGraph(roomId: string): Promise<unknown> {
-  return coreFetch(`/v1/graph?${qs({ tenant_id: roomTenant(roomId) })}`);
+  return memory().graph(roomTenant(roomId));
 }
 
 export interface ResetResult {
@@ -178,37 +158,29 @@ export interface ResetResult {
  * collection. Requires the write scope the storeClaim key already has.
  */
 export function resetRoom(roomId: string): Promise<ResetResult> {
-  return coreFetch<ResetResult>("/v1/forget", {
-    method: "POST",
-    body: JSON.stringify({ tenant_id: roomTenant(roomId), access_level: "write", hard: true }),
-  });
+  return memory().forget({
+    tenant_id: roomTenant(roomId),
+    access_level: "write",
+    hard: true,
+  }) as Promise<ResetResult>;
 }
 
 // ── Consolidation passes (the campaign's "reconcile" phase, §9/§13) ─────────
 function consolidateCtx(roomId: string) {
-  return { tenant_id: roomTenant(roomId), agent_id: "synthesis", access_level: "write" };
+  return { tenant_id: roomTenant(roomId), agent_id: "synthesis" };
 }
 
 /** Recompute PageRank salience over the Room's entities (§9). */
-export function salience(roomId: string): Promise<{ entities: number }> {
-  return coreFetch("/v1/salience", {
-    method: "POST",
-    body: JSON.stringify({ ctx: consolidateCtx(roomId) }),
-  });
+export function salience(roomId: string): Promise<{ entities?: number }> {
+  return memory().salience({ ctx: consolidateCtx(roomId) });
 }
 
 /** Recompute label-propagation communities — clusters related parties (§9/§13). */
-export function community(roomId: string): Promise<{ entities: number; communities: number }> {
-  return coreFetch("/v1/community", {
-    method: "POST",
-    body: JSON.stringify({ ctx: consolidateCtx(roomId) }),
-  });
+export function community(roomId: string): Promise<{ entities?: number; communities?: number }> {
+  return memory().community({ ctx: consolidateCtx(roomId) });
 }
 
 /** Run Dream-State consolidation — confirm conflicts, distil summaries (§13). */
 export function dream(roomId: string): Promise<unknown> {
-  return coreFetch("/v1/dream", {
-    method: "POST",
-    body: JSON.stringify({ ctx: consolidateCtx(roomId) }),
-  });
+  return memory().dream({ ctx: consolidateCtx(roomId) });
 }
