@@ -813,6 +813,10 @@ Regex (keys/tokens/SSN/PAN) + Haiku pass for complex PII (full mode). Episodes s
   secret-named fields are replaced outright.
 - **Idempotency key:** hashes the regex-redacted text in both modes, so the id returned at
   enqueue matches the stored one and doesn't change with the model pass's wording.
+- **Names are a separate choice:** `REDACT_NAMES=false` keeps names in the full-mode model
+  pass, because anonymized text has no people for entity extraction. Secrets, e-mail
+  addresses, card and social security numbers, postal addresses and phones are still
+  redacted. On by default.
 - **Limits:** the regex pass has no name, address or phone patterns. Operator notes in ops.md.
 
 ### Embedding Security

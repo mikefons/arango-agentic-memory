@@ -196,7 +196,7 @@ changing its model, version or `reembedded_at` is not noticed until restart); co
 `WRITE_WORKER_CONCURRENCY` (1; see Parallel agent groups below); connections:
 `ARANGO_POOL_SIZE` (16; database connections leased to concurrent requests, the same again
 for the `arango` write queue, and up to the same again for running retrieval arms in parallel when
-the vector index is on; further requests wait for one); security: `REDACT_PII` (`true`), `API_KEYS` (unset = auth
+the vector index is on; further requests wait for one); security: `REDACT_PII` (`true`), `REDACT_NAMES` (`true`), `API_KEYS` (unset = auth
 open), `OIDC_ISSUER` (unset = JWT off; see Authentication below), `MAX_REQUEST_BYTES`
 (1 MiB), `RATE_LIMIT_PER_MINUTE` (0 = off); scaling: `REDIS_URL` (unset = per-instance
 limiter + cache; see Optional shared layer).
@@ -683,6 +683,11 @@ the `store_p50` column should stay roughly flat instead of climbing.
     memory text when the write commits. Until then the queue holds the pattern-redacted text,
     and a dead letter keeps it. The model pass covers `store()` only, not tool arguments,
     seeds or `store_many`.
+  - **Keeping names:** replacing names also removes people from the memory graph. Set
+    `REDACT_NAMES=false` to have the model pass keep names of people and organizations while
+    still replacing addresses and phone numbers; the pattern pass is unchanged. It is the
+    model that follows the instruction, so neither behaviour is guaranteed. Lite mode has no
+    model pass and keeps names either way. Text already stored is not rewritten.
   - CrewAI record `metadata`, `categories` and `scope` are stored as given.
   - Rows written before a pattern existed are not rewritten.
 - **Right to be forgotten** — `POST /v1/forget`: soft delete, or `"hard": true` to delete

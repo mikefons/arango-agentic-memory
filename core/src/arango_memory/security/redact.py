@@ -3,7 +3,8 @@
 Redacted text is what gets persisted. A deterministic regex pass (on unless
 `REDACT_PII=false`) handles structured secrets and PII, and runs before a write is
 queued; in full mode an additional generator pass at commit catches contextual PII
-(names, addresses, phone numbers), which the regex pass does not. Patterns are
+(names, addresses, phone numbers), which the regex pass does not. `REDACT_NAMES=false`
+keeps names in that pass, so people stay in the memory graph. Patterns are
 deliberately specific so ordinary prose and numbers pass through untouched.
 """
 
@@ -12,6 +13,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from ..config import settings
 from ..generation import Generator
 
 # (compiled pattern, placeholder). Order matters: whole blocks and credentials first (an
@@ -87,6 +89,11 @@ _LLM_SYSTEM = (
     "replacing each with a [REDACTED_PII] placeholder. Return ONLY the redacted "
     "text, preserving everything else verbatim."
 )
+_LLM_SYSTEM_KEEP_NAMES = (
+    "Redact addresses and phone numbers from the text by replacing each with a "
+    "[REDACTED_PII] placeholder. Keep names of people and organizations as written. "
+    "Return ONLY the redacted text, preserving everything else verbatim."
+)
 
 
 def redact_regex(text: str) -> str:
@@ -120,10 +127,12 @@ def redact_value(value: Any, *, secret: bool = False, depth: int = 0) -> Any:
 
 
 def redact(text: str, *, mode: str = "lite", generator: Generator | None = None) -> str:
-    """Redact PII. Regex always; full mode adds a generator pass for contextual PII."""
+    """Redact PII. Regex always; full mode adds a generator pass for contextual PII
+    (names only while `redact_names` is on)."""
     redacted = redact_regex(text)
     if mode == "full" and generator is not None:
-        out = generator.complete(redacted, system=_LLM_SYSTEM).strip()
+        system = _LLM_SYSTEM if settings.redact_names else _LLM_SYSTEM_KEEP_NAMES
+        out = generator.complete(redacted, system=system).strip()
         if out:
             redacted = out
     return redacted

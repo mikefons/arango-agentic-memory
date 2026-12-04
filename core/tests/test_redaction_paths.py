@@ -21,7 +21,7 @@ from arango_memory.ingest.procedural import record_step
 from arango_memory.ingest.queue import ArangoQueue, StepIntent, WriteIntent
 from arango_memory.ingest.store import store
 from arango_memory.ingest.worker import WriteWorker
-from arango_memory.security import redact_regex, redact_value
+from arango_memory.security import redact, redact_regex, redact_value
 
 _BODY = "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0"
 _KEY = "sk-" + "proj-" + _BODY
@@ -195,3 +195,26 @@ def test_direct_step_writes_are_redacted(db: StandardDatabase) -> None:
 def test_seeded_entity_names_are_redacted(db: StandardDatabase) -> None:
     seed(db, profile={"preferences": [f"deploy with {_KEY}"]}, tenant_id="t", agent_id="a")
     assert _KEY not in str([e["name"] for e in db.collection("entities").all()])
+
+
+class _PromptRecorder(FakeGenerator):
+    system: str | None = None
+
+    def complete(self, prompt: str, *, system: str | None = None) -> str:
+        self.system = system
+        return prompt
+
+
+@pytest.mark.parametrize("redact_names", [True, False])
+def test_names_are_a_separate_choice_from_secrets(
+    monkeypatch: pytest.MonkeyPatch, redact_names: bool
+) -> None:
+    monkeypatch.setattr(settings, "redact_names", redact_names)
+    generator = _PromptRecorder()
+    out = redact("Ada's password is in postgres://ada:hunter2@db", mode="full",
+                 generator=generator)
+    assert "hunter2" not in out and "Ada" in out  # secrets go regardless
+    assert generator.system is not None
+    assert ("Redact personal data (names" in generator.system) is redact_names
+    assert ("Keep names" in generator.system) is not redact_names
+    assert "phone numbers" in generator.system
