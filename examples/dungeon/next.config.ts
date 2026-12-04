@@ -1,8 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // The adapter is a workspace package consumed via a file: dependency.
-  transpilePackages: ["@arango-memory/vercel"],
+  // The adapter and client are repository packages consumed via file: dependencies.
+  transpilePackages: ["@arango-memory/vercel", "@arango-memory/client"],
 };
 
 export default nextConfig;

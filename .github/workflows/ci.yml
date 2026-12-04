@@ -102,6 +102,7 @@ jobs:
           cache: npm
           cache-dependency-path: |
             packages/vercel/package-lock.json
+            packages/client/package-lock.json
             examples/dungeon/package-lock.json
 
       # The dungeon consumes @arango-memory/vercel via a file: dependency, so its
@@ -130,10 +131,12 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: examples/diligence-room/package-lock.json
+          cache-dependency-path: |
+            packages/client/package-lock.json
+            examples/diligence-room/package-lock.json
 
-      # The Due-Diligence Room is a standalone app (no @arango-memory/vercel dependency);
-      # it talks to the core over plain HTTP. Kept separate from the dungeon so neither
+      # The Due-Diligence Room talks to the core through @arango-memory/client (built by its
+      # prebuild script), not the AI SDK adapter. Kept separate from the dungeon so neither
       # can break the other (docs/DILIGENCE.md — parallel development & isolation).
       - name: Install, build, type-check, test (diligence-room)
         working-directory: examples/diligence-room
