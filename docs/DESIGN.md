@@ -2759,8 +2759,9 @@ Decisions about how the project is built, tested, and kept safe.
 ### Locked image builds
 The image runs `uv sync --locked` against `core/uv.lock`, the same versions CI tests, so a
 new upstream release cannot break a deploy. The cost: dependency updates and security patches
-reach the image only when the lock is updated (`uv lock --upgrade-package <name>`), which is
-done by hand. `pip install arango-memory` still resolves within the ranges in
+reach the image only when the lock is updated. Dependabot (`.github/dependabot.yml`) proposes
+those updates weekly for the Python and npm locks, the base image and the Actions; ranges in
+the manifests and major npm upgrades stay manual. `pip install arango-memory` still resolves within the ranges in
 `pyproject.toml`; the `mcp-floor` smoke is the CI check that installs without the lock.
 
 ### Dev venv relocation (resolved)
