@@ -25,10 +25,10 @@ jobs:
     name: Python core — build, SBOM, scan, (gated) publish
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
 
@@ -58,7 +58,7 @@ jobs:
           artifact-name: sbom-core.cdx.json
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: core-dist
           path: core/dist/*
@@ -79,9 +79,9 @@ jobs:
       run:
         working-directory: packages/vercel
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
@@ -109,7 +109,7 @@ jobs:
           artifact-name: sbom-adapter.cdx.json
 
       - name: Upload tarball
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: adapter-tarball
           path: packages/vercel/*.tgz
@@ -133,9 +133,9 @@ jobs:
       run:
         working-directory: packages/client
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
@@ -164,7 +164,7 @@ jobs:
           artifact-name: sbom-client.cdx.json
 
       - name: Upload tarball
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: client-tarball
           path: packages/client/*.tgz
@@ -195,7 +195,7 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build image
         run: docker build -t arango-memory-core:${{ github.ref_name }} -f core/Dockerfile core
