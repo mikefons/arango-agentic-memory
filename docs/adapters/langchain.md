@@ -28,7 +28,7 @@ history.add_message(HumanMessage(content="I prefer dark mode"))
 history.messages   # rebuilt from the core, in order
 
 # 3) LangGraph nodes — recall (retrieve+inject a [MEMORY CONTEXT] SystemMessage)
-#    and remember (store turns + capture tool-call/ToolMessage pairs as steps).
+#    and remember (store the current turn + capture tool-call/ToolMessage pairs as steps).
 node = ArangoMemoryNode(db, tenant_id="acme", agent_id="a", mode="full")
 graph.add_node("prime", node.prime)     # task briefing for an agent picking up a job
 graph.add_node("recall", node.recall)
@@ -45,8 +45,12 @@ graph.add_node("remember", node.remember)
   anything is written. As on `/v1/store`, repeating a turn keeps the first value.
 
 ## Notes
-- `prime` and `recall` each add a new memory `SystemMessage`; with a checkpointer, earlier
-  blocks stay in the state.
+- `prime` and `recall` each keep one memory `SystemMessage` in the state. With
+  `MessagesState` (the `add_messages` reducer) a later turn replaces it, and removes it when
+  nothing is found. Blocks saved in a checkpoint by an earlier release are left as they are.
+- `remember` stores the current turn only: the latest human message and what follows it,
+  with that turn's tool calls. Run it at the end of every turn. To import an existing
+  transcript, use `ArangoChatMessageHistory.add_messages`.
 - The modern surface replaces the deprecated LangChain `BaseMemory`.
 - `ArangoMemoryNode.recall` / `.remember` are plain callables — usable as
   `StateGraph` nodes (the module depends only on `langchain-core`; bring your own

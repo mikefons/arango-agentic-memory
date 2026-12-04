@@ -7,11 +7,14 @@ default Fake providers (keyless/deterministic), plus a live LangGraph StateGraph
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
 
 import pytest
 from arango.database import StandardDatabase
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.graph.message import add_messages
 
 from arango_memory.ingest.procedural import get_steps
 from arango_memory.langchain import (
@@ -253,3 +256,69 @@ def test_invalid_event_time_writes_nothing(db: StandardDatabase) -> None:
     with pytest.raises(ValueError, match="ISO 8601"):
         ArangoMemoryNode(db, tenant_id="lc15", agent_id="a").remember({"messages": messages})
     assert _event_times(db, "lc15") == []
+
+
+# ── repeated turns in one checkpointed thread ─────────────
+def _chat_app(node: ArangoMemoryNode) -> Any:
+    def agent(state: MessagesState) -> dict[str, object]:
+        return {"messages": [AIMessage(content=f"reply {len(state['messages'])}")]}
+
+    graph = StateGraph(MessagesState)
+    graph.add_node("prime", node.prime)
+    graph.add_node("recall", node.recall)
+    graph.add_node("agent", agent)
+    graph.add_node("remember", node.remember)
+    graph.add_edge(START, "prime")
+    graph.add_edge("prime", "recall")
+    graph.add_edge("recall", "agent")
+    graph.add_edge("agent", "remember")
+    graph.add_edge("remember", END)
+    return graph.compile(checkpointer=InMemorySaver())
+
+
+def test_memory_blocks_are_replaced_across_turns(
+    db: StandardDatabase, wait_for_searchable: Callable[..., RetrieveResult]
+) -> None:
+    ArangoChatMessageHistory(db, tenant_id="lc16", agent_id="a", session_id="old").add_message(
+        HumanMessage(content="The harbour office closes at noon")
+    )
+    wait_for_searchable(db, query="harbour office", tenant_id="lc16", agent_id="a")
+    app = _chat_app(ArangoMemoryNode(db, tenant_id="lc16", agent_id="a", session_id="s"))
+    config = {"configurable": {"thread_id": "t"}}
+    app.invoke({"messages": [HumanMessage(content="when does the harbour office close?")]}, config)
+    out = app.invoke({"messages": [HumanMessage(content="harbour office hours?")]}, config)
+    blocks = [m for m in out["messages"] if isinstance(m, SystemMessage)]
+    assert len(blocks) == 2  # one briefing (prime), one recall — not one per turn
+
+
+def test_stale_memory_block_is_removed(db: StandardDatabase) -> None:
+    node = ArangoMemoryNode(db, tenant_id="lc17", agent_id="a")  # nothing stored
+    stale = SystemMessage(content="[MEMORY CONTEXT]\nold", id="arango-memory:recall:lc17:a")
+    state = [HumanMessage(content="anything?", id="h"), stale]
+    assert add_messages(state, node.recall({"messages": state})["messages"]) == state[:1]
+    assert node.recall({"messages": state[:1]}) == {}
+
+
+def test_remember_stores_only_the_current_turn(db: StandardDatabase) -> None:
+    node = ArangoMemoryNode(db, tenant_id="lc18", agent_id="a", session_id="s")
+    first = [HumanMessage(content="first question"), AIMessage(content="first answer")]
+    node.remember(
+        {"messages": [*first, HumanMessage(content="second question"),
+                      AIMessage(content="second answer")]}
+    )
+    stored = db.aql.execute("FOR m IN memories FILTER m.tenant_id == 'lc18' RETURN m.text")
+    assert sorted(stored) == ["second answer", "second question"]
+
+
+def test_restarted_node_does_not_recount_earlier_tool_calls(db: StandardDatabase) -> None:
+    turn_one = [
+        HumanMessage(content="look it up"),
+        AIMessage(content="", tool_calls=[{"name": "lookup", "args": {}, "id": "r1"}]),
+        ToolMessage(content="ok", tool_call_id="r1"),
+    ]
+    ArangoMemoryNode(db, tenant_id="lc19", agent_id="a").remember({"messages": turn_one})
+    ArangoMemoryNode(db, tenant_id="lc19", agent_id="a").remember(
+        {"messages": [*turn_one, HumanMessage(content="thanks")]}
+    )
+    step = next(s for s in get_steps(db, tenant_id="lc19", agent_id="a"))
+    assert step["use_count"] == 1

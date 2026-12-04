@@ -5,9 +5,11 @@ Graph nodes that mirror the Vercel adapter's middleware (§20):
 - `prime(state)`   — like `recall`, but injects a task briefing (history, key
   entities, prior tool runs) for an agent picking up a job.
 - `recall(state)`  — retrieve relevant memory for the latest human turn and
-  inject it as a single `SystemMessage`.
-- `remember(state)` — durably store the latest human/AI turns and capture
-  completed tool calls as procedural memory, pairing each AI `tool_call` with
+  inject it as a single `SystemMessage`. Each node keeps one block in the state:
+  a later turn replaces it, and removes it when nothing is found.
+- `remember(state)` — durably store the current turn (the latest human message and
+  what follows it) and capture its completed tool calls
+  as procedural memory, pairing each AI `tool_call` with
   its `ToolMessage` result and chaining them via `prev_step_key` (§11).
 
 Both degrade quietly: the core's `retrieve()` already swallows faults, and
@@ -21,7 +23,13 @@ from __future__ import annotations
 from typing import Any
 
 from arango.database import StandardDatabase
-from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    RemoveMessage,
+    SystemMessage,
+    ToolMessage,
+)
 
 from ..embedding import Embedder
 from ..generation import Generator
@@ -90,7 +98,7 @@ class ArangoMemoryNode:
             embedder=self.embedder,
             generator=self.generator,
         )
-        return _memory_update(result.context)
+        return self._memory_update("recall", messages, result.context)
 
     # ── prime: task briefing + inject ─────────────────────────
     def prime(self, state: dict[str, Any]) -> dict[str, Any]:
@@ -110,11 +118,23 @@ class ArangoMemoryNode:
             embedder=self.embedder,
             generator=self.generator,
         )
-        return _memory_update(result.context)
+        return self._memory_update("prime", messages, result.context)
+
+    def _memory_update(
+        self, kind: str, messages: list[BaseMessage], context: str
+    ) -> dict[str, Any]:
+        # A fixed id makes the `add_messages` reducer replace the block instead of appending.
+        block_id = f"arango-memory:{kind}:{self.tenant_id}:{self.agent_id}"
+        if context:
+            return {"messages": [SystemMessage(content=f"{_MEMORY_TAG}\n{context}", id=block_id)]}
+        if any(m.id == block_id for m in messages):
+            return {"messages": [RemoveMessage(id=block_id)]}
+        return {}
 
     # ── remember: store turns + capture tool steps ────────────
     def remember(self, state: dict[str, Any]) -> dict[str, Any]:
-        messages: list[BaseMessage] = state.get("messages", [])
+        # Earlier turns were handled by earlier calls (a checkpointed state holds them all).
+        messages = _current_turn(state.get("messages", []))
         event_times = [event_time_of(m) for m in messages]  # validate before any write
         for message, event_time in zip(messages, event_times, strict=True):
             if _is_memory_block(message):
@@ -164,10 +184,12 @@ class ArangoMemoryNode:
                 )
 
 
-def _memory_update(context: str) -> dict[str, Any]:
-    if not context:
-        return {}
-    return {"messages": [SystemMessage(content=f"{_MEMORY_TAG}\n{context}")]}
+def _current_turn(messages: list[BaseMessage]) -> list[BaseMessage]:
+    """The latest human message and everything after it (all of them if there is none)."""
+    for index in range(len(messages) - 1, -1, -1):
+        if messages[index].type == "human":
+            return messages[index:]
+    return messages
 
 
 def _is_memory_block(message: BaseMessage) -> bool:
