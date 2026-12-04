@@ -7,12 +7,15 @@ cache is an ops concern for later.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 from ..config import settings
 from ..embedding import Embedder
 from ..generation import Generator
 from ..telemetry import metrics
+
+logger = logging.getLogger("arango_memory")
 
 _HYDE_SYSTEM = (
     "Generate a concise, plausible answer to the user's question as if recalling it "
@@ -86,13 +89,21 @@ def should_skip_retrieval(
     `adaptive_gate=false` it never skips and makes no call, which is what you want when
     every turn needs memory (QA/eval workloads), or when a wrong SKIP is more expensive
     than the retrieval it saves: a skip returns an empty result, so a false SKIP is an
-    unrecoverable miss.
+    unrecoverable miss. For the same reason a failed gate call never skips.
     """
     if not settings.adaptive_gate:
         return False
     if cache is not None and (cached := cache.get_gate(query)) is not None:
         return cached
-    verdict = generator.complete(query, system=_GATE_SYSTEM).strip().upper()
+    try:
+        verdict = generator.complete(query, system=_GATE_SYSTEM).strip().upper()
+    except Exception as exc:  # noqa: BLE001 — §15: gate down → retrieve; not cached
+        metrics.emit("degraded", op="retrieve", reason=type(exc).__name__)
+        logger.warning(
+            "gate failed; retrieving",
+            extra={"reason": type(exc).__name__, "detail": str(exc)},
+        )
+        return False
     skip = verdict.startswith("SKIP")
     if cache is not None:
         cache.set_gate(query, skip)

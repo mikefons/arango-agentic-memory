@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 import threading
 import time
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -205,12 +205,22 @@ class MemoryMetrics:
 
     def __init__(self) -> None:
         self._handlers: dict[str, list[Handler]] = {}
+        self._degraded: Counter[str] = Counter()
+        self._lock = threading.Lock()
+
+    def degraded_counts(self) -> dict[str, int]:
+        """Fallbacks per operation since the process started (shown on `/health`)."""
+        with self._lock:
+            return dict(self._degraded)
 
     def on(self, event: str, handler: Handler) -> None:
         self._handlers.setdefault(event, []).append(handler)
 
     def emit(self, event: str, **payload: Any) -> None:
         _meters.record(event, payload)
+        if event == "degraded":
+            with self._lock:
+                self._degraded[str(payload.get("op", "unknown"))] += 1
         for handler in self._handlers.get(event, ()):
             handler(**payload)
 

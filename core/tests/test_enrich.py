@@ -5,6 +5,7 @@ from __future__ import annotations
 from arango_memory.embedding import FakeEmbedder
 from arango_memory.generation import FakeGenerator
 from arango_memory.retrieve.enrich import QueryCache, hyde, should_skip_retrieval
+from arango_memory.telemetry import metrics
 
 
 def test_gate_skip_vs_retrieve() -> None:
@@ -16,6 +17,19 @@ def test_gate_skip_vs_retrieve() -> None:
 
 def test_gate_default_retrieves() -> None:
     assert should_skip_retrieval("q", generator=FakeGenerator()) is False
+
+
+def test_gate_failure_retrieves_counts_and_is_not_cached() -> None:
+    def boom(prompt: str, system: str | None) -> str:
+        raise RuntimeError("401")
+
+    cache = QueryCache()
+    before = metrics.degraded_counts().get("retrieve", 0)
+    assert should_skip_retrieval("q", generator=FakeGenerator(handler=boom), cache=cache) is False
+    assert metrics.degraded_counts()["retrieve"] == before + 1
+    # The next call asks again, so a recovered provider is used at once.
+    skip = FakeGenerator(handler=lambda p, s: "SKIP")
+    assert should_skip_retrieval("q", generator=skip, cache=cache) is True
 
 
 def test_gate_disabled_never_skips_and_makes_no_llm_call(monkeypatch) -> None:  # type: ignore[no-untyped-def]

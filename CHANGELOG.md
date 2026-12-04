@@ -12,7 +12,14 @@ repository.
 
 ## [Unreleased]
 
+### Fixed
+
+- In `full` mode, a failed adaptive-gate call (a rejected key, a provider outage) now retrieves
+  instead of returning no memories.
+
 ### Added
+
+- `/health` reports `degraded`: how often each operation has fallen back since the process started.
 
 - **TypeScript client** (`@arango-memory/client`, published from the next release): one typed
   method per route, types generated from the core's OpenAPI schema, a deadline on every call and one error type.
