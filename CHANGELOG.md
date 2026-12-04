@@ -12,17 +12,11 @@ repository.
 
 ## [Unreleased]
 
-### Fixed
-
-- In `full` mode, a failed adaptive-gate call (a rejected key, a provider outage) now retrieves
-  instead of returning no memories.
+## [0.2.0] — 2026-12-04
 
 ### Added
 
-- The docs mark the off-by-default, unproven features as experimental.
-- `/health` reports `degraded`: how often each operation has fallen back since the process started.
-
-- **TypeScript client** (`@arango-memory/client`, published from the next release): one typed
+- **TypeScript client** (`@arango-memory/client`, first published in this release): one typed
   method per route, types generated from the core's OpenAPI schema, a deadline on every call and one error type.
 - **`POST /v1/decay`** runs the decay sweep for the caller's tenant, with `dry_run` to preview.
   It needs write access (`consolidate` for agent-bound keys); the rate and floor stay server
@@ -41,6 +35,16 @@ repository.
   asserts in `X-On-Behalf-Of-Tenant` / `-Scope` / `-Agents`, capped by the key's tenant (or `"*"`),
   scope and agents. A delegate that asserts nothing, or a non-delegate credential sending those
   headers, gets `403`.
+- `/health` reports `degraded`: how often each operation has fallen back since the process started.
+
+### Fixed
+
+- In `full` mode, a failed adaptive-gate call (a rejected key, a provider outage) now retrieves
+  instead of returning no memories.
+
+### Documentation
+
+- The off-by-default, unproven features are marked as experimental.
 
 ## [0.1.0] — 2026-12-03
 
@@ -694,4 +698,5 @@ The core image is published for `linux/amd64` and `linux/arm64`.
 - **`core/.dockerignore`** keeps `.env`, benchmark data, and caches out of the Docker build context, so
   a future broad `COPY` can't bake secrets into a published image.
 
+[0.2.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.2.0
 [0.1.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.1.0
