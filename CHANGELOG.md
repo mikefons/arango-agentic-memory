@@ -19,6 +19,13 @@ repository.
   A tool call the user denied is recorded as a failure.
 - The demos and the reference agent run on AI SDK 7.
 
+### Fixed
+
+- `@arango-memory/vercel` no longer re-sends earlier turns' tool calls when it is created per
+  request, which inflated step use counts. It now records only the current turn's results. A
+  result no later model call sees (the turn stopped at its step limit) is not recorded, and
+  step-to-step links stay within a turn unless the adapter is reused.
+
 ## [0.2.0] — 2026-12-04
 
 ### Added

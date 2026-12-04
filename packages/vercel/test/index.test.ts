@@ -163,6 +163,28 @@ describe('wrapGenerate (store + tool capture)', () => {
   });
 });
 
+describe('tool capture with an adapter created per request', () => {
+  const turn = (i: number) => [
+    ...userPrompt(`turn ${i}`),
+    { role: 'assistant', content: [{ type: 'tool-call', toolCallId: `tc${i}`, toolName: `tool${i}`, input: {} }] },
+    { role: 'tool', content: [{ type: 'tool-result', toolCallId: `tc${i}`, toolName: `tool${i}`, output: { type: 'json', value: {} } }] },
+  ];
+
+  it('does not re-send the tool calls of earlier turns', async () => {
+    const m = mockFetch({
+      '/v1/store': () => ({ ok: true, json: async () => ({}) }),
+      '/v1/step': () => ({ ok: true, json: async () => ({ step_id: 'S' }) }),
+    });
+    const history: unknown[] = [];
+    for (const i of [1, 2, 3]) {
+      history.push(...turn(i));
+      const mw = arangoMemory({ ...OPTS, syncWrites: true });
+      await mw.wrapGenerate!({ doGenerate: async () => ({}) as any, params: { prompt: history } as any, model: {} as any });
+    }
+    expect(m.of('/v1/step').map((s) => s.body.tool_name)).toEqual(['tool1', 'tool2', 'tool3']);
+  });
+});
+
 describe('captureResponses (MA-4 — store the model output)', () => {
   it('stores the assistant response as a second turn', async () => {
     const m = mockFetch({ '/v1/store': () => ({ ok: true, json: async () => ({}) }) });

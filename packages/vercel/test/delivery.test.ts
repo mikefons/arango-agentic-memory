@@ -202,7 +202,7 @@ describe('failures are reported', () => {
       .toEqual(['step timeout', 'store timeout', 'store timeout']);
   });
 
-  it('a failed step stops the batch, and the rest go with a later turn', async () => {
+  it('a failed step stops the batch, and the rest go with a later call', async () => {
     let down = true;
     const tools: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: Init) => {

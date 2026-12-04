@@ -2362,7 +2362,7 @@ CI-friendly, keyless regression gate (`arango_memory/sim/`). Delivered:
 
 #### Step 3.5b — Reference app + adapter tool-trace capture ✅ DONE
 Adapter procedural capture + a runnable reference agent. Delivered:
-- **Adapter** (`@arango-memory/vercel`): captures completed tool calls — pairs `tool-call` + `tool-result` parts from the prompt history (deduped by `toolCallId`, chained via `prev_step_key`) → `POST /v1/step`; outcome from the result output type (`error-*` → failure). Best-effort/non-blocking; one-turn lag is inherent to the LanguageModel middleware layer.
+- **Adapter** (`@arango-memory/vercel`): captures completed tool calls — pairs `tool-call` + `tool-result` parts from the current turn of the prompt (deduped by `toolCallId`, chained via `prev_step_key`) → `POST /v1/step`; outcome from the result output type (`error-*` → failure). Best-effort/non-blocking; one-call lag is inherent to the LanguageModel middleware layer.
 - **vitest** unit tests (mocked fetch + fake model): retrieve/inject, memory-less degradation, store, tool capture (success/failure, dedup, chaining).
 - **CI**: new `adapter` job (typecheck + build + test) alongside `core`.
 - **`examples/vercel-agent/`**: a minimal `generateText` loop wrapping `arangoMemory` with a `weather` tool — the manual/nightly end-to-end check (adapter → core → ArangoDB), typechecked against `ai@7` + `@ai-sdk/anthropic@4`. Closes the Step 0 deferred live-turn item.

@@ -88,10 +88,13 @@ Neither helper throws. `prime` returns an empty briefing on a fault or after
   `error`. Neither fails the turn, with or without `syncWrites`. A write that timed out
   may still commit. `error` is the raw exception, so check what it holds before logging
   it. Without callbacks, failures are silent.
-- **Tool capture:** pairs `tool-call` + `tool-result` parts from the prompt history
-  (deduped by `toolCallId`, chained via `prev_step_key`) → `POST /v1/step`. A
-  LanguageModel middleware only sees a tool's outcome on the *next* turn, so there's
-  an inherent one-turn lag. After a failed step the rest of that turn's steps are left
-  for a later turn; the failed one is not sent again by the same middleware instance.
+- **Tool capture:** pairs `tool-call` + `tool-result` parts from the current turn (after
+  the last user message), deduped by `toolCallId` and chained via `prev_step_key`
+  → `POST /v1/step`. A LanguageModel middleware only sees a tool's outcome on the *next*
+  model call, so there's an inherent one-call lag. After a failed step the rest are left
+  for a later call in that turn; the failed one is not sent again by the same middleware
+  instance. Earlier turns are not re-read, so an adapter built per request does not re-send
+  them. A result no later call sees (the turn stopped at its step limit) is not recorded,
+  and `prev_step_key` links cross turns only when one adapter instance is reused.
 - Reference app: [`examples/dungeon`](../../examples/dungeon) (and the minimal
   `examples/vercel-agent`).
