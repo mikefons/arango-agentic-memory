@@ -817,6 +817,9 @@ Regex (keys/tokens/SSN/PAN) + Haiku pass for complex PII (full mode). Episodes s
   pass, because anonymized text has no people for entity extraction. Secrets, e-mail
   addresses, card and social security numbers, postal addresses and phones are still
   redacted. On by default.
+- **The model pass never shortens by cut-off:** its reply replaces the text, so long text goes
+  in pieces with an output budget above their size, and a reply that stops at the limit fails
+  the write rather than being stored (or falling back to text that still has names).
 - **Limits:** the regex pass has no name, address or phone patterns. Operator notes in ops.md.
 
 ### Embedding Security

@@ -683,6 +683,8 @@ the `store_p50` column should stay roughly flat instead of climbing.
     memory text when the write commits. Until then the queue holds the pattern-redacted text,
     and a dead letter keeps it. The model pass covers `store()` only, not tool arguments,
     seeds or `store_many`.
+  - Long text goes to the model in pieces of 6,000 characters. If a reply is still cut off,
+    the write fails (and is retried, then dead-lettered) rather than storing partial text.
   - **Keeping names:** replacing names also removes people from the memory graph. Set
     `REDACT_NAMES=false` to have the model pass keep names of people and organizations while
     still replacing addresses and phone numbers; the pattern pass is unchanged. It is the

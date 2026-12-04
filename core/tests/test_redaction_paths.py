@@ -7,6 +7,7 @@ would flag. None of them is real.
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -15,7 +16,7 @@ from arango.database import StandardDatabase
 from arango_memory.config import settings
 from arango_memory.embedding import FakeEmbedder
 from arango_memory.entity_api import seed
-from arango_memory.generation import FakeGenerator
+from arango_memory.generation import AnthropicGenerator, Completion, FakeGenerator
 from arango_memory.ingest.extract import FakeExtractor
 from arango_memory.ingest.procedural import record_step
 from arango_memory.ingest.queue import ArangoQueue, StepIntent, WriteIntent
@@ -200,7 +201,7 @@ def test_seeded_entity_names_are_redacted(db: StandardDatabase) -> None:
 class _PromptRecorder(FakeGenerator):
     system: str | None = None
 
-    def complete(self, prompt: str, *, system: str | None = None) -> str:
+    def complete(self, prompt: str, *, system: str | None = None, max_tokens: int = 512) -> str:
         self.system = system
         return prompt
 
@@ -218,3 +219,53 @@ def test_names_are_a_separate_choice_from_secrets(
     assert ("Redact personal data (names" in generator.system) is redact_names
     assert ("Keep names" in generator.system) is not redact_names
     assert "phone numbers" in generator.system
+
+
+class _CappedEcho(FakeGenerator):
+    """Echoes the prompt but, like a real model, stops at `max_tokens` (one char each)."""
+
+    calls = 0
+
+    def complete(self, prompt: str, *, system: str | None = None, max_tokens: int = 512) -> str:
+        self.calls += 1
+        out = Completion(prompt[:max_tokens])
+        out.truncated = len(prompt) > max_tokens
+        return out
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["word " * 4000, "line one\n\n" + "x" * 20_000 + "\n  indented end", "短" * 9000],
+    ids=["words", "unbroken", "cjk"],
+)
+def test_long_text_survives_the_model_pass_whole(text: str) -> None:
+    generator = _CappedEcho()
+    assert redact(text, mode="full", generator=generator) == text
+    assert generator.calls > 1
+
+
+def test_cut_off_model_output_is_never_stored(db: StandardDatabase) -> None:
+    class AlwaysCutOff(FakeGenerator):
+        def complete(self, prompt: str, *, system: str | None = None,
+                     max_tokens: int = 512) -> str:
+            out = Completion("half a mem")
+            out.truncated = True
+            return out
+
+    with pytest.raises(RuntimeError, match="cut off"):
+        store(db, content="half a memory is worse than none", tenant_id="cut", agent_id="a",
+              mode="full", generator=AlwaysCutOff(), embedder=FakeEmbedder(),
+              extractor=FakeExtractor())
+    assert list(db.aql.execute("FOR m IN memories FILTER m.tenant_id == 'cut' RETURN 1")) == []
+
+
+@pytest.mark.parametrize(("stop_reason", "cut"), [("max_tokens", True), ("end_turn", False)])
+def test_anthropic_generator_reports_a_cut_off_reply(stop_reason: str, cut: bool) -> None:
+    reply = SimpleNamespace(
+        content=[SimpleNamespace(type="text", text="partial")], stop_reason=stop_reason
+    )
+    generator = AnthropicGenerator.__new__(AnthropicGenerator)
+    generator.model, generator._thinking = "m", False
+    generator._client = SimpleNamespace(messages=SimpleNamespace(create=lambda **_: reply))
+    out = generator.complete("hi")
+    assert out == "partial" and out.truncated is cut
