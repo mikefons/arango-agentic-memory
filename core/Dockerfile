@@ -15,14 +15,16 @@ RUN apt-get update && apt-get -y upgrade && rm -rf /var/lib/apt/lists/* \
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
 WORKDIR /app
-COPY pyproject.toml README.md ./
+COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 
 # The `mcp` extra lets this one image also run the MCP server over Streamable HTTP
 # (a different command; see docs/adapters/mcp.md). It adds ~9 small packages.
 # `extraction-spacy` makes EXTRACTION_PROVIDER=spacy work (the default stays `fake`, which
 # never imports it).
-RUN uv sync --no-dev --extra mcp --extra extraction-spacy
+# `--locked`: install exactly what uv.lock records (what CI tests), and fail the build if the
+# lock is out of date. A new upstream release reaches the image only through a lock update.
+RUN uv sync --locked --no-dev --extra mcp --extra extraction-spacy
 
 # spaCy's English model isn't on PyPI, so it is installed from its release, pinned by hash. Its
 # minor version must match spaCy's (bounded in pyproject.toml).

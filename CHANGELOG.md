@@ -27,6 +27,8 @@ repository.
   is a `LanguageModelV4Middleware`. Projects on AI SDK 5 stay on `@arango-memory/vercel@0.2.0`.
   A tool call the user denied is recorded as a failure.
 - The demos and the reference agent run on AI SDK 7.
+- The container image installs the versions recorded in `core/uv.lock` instead of the newest
+  ones at build time. The lock was refreshed to current releases.
 
 ### Fixed
 

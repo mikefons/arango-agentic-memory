@@ -2749,6 +2749,13 @@ Decisions about how the project is built, tested, and kept safe.
 - **TypeScript:** `pnpm`/`npm`, `tsc` strict. Adapter targets `ai@7` + `@ai-sdk/provider@4`.
 - **Containers:** Docker Compose for local ArangoDB + core sidecar.
 
+### Locked image builds
+The image runs `uv sync --locked` against `core/uv.lock`, the same versions CI tests, so a
+new upstream release cannot break a deploy. The cost: dependency updates and security patches
+reach the image only when the lock is updated (`uv lock --upgrade-package <name>`), which is
+done by hand. `pip install arango-memory` still resolves within the ranges in
+`pyproject.toml`; the `mcp-floor` smoke is the CI check that installs without the lock.
+
 ### Dev venv relocation (resolved)
 This repo lives under iCloud-synced `Documents`, which created `name 2.ext`
 conflict copies — corrupting both source files and the virtualenv (335 dup files,
