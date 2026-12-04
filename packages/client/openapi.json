@@ -914,6 +914,17 @@
           "ctx": {
             "$ref": "#/components/schemas/AccessContext"
           },
+          "event_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Time"
+          },
           "memory_type": {
             "enum": [
               "episodic",

@@ -820,6 +820,8 @@ export interface components {
             /** Content */
             content: string;
             ctx: components["schemas"]["AccessContext"];
+            /** Event Time */
+            event_time?: string | null;
             /**
              * Memory Type
              * @enum {string}

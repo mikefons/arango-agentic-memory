@@ -8,9 +8,11 @@ client lifecycle. Enrichment, lifecycle, and security land in later steps.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 from enum import Enum
 from typing import Any, Literal, cast
 
@@ -238,6 +240,11 @@ class RetrieveOptions(BaseModel):
         return v
 
 
+# YYYY-MM-DD, optionally a time and a UTC offset
+_ISO_TIME = re.compile(
+    r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})?)?", re.ASCII
+)
+
 # ── /v1/store ─────────────────────────────────────────────
 class StoreRequest(BaseModel):
     content: str
@@ -245,10 +252,27 @@ class StoreRequest(BaseModel):
     turn_index: int = 0
     source_reliability: float = 1.0
     memory_type: Literal["episodic", "working"] = "episodic"
+    # When the content happened, if not now (ISO 8601). Shown with the memory in retrieved
+    # context. Not part of the idempotency key: repeating a turn keeps the first value.
+    event_time: str | None = None
     # Read-your-writes (MA-1): commit inline + force search-view visibility before
     # responding (status "committed"), instead of the default async queue ("queued").
     # For handoff boundaries — it forces a view commit, so don't set it every turn.
     sync: bool = False
+
+    @field_validator("event_time")
+    @classmethod
+    def _event_time_is_iso(cls, v: str | None) -> str | None:
+        # The value is written into retrieved context, so nothing but a date may pass.
+        if v is None:
+            return v
+        if _ISO_TIME.fullmatch(v):
+            try:
+                datetime.fromisoformat(v)
+                return v
+            except ValueError:
+                pass
+        raise ValueError("event_time must be an ISO 8601 date or date-time")
 
 
 class StoreResponse(BaseModel):
@@ -624,6 +648,7 @@ async def store_endpoint(
         turn_index=req.turn_index,
         source_reliability=req.source_reliability,
         memory_type=req.memory_type,
+        event_time=req.event_time,
     )
     if req.sync:
         await _commit_now(request.app, intent, tenant_id=req.ctx.tenant_id, sync_view=True)
