@@ -1,0 +1,61 @@
+# The image installs from core/uv.lock and CI uses the npm lock files, so updates arrive only
+# when a lock changes. Dependabot proposes those changes weekly and CI tests each one.
+#
+# `cooldown` waits a few days before proposing a new release, so one that breaks things can be
+# pulled or patched first. It does not delay security updates.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /core
+    schedule:
+      interval: weekly
+    # Ranges in pyproject.toml are what `pip install` users get; change them by hand.
+    versioning-strategy: lockfile-only
+    cooldown:
+      default-days: 5
+    ignore:
+      # numpy 2.5's type stubs fail `mypy` while it targets Python 3.11. This also holds back
+      # a security fix released only in 2.5+, so check numpy advisories by hand.
+      - dependency-name: numpy
+        versions: [">=2.5"]
+    groups:
+      python:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directories:
+      - /packages/client
+      - /packages/vercel
+      - /examples/dungeon
+      - /examples/diligence-room
+      - /examples/vercel-agent
+    schedule:
+      interval: weekly
+    # Major upgrades (the AI SDK, for one) are deliberate work, not a lock refresh.
+    versioning-strategy: lockfile-only
+    cooldown:
+      default-days: 5
+    groups:
+      npm:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /core
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+    ignore:
+      # Moving to another Python minor is a deliberate change (see the Dockerfile).
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+    groups:
+      actions:
+        patterns: ["*"]
