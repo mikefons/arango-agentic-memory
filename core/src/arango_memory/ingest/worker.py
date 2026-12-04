@@ -89,6 +89,7 @@ def commit_intent(
             mode=settings.memory_mode,
             source_reliability=intent.source_reliability,
             memory_type=intent.memory_type,
+            event_time=intent.event_time,
         )
 
 
@@ -201,6 +202,7 @@ class WriteWorker:
                 content=c.intent.content,
                 turn_index=c.intent.turn_index,
                 source_reliability=c.intent.source_reliability,
+                event_time=c.intent.event_time,
             )
             for c in group
             if isinstance(c.intent, WriteIntent)

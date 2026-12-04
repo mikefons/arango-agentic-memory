@@ -116,3 +116,12 @@ def test_personal_assistant_recall_across_sessions(api: TestClient) -> None:
     assert any("shellfish" in h["text"] for h in recall("shellfish allergy"))
     assert any("Mira" in h["text"] for h in recall("who is Mira"))
     assert any("Berlin" in h["text"] for h in recall("Berlin move"))
+
+
+def test_store_memory_passes_event_time(api: TestClient) -> None:
+    tools.store_memory(
+        api, content="Audit closed", tenant_id="mcpt", agent_id="a", event_time="2024-01-31"
+    )
+    tools.flush_memory(api, tenant_id="mcpt", agent_id="a")
+    got = tools.search_memory(api, query="audit", tenant_id="mcpt", agent_id="a")
+    assert got["context"] == "- [2024-01-31] Audit closed"

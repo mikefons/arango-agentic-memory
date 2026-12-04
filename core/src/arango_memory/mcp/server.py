@@ -136,10 +136,15 @@ def build_server(
         return await anyio.to_thread.run_sync(functools.partial(fn, core_for(ctx), **kwargs))
 
     @server.tool()
-    async def store(content: str, tenant_id: str, agent_id: str, ctx: Ctx) -> Any:
-        """Store one turn of memory for a tenant/agent."""
+    async def store(
+        content: str, tenant_id: str, agent_id: str, ctx: Ctx, event_time: str | None = None
+    ) -> Any:
+        """Store one turn of memory for a tenant/agent.
+
+        event_time (ISO 8601 date or date-time) says when it happened, if not now."""
         return await call(
-            tools.store_memory, ctx, content=content, tenant_id=tenant_id, agent_id=agent_id
+            tools.store_memory, ctx, content=content, tenant_id=tenant_id, agent_id=agent_id,
+            event_time=event_time,
         )
 
     @server.tool()

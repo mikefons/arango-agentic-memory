@@ -19,10 +19,20 @@ class CoreClient(Protocol):
     def get(self, url: str, *, params: dict[str, Any]) -> _Response: ...
 
 
-def store_memory(client: CoreClient, *, content: str, tenant_id: str, agent_id: str) -> Any:
-    """Store one turn of memory."""
+def store_memory(
+    client: CoreClient,
+    *,
+    content: str,
+    tenant_id: str,
+    agent_id: str,
+    event_time: str | None = None,
+) -> Any:
+    """Store one turn of memory. `event_time` (ISO 8601): when it happened, if not now."""
     ctx = {"tenant_id": tenant_id, "agent_id": agent_id, "access_level": "write"}
-    return client.post("/v1/store", json={"content": content, "ctx": ctx}).json()
+    body: dict[str, Any] = {"content": content, "ctx": ctx}
+    if event_time:
+        body["event_time"] = event_time
+    return client.post("/v1/store", json=body).json()
 
 
 def search_memory(

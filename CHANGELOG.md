@@ -12,6 +12,12 @@ repository.
 
 ## [Unreleased]
 
+### Added
+
+- `/v1/store` accepts `event_time` (ISO 8601): when the content happened, if not now. It is shown
+  with the memory in retrieved context. The TypeScript client's types and the MCP `store` tool
+  take it too.
+
 ### Changed
 
 - **Breaking: `@arango-memory/vercel` now requires AI SDK 7** (`ai@^7`) and Node 22 or later; it
