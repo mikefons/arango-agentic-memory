@@ -192,7 +192,8 @@ def _model_pass(text: str, generator: Generator, system: str) -> str:
     if not body.endswith(_CLOSE):
         reply = reply.removesuffix(_CLOSE).strip()
     if not reply:
-        return text
+        # A refusal arrives as "". Storing the input would keep the names.
+        raise RuntimeError("redaction model returned nothing; the text was not stored")
     if not _only_redacts(body, reply):
         raise RuntimeError("redaction model changed more than personal data; not stored")
     start = text.index(body)
@@ -203,7 +204,7 @@ def redact(text: str, *, mode: str = "lite", generator: Generator | None = None)
     """Redact PII. Regex always; full mode adds a generator pass for contextual PII
     (names only while `redact_names` is on)."""
     redacted = redact_regex(text)
-    if mode == "full" and generator is not None:
+    if mode == "full" and generator is not None and not getattr(generator, "no_model", False):
         system = _LLM_SYSTEM if settings.redact_names else _LLM_SYSTEM_KEEP_NAMES
         redacted = "".join(_model_pass(p, generator, system) for p in _chunks(redacted))
     return redacted
