@@ -2764,6 +2764,10 @@ those updates weekly for the Python and npm locks, the base image and the Action
 the manifests and major npm upgrades stay manual. `pip install arango-memory` still resolves within the ranges in
 `pyproject.toml`; the `mcp-floor` smoke is the CI check that installs without the lock.
 
+Where a resolver may fall back to a release that is too old for this repo, a floor goes in
+`[tool.uv] constraint-dependencies`: it binds the lock and leaves the published ranges alone.
+`crewai>=1.15` is the first (the legacy shim keeps `crewai<1.10` open to users).
+
 ### Dev venv relocation (resolved)
 This repo lives under iCloud-synced `Documents`, which created `name 2.ext`
 conflict copies — corrupting both source files and the virtualenv (335 dup files,

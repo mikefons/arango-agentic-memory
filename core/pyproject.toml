@@ -121,3 +121,9 @@ testpaths = ["tests"]
 # Import the package from src directly — robust regardless of editable-install
 # state (uv's editable .pth for src-layout can be flaky across re-syncs).
 pythonpath = ["src"]
+
+[tool.uv]
+# Resolver floor for this repo's lock only, not published metadata (the legacy shim still
+# supports crewai<1.10). Without it a lock upgrade can fall back to an old crewai that has no
+# unified-memory backend.
+constraint-dependencies = ["crewai>=1.15; python_version < '3.14'"]
