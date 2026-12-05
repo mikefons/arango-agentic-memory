@@ -12,6 +12,12 @@ repository.
 
 ## [Unreleased]
 
+### Fixed
+
+- Full mode's model redaction pass could change what was stored: a memory that was a question
+  or a request could be answered, or lose its opening. The text is now sent as data, and a
+  reply that does more than replace short spans fails the write. Lite mode was not affected.
+
 ## [0.3.0] — 2026-12-04
 
 ### Added

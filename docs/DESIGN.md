@@ -820,6 +820,10 @@ Regex (keys/tokens/SSN/PAN) + Haiku pass for complex PII (full mode). Episodes s
 - **The model pass never shortens by cut-off:** its reply replaces the text, so long text goes
   in pieces with an output budget above their size, and a reply that stops at the limit fails
   the write rather than being stored (or falling back to text that still has names).
+- **The model pass only redacts:** the text is sent as tagged data, not as a message to the
+  model, which would otherwise answer a stored question or follow a stored request. The reply
+  must be the input with short spans replaced by `[REDACTED_PII]` (spacing aside), or the
+  write fails. The check cannot tell whether a replaced span was really personal data.
 - **Limits:** the regex pass has no name, address or phone patterns. Operator notes in ops.md.
 
 ### Embedding Security
