@@ -4,8 +4,9 @@ Redacted text is what gets persisted. A deterministic regex pass (on unless
 `REDACT_PII=false`) handles structured secrets and PII, and runs before a write is
 queued; in full mode an additional generator pass at commit catches contextual PII
 (people's names, addresses, phone numbers), which the regex pass does not; organization
-names are kept. `REDACT_NAMES=false` keeps people's names too, so people stay in the graph. Patterns are
-deliberately specific so ordinary prose and numbers pass through untouched.
+names are kept. `REDACT_NAMES=false` keeps people's names too, so people stay in the
+graph. Patterns are deliberately specific so ordinary prose and numbers pass through
+untouched.
 """
 
 from __future__ import annotations
