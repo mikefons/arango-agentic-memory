@@ -219,7 +219,8 @@ def test_names_are_a_separate_choice_from_secrets(
                  generator=generator)
     assert "hunter2" not in out and "Ada" in out  # secrets go regardless
     assert generator.system is not None
-    assert ("Redact personal data (names" in generator.system) is redact_names
+    assert ("names of people, addresses" in generator.system) is redact_names
+    assert "organizations" in generator.system  # kept either way
     assert ("Keep names" in generator.system) is not redact_names
     assert "phone numbers" in generator.system
 

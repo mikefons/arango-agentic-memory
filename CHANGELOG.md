@@ -12,11 +12,17 @@ repository.
 
 ## [Unreleased]
 
-### Security
+### Added
 
-- Full mode's model redaction pass now also covers tool-step arguments, step pattern summaries
-  and seed items, which previously got only the pattern-based redaction. This adds model calls
-  to those writes. Data already stored is not rewritten.
+- `GET /health` reports `failed_writes`: how many writes ran out of retries and wait for
+  `ops replay` (`null` when the database can't be read).
+- `WRITE_BATCH_LINGER_MS` (default 0, off): with batch commit on, an idle write worker waits
+  this long after a burst's first write so the writes behind it share its batch.
+
+### Changed
+
+- Full mode's model redaction pass is told to keep names of companies and other organizations;
+  only people's names are redacted. Text already stored is not rewritten.
 
 ### Fixed
 
@@ -26,6 +32,12 @@ repository.
 - Full mode stored a memory with only the pattern-based redaction, so names and street
   addresses stayed in, when the model refused or returned nothing. That write now fails; a
   queued one is retried, then dead-lettered.
+
+### Security
+
+- Full mode's model redaction pass now also covers tool-step arguments, step pattern summaries
+  and seed items, which previously got only the pattern-based redaction. This adds model calls
+  to those writes. Data already stored is not rewritten.
 
 ## [0.3.0] — 2026-12-04
 

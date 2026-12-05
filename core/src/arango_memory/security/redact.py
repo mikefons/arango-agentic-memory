@@ -3,9 +3,10 @@
 Redacted text is what gets persisted. A deterministic regex pass (on unless
 `REDACT_PII=false`) handles structured secrets and PII, and runs before a write is
 queued; in full mode an additional generator pass at commit catches contextual PII
-(names, addresses, phone numbers), which the regex pass does not. `REDACT_NAMES=false`
-keeps names in that pass, so people stay in the memory graph. Patterns are
-deliberately specific so ordinary prose and numbers pass through untouched.
+(people's names, addresses, phone numbers), which the regex pass does not; organization
+names are kept. `REDACT_NAMES=false` keeps people's names too, so people stay in the
+graph. Patterns are deliberately specific so ordinary prose and numbers pass through
+untouched.
 """
 
 from __future__ import annotations
@@ -86,8 +87,9 @@ _REDACTED_MARK = re.compile(r"\[REDACTED_[A-Z_]+\]")
 _MAX_DEPTH = 32  # deeper tool arguments are dropped rather than walked
 
 _LLM_SYSTEM = (
-    "Redact personal data (names, addresses, phone numbers) from the text by "
-    "replacing each with a [REDACTED_PII] placeholder. Return ONLY the redacted "
+    "Redact personal data (names of people, addresses, phone numbers) from the text by "
+    "replacing each with a [REDACTED_PII] placeholder. Names of companies and other "
+    "organizations are not personal data: keep them as written. Return ONLY the redacted "
     "text, preserving everything else verbatim."
 )
 _LLM_SYSTEM_KEEP_NAMES = (
@@ -203,7 +205,7 @@ def _model_pass(text: str, generator: Generator, system: str) -> str:
 
 def redact(text: str, *, mode: str = "lite", generator: Generator | None = None) -> str:
     """Redact PII. Regex always; full mode adds a generator pass for contextual PII
-    (names only while `redact_names` is on)."""
+    (people's names only while `redact_names` is on)."""
     redacted = redact_regex(text)
     if mode == "full" and generator is not None and not getattr(generator, "no_model", False):
         system = _LLM_SYSTEM if settings.redact_names else _LLM_SYSTEM_KEEP_NAMES

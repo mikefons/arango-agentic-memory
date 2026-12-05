@@ -196,7 +196,7 @@ class Settings(BaseSettings):
 
     # Security (DESIGN.md §17): redact PII at ingestion before anything is persisted.
     redact_pii: bool = True
-    # Full mode's model pass also replaces names. Off keeps them (for the entity graph);
+    # Full mode's model pass also replaces people's names (never organizations'). Off keeps them;
     # secrets and other PII are still redacted.
     redact_names: bool = True
 
@@ -367,6 +367,10 @@ class Settings(BaseSettings):
     # `store_many` per tenant+agent group, one ack). 1 = one `store()` per intent (the default).
     # Higher cuts the DB round trips per write (~25 → a handful per batch); see ROADMAP WQ-1.
     write_batch_size: int = Field(default=1, ge=1, le=256)
+    # WQ-1c: how long an idle worker waits after a burst's first write before committing, so the
+    # writes arriving behind it share its batch. 0 = no wait (the default). Only used with
+    # `write_batch_size` above 1.
+    write_batch_linger_ms: int = Field(default=0, ge=0, le=5000)
     # How many tenant+agent groups one round of claimed intents may commit at the same time.
     # 1 = serial (the default). Each agent's writes still go in order on one thread; the groups of
     # different agents run in parallel, each on its own DB connection. See ROADMAP WQ-1a.

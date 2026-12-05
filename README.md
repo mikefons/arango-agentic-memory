@@ -101,8 +101,9 @@ Method, per-type tables and negative results: [DESIGN §23](docs/DESIGN.md) (rev
   serialized only within a process, and forget or purge can't reach another process's in-memory
   caches or wait for its inline writes.
 - **Redaction is a safety net.** Lite mode keeps names, phone numbers and postal addresses. Full
-  mode with a real model removes them from memory text *before* entities are extracted, so they
-  also stay out of the entity graph. Details: [ops.md](docs/ops.md#security-ops-17).
+  mode with a real model removes people's names, phone numbers and postal addresses from memory
+  text *before* entities are extracted, so they also stay out of the entity graph. Organization
+  names are kept. Details: [ops.md](docs/ops.md#security-ops-17).
 
 ## Quick start (local dev)
 

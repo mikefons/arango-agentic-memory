@@ -34,6 +34,8 @@ once more. Two probes:
 - **liveness → `GET /health`** — always `200` when the process is up (never gated on the
   DB), so a DB blip can't restart the pod. Its `degraded` field counts, per operation, the
   fallbacks since start; a rising count usually means a model provider or index is failing.
+  `failed_writes` is the number of dead-lettered writes waiting for a replay, across all
+  tenants (`null` when it can't be read).
 - **readiness → `GET /ready`** — `200` when the DB is reachable, **`503`** when not, so
   the orchestrator stops routing traffic without restarting. Both are public (no auth).
 
@@ -193,6 +195,7 @@ changing its model, version or `reembedded_at` is not noticed until restart); co
 `ENTITY_FLAG_THRESHOLD` (0.6); durable writes: `WRITE_MAX_RETRIES` (5),
 `WRITE_BACKOFF_BASE` (0.5), `WRITE_QUEUE_BACKEND` (`memory`; set `arango` in prod),
 `WRITE_LEASE_SECONDS` (60), `WRITE_BATCH_SIZE` (1; see Batch commit below),
+`WRITE_BATCH_LINGER_MS` (0; see Batch commit below),
 `WRITE_WORKER_CONCURRENCY` (1; see Parallel agent groups below); connections:
 `ARANGO_POOL_SIZE` (16; database connections leased to concurrent requests, the same again
 for the `arango` write queue, and up to the same again for running retrieval arms in parallel when
@@ -282,6 +285,8 @@ commits with exponential backoff (`WRITE_MAX_RETRIES` / `WRITE_BACKOFF_BASE`), t
 python -m arango_memory.ops replay      # re-enqueue + commit dead-lettered writes
 ```
 
+`GET /health` reports how many are waiting (`failed_writes`); alert when it is above zero.
+
 ### Batch commit (`WRITE_BATCH_SIZE`)
 By default a worker commits one intent at a time with `store()`, about 25–30 database round
 trips each. On a core whose database is across a network, at about 90 ms a call,
@@ -307,6 +312,12 @@ test burst this took the database calls from 31 per write to 1.3.
   `produced_by` and `relates_to` edges, one statement)), one sample per batch. The `write` key then
   holds one sample per batch (its `count` is the number of writes it covered), not per write.
 - The lease (`WRITE_LEASE_SECONDS`) must outlast a whole batch, not one write; 60 s is ample.
+
+An idle worker takes the first write of a burst as soon as it sees it, so that write commits
+alone while the rest wait behind it. `WRITE_BATCH_LINGER_MS` (0 = off; 200 is a reasonable
+start) makes the worker wait that long and then claim again before committing. It waits only
+when it was idle, so a lone write is delayed by the same amount and a busy queue is not.
+Keep it far below `WRITE_LEASE_SECONDS`.
 
 ### Parallel agent groups (`WRITE_WORKER_CONCURRENCY`)
 A batch round commits one `store_many` per agent, one after another, and each call costs a fixed
@@ -622,7 +633,8 @@ the `store_p50` column should stay roughly flat instead of climbing.
   `deferred` (corpus below the training threshold → BM25-only) / `unknown` (DB
   unreachable). `write_worker` is `running` while the background write worker's thread is alive and
   `stopped` if it is not (queued writes then pile up undrained until a restart; the response
-  stays `200`). `latency_ms` holds p50/p95/p99 (ms) over
+  stays `200`). `failed_writes` is the number of dead-lettered writes waiting for
+  `ops replay`, across all tenants (`null` when it can't be read). `latency_ms` holds p50/p95/p99 (ms) over
   a rolling window per operation (`retrieval.lite`, `retrieval.full`, `write`),
   for checking tail latency against the §23 targets (**core retrieval p99 ≤ 200ms;
   lite end-to-end ≤ 250ms**) without an OTEL exporter. Empty until traffic flows;
@@ -679,7 +691,7 @@ the `store_p50` column should stay roughly flat instead of climbing.
   dead-letter error text.
   - **What it does not catch:** names, postal addresses, phone numbers, and credentials in a
     format it doesn't know. Treat it as a safety net, not a guarantee.
-  - **Full mode** adds a model pass for contextual PII (names, addresses, phone numbers) to
+  - **Full mode** adds a model pass for contextual PII (people's names, addresses, phone numbers) to
     memory text when the write commits. Until then the queue holds the pattern-redacted text,
     and a dead letter keeps it. It also covers tool-step arguments and pattern
     summaries (one model call per string with a letter in it) and seed items; a seed item that
@@ -690,9 +702,11 @@ the `store_p50` column should stay roughly flat instead of climbing.
     So does a refusal or empty reply, or a reply that changes more than short spans: a queued
     write lands in `failed_writes` with the reason in `error`, and a `sync` write returns 503.
     Watch the `write dead-lettered` log line; `ops replay` commits what the model now accepts.
-  - **Keeping names:** replacing names also removes people from the memory graph. Set
-    `REDACT_NAMES=false` to have the model pass keep names of people and organizations while
-    still replacing addresses and phone numbers; the pattern pass is unchanged. It is the
+  - **Organization names are kept:** companies and other organizations are not treated as
+    personal data, so they stay in the text and the memory graph.
+  - **Keeping people's names:** replacing names also removes people from the memory graph. Set
+    `REDACT_NAMES=false` to have the model pass keep them too while still replacing addresses
+    and phone numbers; the pattern pass is unchanged. It is the
     model that follows the instruction, so neither behaviour is guaranteed. Lite mode has no
     model pass and keeps names either way. Text already stored is not rewritten.
   - CrewAI record `metadata`, `categories` and `scope` are stored as given.

@@ -48,6 +48,7 @@ from ..retrieve.enrich import QueryCache
 from ..retrieve.prime import Include, prime
 from ..retrieve.search import AccessSink, force_view_sync, memory_time_key, retrieve
 from ..schema.collections import (
+    DEAD_LETTER_COLLECTION,
     WRITE_QUEUE_COLLECTION,
     ensure_schema,
     vector_index_state,
@@ -509,26 +510,31 @@ class DatabaseProbe:
 
     def __init__(self, client: ArangoMemoryClient) -> None:
         self.client = client
-        self._asking: asyncio.Task[tuple[bool, str]] | None = None
+        self._asking: asyncio.Task[tuple[bool, str, int | None]] | None = None
         self._limiter = anyio.CapacityLimiter(1)  # the probe's own thread slot and handle
 
-    async def check(self) -> tuple[bool, str]:
-        """(reachable, vector index state)."""
+    async def check(self) -> tuple[bool, str, int | None]:
+        """(reachable, vector index state, dead-lettered writes or None if unknown)."""
         if self._asking is None or self._asking.done():
             self._asking = asyncio.create_task(
                 anyio.to_thread.run_sync(self._ask, limiter=self._limiter))
         asking = self._asking
         done, _ = await asyncio.wait({asking}, timeout=_PROBE_WAIT_SECONDS)
-        return asking.result() if done else (False, "unknown")
+        return asking.result() if done else (False, "unknown", None)
 
-    def _ask(self) -> tuple[bool, str]:
+    def _ask(self) -> tuple[bool, str, int | None]:
         if not self.client.ping():
-            return False, "unknown"
+            return False, "unknown", None
         # Vector arm state (MA-8): 'trained'/'deferred' when the DB is reachable.
         try:
-            return True, vector_index_state(self.client.db)
+            vector = vector_index_state(self.client.db)
         except Exception:  # noqa: BLE001 — health must never raise
-            return True, "unknown"
+            vector = "unknown"
+        try:
+            failed = cast(int, self.client.db.collection(DEAD_LETTER_COLLECTION).count())
+        except Exception:  # noqa: BLE001 — health must never raise
+            failed = None
+        return True, vector, failed
 
 
 async def health(request: Request) -> dict[str, object]:
@@ -536,7 +542,7 @@ async def health(request: Request) -> dict[str, object]:
     # (so a DB blip can't trigger a liveness-probe restart loop — that's /ready's job).
     # `arango` is informational; `latency` is process-global p50/p95/p99 (§18/§23),
     # surfaced here (not /v1/stats, which is per-tenant). Wire k8s livenessProbe here.
-    arango, vector = await request.app.state.probe.check()
+    arango, vector, failed = await request.app.state.probe.check()
     # The write worker drains every async write. If its thread is gone, queued writes pile up
     # unseen, so say so here. Still 200: restarting on it is the platform's call, not liveness's.
     worker = getattr(request.app.state, "worker", None)
@@ -546,6 +552,8 @@ async def health(request: Request) -> dict[str, object]:
         "vector": vector,
         "mode": settings.memory_mode,
         "write_worker": "running" if worker is not None and worker.is_alive() else "stopped",
+        # Writes that ran out of retries and wait for `ops replay` (§15). All tenants.
+        "failed_writes": failed,
         "latency_ms": latency.snapshot(),
         # Operations that fell back since start, e.g. a model provider rejecting its key.
         "degraded": metrics.degraded_counts(),
@@ -556,7 +564,7 @@ async def ready(request: Request) -> JSONResponse:
     # **Readiness** — can the service actually serve (DB reachable)? `503` when not,
     # so an orchestrator stops routing traffic without restarting the pod. Wire k8s
     # readinessProbe here.
-    ok, _ = await request.app.state.probe.check()
+    ok, _, _ = await request.app.state.probe.check()
     return JSONResponse(
         {"status": "ready" if ok else "unavailable", "arango": ok},
         status_code=200 if ok else 503,
