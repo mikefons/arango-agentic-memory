@@ -106,6 +106,7 @@ class WriteWorker:
         backoff_base: float | None = None,
         batch_size: int | None = None,
         concurrency: int | None = None,
+        linger_ms: int | None = None,
         db_factory: Callable[[], StandardDatabase] | None = None,
     ) -> None:
         self._queue = queue
@@ -119,6 +120,8 @@ class WriteWorker:
         self._concurrency = (
             concurrency if concurrency is not None else settings.write_worker_concurrency
         )
+        linger = linger_ms if linger_ms is not None else settings.write_batch_linger_ms
+        self._linger = linger / 1000
         if self._concurrency > 1:
             self._extractor = serialize_if_cpu_bound(self._extractor)
         # Each pool thread opens its own connection (a shared one is not safe to drive from
@@ -180,6 +183,14 @@ class WriteWorker:
             claim = self._queue.claim()
             return [claim] if claim is not None else []
         return self._queue.claim_many(self._batch_size)
+
+    def _fill_round(self, claims: list[Claim]) -> None:
+        """Give a burst's first writes time to arrive: wait `linger`, then top `claims` up to
+        `batch_size`. Appends in place, so a failure still releases everything held."""
+        if self._linger <= 0 or len(claims) >= self._batch_size or self._batch_size <= 1:
+            return
+        if not self._stop.wait(self._linger):
+            claims.extend(self._queue.claim_many(self._batch_size - len(claims)))
 
     @staticmethod
     def _batchable(intent: Intent) -> bool:
@@ -351,14 +362,19 @@ class WriteWorker:
 
     def _run(self) -> None:
         failures = 0
+        idle = True  # nothing claimed last time round, so the next write may start a burst
         while not self._stop.is_set():
             claims: list[Claim] = []
             try:
                 claims = self._claim_batch()
                 if not claims:
                     failures = 0
+                    idle = True
                     self._stop.wait(_POLL_INTERVAL)
                     continue
+                if idle:
+                    self._fill_round(claims)
+                    idle = False
                 self._commit_claims(claims)  # finishes the in-flight round before re-checking stop
                 failures = 0
             except Exception as exc:  # noqa: BLE001 — the worker thread must never die

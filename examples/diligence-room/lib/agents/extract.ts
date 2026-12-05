@@ -1,11 +1,11 @@
 /**
  * The LLM-backed claim extractor (DR-1). Given a document and a specialist's mandate, pull
- * out `{subject, predicate, value}` triples. Uses AI SDK `generateObject` with a Zod schema
+ * out `{subject, predicate, value}` triples. Uses AI SDK `generateText` with a Zod object output
  * so the output is structured, not free text. This is the only place the model is invoked;
  * `runSpecialist` takes an `ExtractFn`, so tests inject a deterministic fake instead.
  */
 
-import { generateObject, type LanguageModel } from "ai";
+import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 import type { SourceDoc } from "../fixtures/types";
 import { agentCallOptions } from "../model";
@@ -40,9 +40,9 @@ const SYSTEM =
 /** Build an ExtractFn bound to a model. */
 export function makeExtractor(model: LanguageModel): ExtractFn {
   return async (doc: SourceDoc, mandate: string): Promise<Triple[]> => {
-    const { object } = await generateObject({
+    const { output } = await generateText({
       model,
-      schema: ClaimSchema,
+      output: Output.object({ schema: ClaimSchema }),
       instructions: SYSTEM,
       ...agentCallOptions(),
       prompt:
@@ -51,6 +51,6 @@ export function makeExtractor(model: LanguageModel): ExtractFn {
         `Extract at most the ${MAX_CLAIMS_PER_DOC} most material claims relevant to the mandate.`,
     });
     // Hard cap regardless of what the model returns.
-    return object.claims.slice(0, MAX_CLAIMS_PER_DOC);
+    return output.claims.slice(0, MAX_CLAIMS_PER_DOC);
   };
 }

@@ -10,7 +10,7 @@ from pytest import MonkeyPatch
 
 import arango_memory.ingest.worker as worker_mod
 from arango_memory.client import ArangoMemoryClient
-from arango_memory.ingest.queue import InProcessQueue, WriteIntent
+from arango_memory.ingest.queue import Claim, InProcessQueue, WriteIntent
 from arango_memory.ingest.worker import WriteWorker
 from arango_memory.schema.collections import DEAD_LETTER_COLLECTION
 
@@ -398,3 +398,46 @@ def test_a_failing_group_waits_for_the_others_then_releases_the_round(
     assert raised
     assert done.is_set()  # the healthy group finished before the error surfaced
     assert db.collection("memories").count() == 2
+
+
+def _rounds(db: StandardDatabase, linger_ms: int, monkeypatch: MonkeyPatch) -> list[int]:
+    """Run the worker thread over a first write with a second arriving just after it is
+    claimed; return the size of each committed round."""
+    queue = InProcessQueue()
+    worker = WriteWorker(queue, db, batch_size=8, linger_ms=linger_ms)
+    sizes: list[int] = []
+    claim_many = queue.claim_many
+
+    def claim_then_arrive(limit: int) -> list[Claim]:
+        claims = claim_many(limit)
+        if claims and claims[0].intent.turn_index == 0:
+            queue.enqueue(WriteIntent(content="b", tenant_id="t_l", agent_id="a", turn_index=1))
+        return claims
+
+    def record(claims: list[Claim]) -> None:
+        sizes.append(len(claims))
+        queue.ack_many(claims)
+
+    monkeypatch.setattr(queue, "claim_many", claim_then_arrive)
+    monkeypatch.setattr(worker, "_commit_claims", record)
+    queue.enqueue(WriteIntent(content="a", tenant_id="t_l", agent_id="a", turn_index=0))
+    worker.start()
+    try:
+        deadline = time.monotonic() + 5
+        while sum(sizes) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+    finally:
+        worker.stop()
+    return sizes
+
+
+def test_linger_lets_a_burst_share_the_first_round(
+    db: StandardDatabase, monkeypatch: MonkeyPatch
+) -> None:
+    assert _rounds(db, 20, monkeypatch) == [2]
+
+
+def test_no_linger_commits_the_first_write_alone(
+    db: StandardDatabase, monkeypatch: MonkeyPatch
+) -> None:
+    assert _rounds(db, 0, monkeypatch) == [1, 1]
