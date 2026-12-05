@@ -73,6 +73,7 @@ def commit_intent(
             agent_id=intent.agent_id,
             pattern_summary=intent.pattern_summary,
             source_memory_key=intent.source_memory_key,
+            generator=generator,
             prev_step_key=intent.prev_step_key,
         )
     else:

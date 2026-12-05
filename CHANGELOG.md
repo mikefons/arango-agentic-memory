@@ -33,6 +33,12 @@ repository.
   addresses stayed in, when the model refused or returned nothing. That write now fails; a
   queued one is retried, then dead-lettered.
 
+### Security
+
+- Full mode's model redaction pass now also covers tool-step arguments, step pattern summaries
+  and seed items, which previously got only the pattern-based redaction. This adds model calls
+  to those writes. Data already stored is not rewritten.
+
 ## [0.3.0] — 2026-12-04
 
 ### Added

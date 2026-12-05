@@ -55,6 +55,7 @@ from ..schema.collections import (
 )
 from ..security.auth import agent_allowed, require_principal
 from ..security.forget import forget, purge
+from ..security.redact import redact_regex
 from ..stats import stats
 from ..telemetry import StageTimer, latency, metrics
 from ..telemetry.logging import RequestLogMiddleware, configure_logging, logger, tenant_var
@@ -810,6 +811,7 @@ def seed_endpoint(
     _turn: None = Depends(one_at_a_time),
     db: StandardDatabase = Depends(get_db),
     embedder: Embedder = Depends(get_embedder_dep),
+    generator: Generator = Depends(get_generator_dep),
 ) -> SeedResponse:
     _authorize(
         request,
@@ -818,13 +820,18 @@ def seed_endpoint(
         write=True,
         agent_id=req.ctx.agent_id,
     )
-    ids = seed(
-        db,
-        profile=req.profile,
-        tenant_id=req.ctx.tenant_id,
-        agent_id=req.ctx.agent_id,
-        embedder=embedder,
-    )
+    try:
+        ids = seed(
+            db,
+            profile=req.profile,
+            tenant_id=req.ctx.tenant_id,
+            agent_id=req.ctx.agent_id,
+            embedder=embedder,
+            generator=generator,
+        )
+    except RuntimeError as exc:  # the model pass refused or cut off: nothing was stored
+        logger.error("seed failed", extra={"error": redact_regex(str(exc))})
+        raise HTTPException(status_code=503, detail="seed failed") from exc
     return SeedResponse(entity_ids=ids)
 
 

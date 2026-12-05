@@ -15,8 +15,9 @@ from arango.database import StandardDatabase
 from .config import settings
 from .embedding import Embedder, get_embedder
 from .embedding_cache import embed_cached
+from .generation import Generator, get_generator
 from .models import utcnow_iso
-from .security.redact import redact_regex
+from .security.redact import only_placeholders, redact
 
 # Public projection — never exposes embeddings (§17).
 _PROJECT = """{ id: e._key, name: e.name, label: e.label, summary: e.summary,
@@ -107,17 +108,26 @@ def seed(
     tenant_id: str,
     agent_id: str,
     embedder: Embedder | None = None,
+    generator: Generator | None = None,
 ) -> list[str]:
     """Cold-start seed: each profile item → a seed entity (source=seed, confidence=0.6).
 
     Idempotent UPSERT that never clobbers an existing entity, so observed facts
-    (confidence 1.0) win over seeds (DESIGN.md §11).
+    (confidence 1.0) win over seeds (DESIGN.md §11). In full mode each item gets the model
+    redaction pass, and one that is nothing but personal data is not stored.
     """
     emb = embedder or get_embedder()
     now = utcnow_iso()
     keys: list[str] = []
-    for item in _profile_items(profile):
-        name = redact_regex(item) if settings.redact_pii else item
+    names = _profile_items(profile)
+    if settings.redact_pii:
+        full = settings.memory_mode == "full"
+        gen = (generator or get_generator()) if full else None
+        # All redaction happens before the first write, so a refusal stores nothing.
+        names = [redact(n, mode=settings.memory_mode, generator=gen) for n in names]
+        if full:  # a bare name redacts to a placeholder, which would merge unrelated people
+            names = [n for n in names if not only_placeholders(n)]
+    for name in names:
         doc: dict[str, Any] = {
             "name": name,
             "label": "Concept",

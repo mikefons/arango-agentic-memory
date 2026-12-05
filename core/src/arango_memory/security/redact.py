@@ -83,6 +83,7 @@ _SECRET_FIELDS = frozenset({
     "secret", "secret_key", "set_cookie", "token", "x_api_key",
 })
 _SECRET_PLACEHOLDER = "[REDACTED_SECRET]"
+_REDACTED_MARK = re.compile(r"\[REDACTED_[A-Z_]+\]")
 _MAX_DEPTH = 32  # deeper tool arguments are dropped rather than walked
 
 _LLM_SYSTEM = (
@@ -210,3 +211,27 @@ def redact(text: str, *, mode: str = "lite", generator: Generator | None = None)
         system = _LLM_SYSTEM if settings.redact_names else _LLM_SYSTEM_KEEP_NAMES
         redacted = "".join(_model_pass(p, generator, system) for p in _chunks(redacted))
     return redacted
+
+
+def redact_value_full(value: Any, generator: Generator) -> Any:
+    """`redact_value` plus the full-mode model pass on every string that has a letter in it
+    (one model call each). Keys get the regex pass only."""
+
+    def walk(item: Any) -> Any:
+        if isinstance(item, str):
+            if not any(c.isalpha() for c in _REDACTED_MARK.sub("", item)):
+                return item
+            return redact(item, mode="full", generator=generator)
+        if isinstance(item, dict):
+            return {key: walk(child) for key, child in item.items()}
+        if isinstance(item, list):
+            return [walk(child) for child in item]
+        return item
+
+    return walk(redact_value(value))  # first: drops secrets and over-deep branches
+
+
+def only_placeholders(text: str) -> bool:
+    """Whether redaction left nothing readable: placeholders and punctuation only."""
+    return not any(c.isalnum() for c in _REDACTED_MARK.sub("", text))
+

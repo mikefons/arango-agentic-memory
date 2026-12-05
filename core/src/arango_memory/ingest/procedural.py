@@ -15,9 +15,10 @@ from arango.cursor import Cursor
 from arango.database import StandardDatabase
 
 from ..config import settings
+from ..generation import Generator, get_generator
 from ..models import utcnow_iso
 from ..repeats import new_op
-from ..security.redact import redact_regex, redact_value
+from ..security.redact import redact, redact_value, redact_value_full
 
 _UPSERT_STEP = """
 UPSERT { tenant_id: @tenant_id, agent_id: @agent_id, tool_name: @tool_name, outcome: @outcome }
@@ -76,11 +77,17 @@ def record_step(
     pattern_summary: str = "",
     source_memory_key: str | None = None,
     prev_step_key: str | None = None,
+    generator: Generator | None = None,
 ) -> str:
     """Persist a tool trace; reuse bumps use_count. Returns the step key."""
     if settings.redact_pii:  # in-process adapters call this directly (§17)
-        arguments = redact_value(arguments)
-        pattern_summary = redact_regex(pattern_summary)
+        if settings.memory_mode == "full":
+            generator = generator or get_generator()
+            arguments = redact_value_full(arguments, generator)
+            pattern_summary = redact(pattern_summary, mode="full", generator=generator)
+        else:
+            arguments = redact_value(arguments)
+            pattern_summary = redact(pattern_summary)
     now = utcnow_iso()
     key = step_key(tenant_id, agent_id, tool_name, outcome)
     doc: dict[str, Any] = {
