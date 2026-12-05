@@ -197,13 +197,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # A branch name such as `dependabot/...` is not a valid image tag; `v*` tags pass unchanged.
+      - name: Choose the local image tag
+        run: echo "LOCAL_IMAGE=arango-memory-core:$(printf '%s' "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9_.-' '-' | cut -c1-128)" >> "$GITHUB_ENV"
+
       - name: Build image
-        run: docker build -t arango-memory-core:${{ github.ref_name }} -f core/Dockerfile core
+        run: docker build -t "$LOCAL_IMAGE" -f core/Dockerfile core
 
       - name: SBOM (CycloneDX)
         uses: anchore/sbom-action@v0
         with:
-          image: arango-memory-core:${{ github.ref_name }}
+          image: ${{ env.LOCAL_IMAGE }}
           format: cyclonedx-json
           output-file: sbom-image-${{ matrix.arch }}.cdx.json
           artifact-name: sbom-image-${{ matrix.arch }}.cdx.json
@@ -214,7 +218,7 @@ jobs:
       - name: Vulnerability scan (Grype)
         uses: anchore/scan-action@v7
         with:
-          image: arango-memory-core:${{ github.ref_name }}
+          image: ${{ env.LOCAL_IMAGE }}
           only-fixed: true
           severity-cutoff: high
           fail-build: true
@@ -226,7 +230,7 @@ jobs:
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
           IMAGE=ghcr.io/${{ github.repository }}/core:${{ github.ref_name }}-${{ matrix.arch }}
-          docker tag arango-memory-core:${{ github.ref_name }} "$IMAGE"
+          docker tag "$LOCAL_IMAGE" "$IMAGE"
           docker push "$IMAGE"
 
   image-manifest:
