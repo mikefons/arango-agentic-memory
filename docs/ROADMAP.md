@@ -1925,7 +1925,8 @@ queue, two runs per setting. The harness was a one-off script and is not in the 
   corrects the first reading of the live run, that parallel commits helped little.
 - **The first claim goes alone.** An idle worker takes the first write by itself and commits it
   one by one, about 2.4 s before the next round can start. A short wait before claiming could
-  fix this (code, not built).
+  fix this (WQ-1c: built as
+  `WRITE_BATCH_LINGER_MS`, off by default; its effect on drain time has not been measured).
 - No dead letters. Some runs had one or two batch calls fail with a write conflict (error 1200)
   and "succeed" on retry. That retry skipped the entity step, so those batches lost their entity
   links: a bug, since fixed (graph writes now retry in place).
