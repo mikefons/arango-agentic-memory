@@ -53,10 +53,10 @@ Status: ✅ shipped · 🔄 built, merge pending · ✖ closed (won't do). Unmar
 | 19 | MCP-2 | Packaged MCP HTTP deployment ✅ — one image runs core or MCP; recipes; hosted service not deployed | S | #255 |
 | 20 | MCP-3 | Legacy HTTP+SSE transport — ✖ closed, won't do (no client needs it) | S | #255 |
 | 21 | IMG-1 | Move the image to a newer Python ✅ — 3.14; Grype exception removed | S | — |
-| 22 | OBS | Obsidian adapter: vault ingestion, plugin, example vault (OBS-1–3) | L | — |
+| 22 | OBS | Obsidian adapter: vault ingestion, plugin, example vault (OBS-1–3) — low priority, not scheduled | L | — |
 | 23 | GX-1 | Entity summaries in `/v1/retrieve` 🔄 — built in #266, off by default; **benchmark deferred** | S | — |
 | 24 | GX-2 | Memory-level fact supersession + `as_of` retrieval (the scoped newness signal RQ-3 called for) 🔄 — built, off by default | L | — |
-| 25 | GX-3 | Fact retrieval arm over typed-relation statements (needs an LLM/GLiREL extractor) | L | GX-2 |
+| 25 | GX-3 | Fact retrieval arm over typed-relation statements — ✖ closed, won't do (FK-1's fact arms gave no accuracy gain) | L | GX-2 |
 | 26 | LM-1 | Neighbour expansion: inject the turns next to each hit (`opts.neighbor_turns`) 🔄 — built, off by default; answer accuracy not yet measured | S | — |
 | 27 | FK-1 | Fact-augmented keys: Dream-extracted facts per memory, matched by two extra retrieval arms 🔄 — built, off by default; measured, no accuracy gain | M | — |
 | 28 | WQ-1 | Write queue throughput: batch commit (WQ-1b, #291) drains a burst in seconds, not minutes; parallel agent groups (WQ-1a, #301) ✅ — both off by default | M | — |
@@ -1598,7 +1598,11 @@ hundred multi-session questions to settle, so it is closed as won't-do.
 
 **Open.** An index for the fact-vector scan if the arms are ever enabled at scale.
 
-### GX-3 — Fact retrieval arm
+### GX-3 — Fact retrieval arm  ✖ (closed, won't do)
+
+**Closed.** FK-1 built retrieval arms over stored facts and measured no gain in answer accuracy
+(DESIGN §23 rev 106). This variant would search typed-relation sentences instead; it was not
+built or measured. The original scope:
 
 Searching short fact sentences rather than raw turns would gather scattered
 multi-session evidence. Our GLiREL/Haiku extractors already produce typed relations, but only as
