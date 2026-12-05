@@ -23,6 +23,24 @@ def test_health(api: TestClient) -> None:
     assert body["mode"] == "lite"
     assert isinstance(body["latency_ms"], dict)  # process-global p50/p95/p99 (§23)
     assert body["write_worker"] == "running"  # the lifespan starts it; a dead one must show
+    assert isinstance(body["failed_writes"], int)
+
+
+def test_health_counts_dead_lettered_writes(api: TestClient) -> None:
+    letters = api.app.state.probe.client.db.collection("failed_writes")  # type: ignore[attr-defined]
+    before = api.get("/health").json()["failed_writes"]
+    key = letters.insert({"kind": "write", "intent": {}})["_key"]
+    try:
+        assert api.get("/health").json()["failed_writes"] == before + 1
+    finally:
+        letters.delete(key)
+
+
+def test_health_failed_writes_unknown_without_the_database(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api.app.state.probe.client, "ping", lambda: False)  # type: ignore[attr-defined]
+    assert api.get("/health").json()["failed_writes"] is None
 
 
 def test_ready_200_when_db_reachable(api: TestClient) -> None:

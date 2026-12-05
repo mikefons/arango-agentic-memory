@@ -34,6 +34,8 @@ once more. Two probes:
 - **liveness → `GET /health`** — always `200` when the process is up (never gated on the
   DB), so a DB blip can't restart the pod. Its `degraded` field counts, per operation, the
   fallbacks since start; a rising count usually means a model provider or index is failing.
+  `failed_writes` is the number of dead-lettered writes waiting for a replay, across all
+  tenants (`null` when it can't be read).
 - **readiness → `GET /ready`** — `200` when the DB is reachable, **`503`** when not, so
   the orchestrator stops routing traffic without restarting. Both are public (no auth).
 
@@ -281,6 +283,8 @@ commits with exponential backoff (`WRITE_MAX_RETRIES` / `WRITE_BACKOFF_BASE`), t
 ```bash
 python -m arango_memory.ops replay      # re-enqueue + commit dead-lettered writes
 ```
+
+`GET /health` reports how many are waiting (`failed_writes`); alert when it is above zero.
 
 ### Batch commit (`WRITE_BATCH_SIZE`)
 By default a worker commits one intent at a time with `store()`, about 25–30 database round
@@ -622,7 +626,8 @@ the `store_p50` column should stay roughly flat instead of climbing.
   `deferred` (corpus below the training threshold → BM25-only) / `unknown` (DB
   unreachable). `write_worker` is `running` while the background write worker's thread is alive and
   `stopped` if it is not (queued writes then pile up undrained until a restart; the response
-  stays `200`). `latency_ms` holds p50/p95/p99 (ms) over
+  stays `200`). `failed_writes` is the number of dead-lettered writes waiting for
+  `ops replay`, across all tenants (`null` when it can't be read). `latency_ms` holds p50/p95/p99 (ms) over
   a rolling window per operation (`retrieval.lite`, `retrieval.full`, `write`),
   for checking tail latency against the §23 targets (**core retrieval p99 ≤ 200ms;
   lite end-to-end ≤ 250ms**) without an OTEL exporter. Empty until traffic flows;
