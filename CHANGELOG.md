@@ -19,6 +19,11 @@ repository.
 - `WRITE_BATCH_LINGER_MS` (default 0, off): with batch commit on, an idle write worker waits
   this long after a burst's first write so the writes behind it share its batch.
 
+### Changed
+
+- Full mode's model redaction pass is told to keep names of companies and other organizations;
+  only people's names are redacted. Text already stored is not rewritten.
+
 ### Fixed
 
 - Full mode's model redaction pass could change what was stored: a memory that was a question

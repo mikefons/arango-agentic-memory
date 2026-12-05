@@ -691,7 +691,7 @@ the `store_p50` column should stay roughly flat instead of climbing.
   dead-letter error text.
   - **What it does not catch:** names, postal addresses, phone numbers, and credentials in a
     format it doesn't know. Treat it as a safety net, not a guarantee.
-  - **Full mode** adds a model pass for contextual PII (names, addresses, phone numbers) to
+  - **Full mode** adds a model pass for contextual PII (people's names, addresses, phone numbers) to
     memory text when the write commits. Until then the queue holds the pattern-redacted text,
     and a dead letter keeps it. The model pass covers `store()` only, not tool arguments,
     seeds or `store_many`.
@@ -700,9 +700,11 @@ the `store_p50` column should stay roughly flat instead of climbing.
     So does a refusal or empty reply, or a reply that changes more than short spans: a queued
     write lands in `failed_writes` with the reason in `error`, and a `sync` write returns 503.
     Watch the `write dead-lettered` log line; `ops replay` commits what the model now accepts.
-  - **Keeping names:** replacing names also removes people from the memory graph. Set
-    `REDACT_NAMES=false` to have the model pass keep names of people and organizations while
-    still replacing addresses and phone numbers; the pattern pass is unchanged. It is the
+  - **Organization names are kept:** companies and other organizations are not treated as
+    personal data, so they stay in the text and the memory graph.
+  - **Keeping people's names:** replacing names also removes people from the memory graph. Set
+    `REDACT_NAMES=false` to have the model pass keep them too while still replacing addresses
+    and phone numbers; the pattern pass is unchanged. It is the
     model that follows the instruction, so neither behaviour is guaranteed. Lite mode has no
     model pass and keeps names either way. Text already stored is not rewritten.
   - CrewAI record `metadata`, `categories` and `scope` are stored as given.
