@@ -18,7 +18,7 @@ describe("describeLlm", () => {
 });
 
 describe("llmStats", () => {
-  it("copies usage and finish reason from a generateObject result", () => {
+  it("copies usage and finish reason from a generateText result", () => {
     expect(
       llmStats(500, { usage: { inputTokens: 10, outputTokens: 4 }, finishReason: "length" }),
     ).toEqual({ ms: 500, inputTokens: 10, outputTokens: 4, finishReason: "length" });
@@ -57,6 +57,21 @@ describe("the model calls report their stats without changing what they return",
     expect(await find([{ text: "ARR is $5M", agent_id: "financial" }])).toEqual([]);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ inputTokens: 120, outputTokens: 30, finishReason: "stop" });
+  });
+
+  it("a reply cut off at the limit has no output, so the memo writer throws", async () => {
+    const cut = new MockLanguageModelV4({
+      doGenerate: async () => ({
+        content: [{ type: "text" as const, text: '{"target": "North' }],
+        finishReason: { unified: "length" as const, raw: "max_tokens" },
+        usage: {
+          inputTokens: { total: 120, noCache: 120, cacheRead: 0, cacheWrite: 0 },
+          outputTokens: { total: 30, text: 30, reasoning: 0 },
+        },
+        warnings: [],
+      }),
+    });
+    await expect(makeMemoWriter(cut)("briefing")).rejects.toThrow();
   });
 
   it("memo writer", async () => {

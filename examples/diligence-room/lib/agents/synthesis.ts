@@ -9,7 +9,7 @@
  * The LLM (memo writer) is injected, so orchestration is unit-testable without a key.
  */
 
-import { generateObject, type LanguageModel } from "ai";
+import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 import { agentCallOptions } from "../model";
 import { llmStats, type OnLlmCall } from "./llm-stats";
@@ -68,15 +68,15 @@ const SYSTEM =
 export function makeMemoWriter(model: LanguageModel, onCall?: OnLlmCall): MemoWriter {
   return async (briefing: string): Promise<Memo> => {
     const started = Date.now();
-    const result = await generateObject({
+    const result = await generateText({
       model,
-      schema: MemoSchema,
+      output: Output.object({ schema: MemoSchema }),
       instructions: SYSTEM,
       ...agentCallOptions(),
       prompt: `Deal-team briefing (from shared memory):\n${briefing}\n\nWrite the investment memo.`,
     });
     onCall?.(llmStats(Date.now() - started, result));
-    return result.object;
+    return result.output;
   };
 }
 
