@@ -12,7 +12,7 @@
  * orchestration is unit-testable without a key or a running core.
  */
 
-import { generateObject, type LanguageModel } from "ai";
+import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 import { mapLimit } from "../concurrency";
 import { llmStats, type OnLlmCall } from "./llm-stats";
@@ -91,18 +91,18 @@ export function makeDisputeFinder(model: LanguageModel, onCall?: OnLlmCall): Dis
       .join("\n");
     try {
       const started = Date.now();
-      const result = await generateObject({
+      const result = await generateText({
         model,
-        schema: DisputeSchema,
+        output: Output.object({ schema: DisputeSchema }),
         instructions: SYSTEM,
         ...agentCallOptions(),
         // Cap the structured output so a long disputes list can't truncate mid-JSON — a truncated
-        // response makes generateObject throw NoObjectGeneratedError and fail the whole phase.
+        // response has no output, so reading it throws and fails the whole phase.
         maxOutputTokens: 4096,
         prompt: `Claims in shared memory:\n${rendered}\n\nFind the disputes.`,
       });
       onCall?.(llmStats(Date.now() - started, result));
-      return result.object.disputes;
+      return result.output.disputes;
     } catch (err) {
       // The red-team is one big structured-output call (small model, whole claim pool, 60s abort) —
       // the campaign's most fragile step. Degrade instead of hard-failing: log the real cause
