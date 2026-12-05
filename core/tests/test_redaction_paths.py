@@ -295,6 +295,8 @@ def test_model_reply_that_rewrites_the_text_is_rejected(reply: str) -> None:
         ("call Ada\n\nthen Bob", "call [REDACTED_PII]\nthen [REDACTED_PII]"),  # spacing may move
         # echoed the tags back
         ("no names here", "<stored_text>\nno names here\n</stored_text>"),
+        ("no names here", "<stored_text>\nno names here"),  # only one of them
+        ("no names here", "no names here\n</stored_text>"),
     ],
 )
 def test_model_reply_that_only_redacts_is_kept(text: str, reply: str) -> None:

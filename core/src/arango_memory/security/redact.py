@@ -186,8 +186,11 @@ def _model_pass(text: str, generator: Generator, system: str) -> str:
         # Storing it would lose the rest; storing the input would keep the names.
         raise RuntimeError("redaction model output was cut off; the text was not stored")
     reply = out.strip()
-    if reply.startswith(_OPEN) and reply.endswith(_CLOSE) and not body.startswith(_OPEN):
-        reply = reply.removeprefix(_OPEN).removesuffix(_CLOSE).strip()
+    # The model sometimes echoes a tag, now and then only one of the two.
+    if not body.startswith(_OPEN):
+        reply = reply.removeprefix(_OPEN).strip()
+    if not body.endswith(_CLOSE):
+        reply = reply.removesuffix(_CLOSE).strip()
     if not reply:
         return text
     if not _only_redacts(body, reply):
