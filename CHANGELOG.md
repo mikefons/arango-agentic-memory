@@ -12,6 +12,11 @@ repository.
 
 ## [Unreleased]
 
+### Added
+
+- `WRITE_BATCH_LINGER_MS` (default 0, off): with batch commit on, an idle write worker waits
+  this long after a burst's first write so the writes behind it share its batch.
+
 ### Fixed
 
 - Full mode's model redaction pass could change what was stored: a memory that was a question

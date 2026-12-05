@@ -193,6 +193,7 @@ changing its model, version or `reembedded_at` is not noticed until restart); co
 `ENTITY_FLAG_THRESHOLD` (0.6); durable writes: `WRITE_MAX_RETRIES` (5),
 `WRITE_BACKOFF_BASE` (0.5), `WRITE_QUEUE_BACKEND` (`memory`; set `arango` in prod),
 `WRITE_LEASE_SECONDS` (60), `WRITE_BATCH_SIZE` (1; see Batch commit below),
+`WRITE_BATCH_LINGER_MS` (0; see Batch commit below),
 `WRITE_WORKER_CONCURRENCY` (1; see Parallel agent groups below); connections:
 `ARANGO_POOL_SIZE` (16; database connections leased to concurrent requests, the same again
 for the `arango` write queue, and up to the same again for running retrieval arms in parallel when
@@ -307,6 +308,12 @@ test burst this took the database calls from 31 per write to 1.3.
   `produced_by` and `relates_to` edges, one statement)), one sample per batch. The `write` key then
   holds one sample per batch (its `count` is the number of writes it covered), not per write.
 - The lease (`WRITE_LEASE_SECONDS`) must outlast a whole batch, not one write; 60 s is ample.
+
+An idle worker takes the first write of a burst as soon as it sees it, so that write commits
+alone while the rest wait behind it. `WRITE_BATCH_LINGER_MS` (0 = off; 200 is a reasonable
+start) makes the worker wait that long and then claim again before committing. It waits only
+when it was idle, so a lone write is delayed by the same amount and a busy queue is not.
+Keep it far below `WRITE_LEASE_SECONDS`.
 
 ### Parallel agent groups (`WRITE_WORKER_CONCURRENCY`)
 A batch round commits one `store_many` per agent, one after another, and each call costs a fixed
