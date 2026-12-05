@@ -44,6 +44,9 @@ class FakeGenerator:
     ) -> None:
         self._handler = handler
         self.model = model
+        # The keyless default has no model behind it, so callers that must not read "" as
+        # a model's answer can skip it. A handler or a subclass stands in for a real one.
+        self.no_model = handler is None and type(self) is FakeGenerator
 
     def complete(self, prompt: str, *, system: str | None = None, max_tokens: int = 512) -> str:
         return self._handler(prompt, system) if self._handler else ""

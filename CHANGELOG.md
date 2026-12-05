@@ -17,6 +17,9 @@ repository.
 - Full mode's model redaction pass could change what was stored: a memory that was a question
   or a request could be answered, or lose its opening. The text is now sent as data, and a
   reply that does more than replace short spans fails the write. Lite mode was not affected.
+- Full mode stored a memory with only the pattern-based redaction, so names and street
+  addresses stayed in, when the model refused or returned nothing. That write now fails; a
+  queued one is retried, then dead-lettered.
 
 ## [0.3.0] — 2026-12-04
 

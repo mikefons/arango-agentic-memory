@@ -685,6 +685,9 @@ the `store_p50` column should stay roughly flat instead of climbing.
     seeds or `store_many`.
   - Long text goes to the model in pieces of 6,000 characters. If a reply is still cut off,
     the write fails (and is retried, then dead-lettered) rather than storing partial text.
+    So does a refusal or empty reply, or a reply that changes more than short spans: a queued
+    write lands in `failed_writes` with the reason in `error`, and a `sync` write returns 503.
+    Watch the `write dead-lettered` log line; `ops replay` commits what the model now accepts.
   - **Keeping names:** replacing names also removes people from the memory graph. Set
     `REDACT_NAMES=false` to have the model pass keep names of people and organizations while
     still replacing addresses and phone numbers; the pattern pass is unchanged. It is the
