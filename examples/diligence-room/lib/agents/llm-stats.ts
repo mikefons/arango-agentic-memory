@@ -14,7 +14,7 @@ export interface LlmCallStats {
 
 export type OnLlmCall = (stats: LlmCallStats) => void;
 
-/** Build stats from a `generateObject` result (usage fields can be undefined per provider). */
+/** Build stats from a `generateText` result (usage fields can be undefined per provider). */
 export function llmStats(
   ms: number,
   result: {
