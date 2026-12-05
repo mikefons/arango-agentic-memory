@@ -12,6 +12,11 @@ repository.
 
 ## [Unreleased]
 
+### Added
+
+- `GET /health` reports `failed_writes`: how many writes ran out of retries and wait for
+  `ops replay` (`null` when the database can't be read).
+
 ### Fixed
 
 - Full mode's model redaction pass could change what was stored: a memory that was a question
