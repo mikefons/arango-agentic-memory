@@ -681,8 +681,10 @@ the `store_p50` column should stay roughly flat instead of climbing.
     format it doesn't know. Treat it as a safety net, not a guarantee.
   - **Full mode** adds a model pass for contextual PII (names, addresses, phone numbers) to
     memory text when the write commits. Until then the queue holds the pattern-redacted text,
-    and a dead letter keeps it. The model pass covers `store()` only, not tool arguments,
-    seeds or `store_many`.
+    and a dead letter keeps it. It also covers tool-step arguments and pattern
+    summaries (one model call per string with a letter in it) and seed items; a seed item that
+    is nothing but personal data is not stored, and a refused seed returns 503. It does not
+    cover `store_many`.
   - Long text goes to the model in pieces of 6,000 characters. If a reply is still cut off,
     the write fails (and is retried, then dead-lettered) rather than storing partial text.
     So does a refusal or empty reply, or a reply that changes more than short spans: a queued

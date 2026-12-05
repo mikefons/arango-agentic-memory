@@ -12,7 +12,9 @@ from typing import Any
 
 import pytest
 from arango.database import StandardDatabase
+from fastapi.testclient import TestClient
 
+from arango_memory.client import ArangoMemoryClient
 from arango_memory.config import settings
 from arango_memory.embedding import FakeEmbedder
 from arango_memory.entity_api import seed
@@ -353,3 +355,52 @@ def test_refused_write_is_dead_lettered_and_replayable(db: StandardDatabase) -> 
                                    extractor=FakeExtractor()) == 1
     assert db.collection("memories").count() == 1
     assert db.collection("failed_writes").count() == 0
+
+
+def _ada_remover(prompt: str, system: str | None) -> str:
+    return prompt.replace("Ada", "[REDACTED_PII]")
+
+
+def test_full_mode_redacts_tool_arguments(
+    db: StandardDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "memory_mode", "full")
+    record_step(db, tool_name="mail", outcome="ok", tenant_id="t", agent_id="a",
+                arguments={"to": ["call Ada today"], "retries": 3, "token": "abc"},
+                pattern_summary="Ada asked", generator=FakeGenerator(handler=_ada_remover))
+    step = next(iter(db.collection("steps").all()))
+    assert "Ada" not in str(step)
+    assert step["arguments"] == {
+        "to": ["call [REDACTED_PII] today"], "retries": 3, "token": "[REDACTED_SECRET]"
+    }
+
+
+def test_full_mode_redacts_seeds_and_drops_bare_names(
+    db: StandardDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "memory_mode", "full")
+    seed(db, profile={"role": "Ada", "preferences": ["pairs with Ada", "dark mode"]},
+         tenant_id="t", agent_id="a", embedder=FakeEmbedder(),
+         generator=FakeGenerator(handler=_ada_remover))
+    names = sorted(e["name"] for e in db.collection("entities").all())
+    assert names == ["dark mode", "pairs with [REDACTED_PII]"]
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/v1/store", {"content": "Ada was here", "sync": True}),
+        ("/v1/seed", {"profile": {"preferences": ["Ada was here"]}}),
+    ],
+)
+def test_refused_redaction_returns_503_and_stores_nothing(
+    api: TestClient, client: ArangoMemoryClient, monkeypatch: pytest.MonkeyPatch,
+    path: str, body: dict[str, Any],
+) -> None:
+    monkeypatch.setattr(settings, "memory_mode", "full")
+    monkeypatch.setattr(api.app.state, "generator",  # type: ignore[attr-defined]
+                        FakeGenerator(handler=lambda prompt, system: ""))
+    ctx = {"tenant_id": "t_refused", "agent_id": "a", "access_level": "write"}
+    assert api.post(path, json={**body, "ctx": ctx}).status_code == 503
+    for collection in ("memories", "entities"):
+        assert client.db.collection(collection).count() == 0
