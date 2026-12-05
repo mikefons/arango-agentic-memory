@@ -12,6 +12,11 @@ repository.
 
 ## [Unreleased]
 
+### Changed
+
+- Full mode's model redaction pass is told to keep names of companies and other organizations;
+  only people's names are redacted. Text already stored is not rewritten.
+
 ### Fixed
 
 - Full mode's model redaction pass could change what was stored: a memory that was a question

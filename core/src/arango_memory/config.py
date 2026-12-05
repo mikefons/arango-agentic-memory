@@ -196,7 +196,7 @@ class Settings(BaseSettings):
 
     # Security (DESIGN.md §17): redact PII at ingestion before anything is persisted.
     redact_pii: bool = True
-    # Full mode's model pass also replaces names. Off keeps them (for the entity graph);
+    # Full mode's model pass also replaces people's names (never organizations'). Off keeps them;
     # secrets and other PII are still redacted.
     redact_names: bool = True
 
