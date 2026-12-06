@@ -37,6 +37,8 @@ def test_arm_weights_are_configurable_per_arm(monkeypatch) -> None:  # type: ign
     assert _arm_weight("graph") == 0.1
     assert _arm_weight("vector") == 0.25
     assert _arm_weight("unknown-arm") == 1.0  # unrecognised arms default to full weight
+    assert _arm_weight("graph", 1.0) == 1.0  # a per-call override (the reranked path)
+    assert _arm_weight("bm25", 0.5) == 1.0  # …applies to the graph arm only
 
 
 def test_vector_arm_weight_scales_its_fusion_contribution(monkeypatch) -> None:  # type: ignore[no-untyped-def]

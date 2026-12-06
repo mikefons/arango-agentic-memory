@@ -251,6 +251,13 @@ class Settings(BaseSettings):
     # the real hits (LoCoMo recall@10: 0.06 at 1.0 → 0.48 at 0.1). Keep it low but > 0 so
     # graph-only memories can still be surfaced.
     rrf_graph_weight: float = Field(default=0.1, ge=0.0, le=1.0)
+    # The graph arm's weight when the cross-encoder reranker is on; unset = `rrf_graph_weight`.
+    # The reranker re-scores only the top `rerank_top_n` fused candidates, so at 0.1 a memory
+    # only the graph found sits below that window and never reaches it. 1.0 helps a large
+    # document corpus (800 held-out 2WikiMultiHopQA questions: top-10 recall 0.764 → 0.785,
+    # answer accuracy 0.418 → 0.440) but costs conversation memory a little (LongMemEval
+    # evidence recall 0.941 → 0.920), so it is opt-in (DESIGN §23 rev 110).
+    rrf_graph_weight_rerank: float | None = Field(default=None, ge=0.0, le=1.0)
     # RRF weight of the vector arm relative to BM25 (1.0). The vector arm ranks by
     # proximity to the *query* embedding — topical similarity, which is only relevance
     # when the query resembles the answer. On question→statement corpora it can rank noise

@@ -142,7 +142,11 @@ exact tenant-scoped scan even once the shared index is warm; filtered ANN's cost
 `MMR_LAMBDA` (1.0 — final re-rank relevance↔diversity;
 1.0 = pure relevance/fusion order, lower trades recall for a more varied result set),
 `RRF_GRAPH_WEIGHT` (0.1 — the graph arm expands recall but ranks by hop distance, not
-query relevance, so it stays down-weighted), `RRF_VECTOR_WEIGHT` (1.0 — lower it if the
+query relevance, so it stays down-weighted), `RRF_GRAPH_WEIGHT_RERANK` (unset = `RRF_GRAPH_WEIGHT` — the graph arm's
+weight on reranked reads. Set 1.0 for a large document corpus queried by multi-hop questions: the
+graph's finds then reach the reranker's window (2WikiMultiHopQA answer accuracy 0.418 → 0.440).
+Leave it unset for conversation memory, where it cost LongMemEval a little evidence recall;
+DESIGN §23 rev 110), `RRF_VECTOR_WEIGHT` (1.0 — lower it if the
 vector arm hurts on your corpus: it ranks by proximity to the *query*, which is only
 relevance when the query resembles the answer; full mode's HyDE is the intended fix),
 `RRF_BM25_WEIGHT` (1.0 — the reference relevance arm; rarely changed in production, exposed so a
@@ -482,6 +486,15 @@ open-retrieval stress test that can surface *first-stage-recall* misses:
 ```
 python -m arango_memory.eval.musique_convert musique_ans_v1.0_dev.jsonl musique-pooled.json --limit 200 --pooled
 python -m arango_memory.eval.pool_diag musique-pooled.json --pool 100 --lightweight   # look for RECALL (out-of-pool) misses
+```
+
+**2WikiMultiHopQA (open corpus, graph-arm test).** `twowiki_convert` reads the HippoRAG 2 release
+(`osunlp/HippoRAG_2` on Hugging Face: `2wikimultihopqa.json` + `2wikimultihopqa_corpus.json`) into
+one shared tenant. By default the corpus is the selected questions' context passages;
+`--full-corpus` ingests all 6,119. Each question's gold passages are its supporting titles.
+
+```
+python -m arango_memory.eval.twowiki_convert 2wikimultihopqa.json 2wikimultihopqa_corpus.json twowiki.json --limit 200
 ```
 
 **Use `--lightweight` for a pooled `pool_diag` run (BX-3).** A full pooled corpus stalls

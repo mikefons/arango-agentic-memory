@@ -209,3 +209,24 @@ def test_index_dropped_elsewhere_does_not_break_retrieval(
 
     assert result.hits
     assert not any("vector" in h.source for h in result.hits)
+
+
+def test_reranked_read_lifts_the_graph_arm_weight(
+    db: StandardDatabase,
+    wait_for_searchable: Callable[..., RetrieveResult],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _seed(db, wait_for_searchable, 10)
+    seen: list[float | None] = []
+    real = search._rrf_fuse
+
+    def spy(lists: Any, names: list[str], graph_weight: float | None = None) -> Any:
+        seen.append(graph_weight)
+        return real(lists, names, graph_weight)
+
+    monkeypatch.setattr(search, "_rrf_fuse", spy)
+    retrieve(db, query="Alice subject", rerank=True, **_CTX)
+    monkeypatch.setattr(settings, "rrf_graph_weight_rerank", 0.7)
+    retrieve(db, query="Alice subject", rerank=False, **_CTX)
+    retrieve(db, query="Alice subject", rerank=True, **_CTX)
+    assert seen == [None, None, 0.7]  # unset, or unreranked → rrf_graph_weight

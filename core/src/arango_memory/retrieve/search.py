@@ -398,7 +398,7 @@ def _seed_keys(ranked_lists: list[list[dict[str, Any]]]) -> list[str]:
     return seeds
 
 
-def _arm_weight(name: str) -> float:
+def _arm_weight(name: str, graph_weight: float | None = None) -> float:
     """RRF weight per arm (§9).
 
     RRF assumes every input list ranks by the *same* notion of relevance. These arms don't:
@@ -413,22 +413,26 @@ def _arm_weight(name: str) -> float:
       LoCoMo: recall 0.06 at weight 1.0 vs 0.48 at 0.1).
 
     A mis-weighted arm doesn't just add noise — it *displaces* correct hits from the top-k,
-    so an arm can score worse than useless. Tune per corpus.
+    so an arm can score worse than useless. Tune per corpus. `graph_weight` overrides the
+    graph arm's weight for one call (the reranked path uses `rrf_graph_weight_rerank`).
     """
     return {
         "bm25": settings.rrf_bm25_weight,
-        "graph": settings.rrf_graph_weight,
+        "graph": settings.rrf_graph_weight if graph_weight is None else graph_weight,
         "vector": settings.rrf_vector_weight,
         "fact_bm25": settings.rrf_fact_weight,
         "fact_vector": settings.rrf_fact_weight,
     }.get(name, 1.0)
 
 
-def _rrf_fuse(ranked_lists: list[list[dict[str, Any]]], names: list[str]) -> list[_Candidate]:
+def _rrf_fuse(
+    ranked_lists: list[list[dict[str, Any]]], names: list[str],
+    graph_weight: float | None = None,
+) -> list[_Candidate]:
     """Weighted reciprocal-rank fusion across ranked result lists, keyed by document."""
     by_key: dict[str, _Candidate] = {}
     for rows, name in zip(ranked_lists, names, strict=True):
-        weight = _arm_weight(name)
+        weight = _arm_weight(name, graph_weight)
         for rank, row in enumerate(rows, start=1):
             key = row["key"]
             cand = by_key.get(key)
@@ -737,6 +741,7 @@ def _gather_fused(
     vector_ready: bool | None = None,
     arm_runner: ArmRunner | None = None,
     timer: StageTimer | None = None,
+    graph_weight: float | None = None,
 ) -> list[_Candidate]:
     """One query's arms (BM25 + vector + graph) → RRF fusion → recency boost.
 
@@ -818,7 +823,7 @@ def _gather_fused(
             names.append("graph")
 
     with t.stage("fuse"):
-        fused = _rrf_fuse(ranked_lists, names)
+        fused = _rrf_fuse(ranked_lists, names, graph_weight)
 
         # Recency/access boost (§9 stage 5, §11): decay the fused score by time since
         # last access, so stale memories sink in ranking and token-budget priority.
@@ -1116,6 +1121,9 @@ def _retrieve_impl(
     agent_ids = [agent_id] if read_agent_ids is None else read_agent_ids
 
     use_fact_keys = settings.retrieve_fact_keys if fact_keys is None else fact_keys
+    use_rerank = settings.rerank_enabled if rerank is None else rerank
+    # A reranked read may lift the graph arm so its finds land inside the rerank window.
+    graph_weight = settings.rrf_graph_weight_rerank if use_rerank else None
 
     def gather(q: str, vec: list[float], ready: bool | None = None) -> list[_Candidate]:
         """Run the per-query arm gather with this call's shared scope bound."""
@@ -1135,6 +1143,7 @@ def _retrieve_impl(
             vector_ready=ready,
             arm_runner=arm_runner,
             timer=t,
+            graph_weight=graph_weight,
         )
 
     if mode == "multihop":
@@ -1189,7 +1198,7 @@ def _retrieve_impl(
     # Cross-encoder rerank (RQ-2b): re-score the top-N fused candidates by joint relevance
     # before MMR. Opt-in via the `rerank` flag or `settings.rerank_enabled`; off the lite
     # default. Degrades to the fused order on any reranker error (handled in `_rerank`).
-    if settings.rerank_enabled if rerank is None else rerank:
+    if use_rerank:
         if use_fact_keys:
             _attach_facts(db, fused[: settings.rerank_top_n])
         with t.stage("rerank"):
