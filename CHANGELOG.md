@@ -12,6 +12,13 @@ repository.
 
 ## [Unreleased]
 
+### Added
+
+- `RRF_GRAPH_WEIGHT_RERANK` (unset by default = `RRF_GRAPH_WEIGHT`): the graph arm's weight on
+  reranked reads. Setting it to 1.0 raised answer accuracy on held-out 2WikiMultiHopQA
+  (0.418 → 0.440); it cost LongMemEval a little evidence recall, so it is opt-in.
+- `eval/twowiki_convert.py`: 2WikiMultiHopQA (HippoRAG 2 release) into a shared-corpus dataset.
+
 ## [0.4.0] — 2026-12-05
 
 ### Added

@@ -1,7 +1,7 @@
 # ArangoDB Agentic Memory System — Design Specification
 
 > **Status:** ✅ **v1 build sequence complete (Steps 0–7).** v2: all §21 adapters shipped (MCP, LangChain/LangGraph, CrewAI) + full §19 entity API + **Step 3e heavy extraction tier done**, hardened into a deployable service. Authoritative reference.
-> **Last updated:** 2026-08-14 (rev 90 — LME-1c attribution: split the +0.111 → graph **+0.089**, reranker **+0.022** (substrate 0.411 → +rerank 0.433 → product 0.522); the August attribution was not reproduced in rev 108; §23)
+> **Last updated:** 2026-12-06 (rev 110 — the graph arm on an open multi-hop corpus: 2Wiki held-out answer accuracy 0.418 → 0.440 with graph weight 1.0 + reranker; opt-in `RRF_GRAPH_WEIGHT_RERANK`, since LongMemEval loses a little; §23)
 >
 > The **rev-by-rev build log** lives in [`HISTORY.md`](HISTORY.md); user-visible changes are in
 > [`CHANGELOG.md`](../CHANGELOG.md); the doc map is [`docs/README.md`](README.md). This file is
@@ -1940,6 +1940,44 @@ Conclusion: rev 108's "unproven until a multi-hop set shows it" stands. A given-
 set shows no gain with the reranker on and a non-significant gain without it. The graph's value as
 a retrieval arm now depends on an open-corpus test. Scripts and results:
 `core/bench_runs/graphoff/musique.*`.
+
+**Graph arm on an open multi-hop corpus (rev 110, 2026-12-06) — the graph finds what BM25 and
+vector miss, and with the reranker that shows in answers; opt-in.** The open-corpus test rev 109
+called for. 2WikiMultiHopQA (HippoRAG 2 release; `eval/twowiki_convert.py`): every question
+retrieves against one shared tenant. Hops go through a bridge entity, the case the graph arm is for.
+Lite mode, k=10, 1,500-token budget, spaCy-extracted graph, graph off = `_seed_keys` returns nothing
+(as in rev 108).
+
+- **Pilot (questions 0–199, their 1,466 context passages).** The graph raised pool recall (100
+  candidates) 0.821 → 0.904 (+44 / −0 questions), and 45 gold passages entered the pool only
+  through it. It did not change the top 10: at the shipped weight 0.1 those passages sit at pool
+  rank ~76–104, below the reranker's `rerank_top_n` = 50 window. At weight 1.0, 33 of 45 move inside
+  it (median rank 13). Weight 1.0 was chosen here, so the pilot is not the evidence.
+- **Held out (questions 200–999 over the full 6,119-passage corpus), graph off vs weight 1.0:**
+
+| | graph off | weight 1.0 | questions better / worse |
+|---|---|---|---|
+| pool recall | 0.848 | 0.905 | +123 / −0 |
+| top-10 recall, reranker | 0.764 | 0.785 | +52 / −14 (p<0.001) |
+| top-5 recall, reranker | 0.733 | 0.742 | +28 / −12 (p=0.017) |
+| top-10 recall, no reranker | 0.708 | 0.706 | +56 / −59 |
+| answer accuracy, reranker (3 passes, Haiku 5.5 answer + judge) | 0.418 | 0.440 | +39 / −20 by 3-pass score (p=0.018) |
+
+  Each answer pass alone was significant (p 0.011–0.029); 16–24 of 800 answers flipped between
+  passes of the same setting. Compositional questions gained most (accuracy ~0.32 → ~0.37). Without
+  the reranker the graph's ~45 extra pool rows displace good hits, so the gain needs both.
+- **Regression check, weight 1.0 vs 0.1, reranker on.** MuSiQue (rev 109 ingest): identical on all
+  200 questions (a tenant fits inside the rerank window). LongMemEval held-out sets (rev 104):
+  evidence recall 0.941 → 0.920 and 0.938 → 0.921, 6 questions lost evidence and none gained;
+  knowledge-update newest-in-top-k 1.00 → 0.92 / 0.93. In a conversation tenant the graph's rows
+  fill the window and push one evidence turn out.
+
+Decision: `RRF_GRAPH_WEIGHT_RERANK` (unset = `RRF_GRAPH_WEIGHT`) sets the graph weight for
+reranked reads; the default stays 0.1. Set it to 1.0 for large document corpora queried by
+multi-hop questions; leave it unset for conversation memory. This is the first measurement since
+rev 108 where the graph arm improves results, and it supersedes rev 109's "unproven". Not measured:
+other open-corpus sets, the Haiku-extracted graph, a wider rerank window at weight 0.1. Scripts
+and results: `core/bench_runs/twowiki/`, `core/bench_runs/graphw/`.
 
 ### Recall vs corpus size — the fusion-holds curve (RCV-1)
 
