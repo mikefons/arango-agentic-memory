@@ -485,8 +485,7 @@ def write_entities(
                 logger.warning("entity ANN resolution failed; scanning",
                                extra={"reason": type(exc).__name__, "detail": str(exc)})
         if scan_cache is None:
-            cur = cast(Cursor, db.aql.execute(_FETCH_EXISTING, bind_vars={"tenant_id": tenant_id}))
-            scan_cache = list(cur)
+            scan_cache = _scan_pool(db, tenant_id)  # reuses the embeddings held (PF-1h)
         return scan_cache
 
     now = utcnow_iso()
@@ -517,7 +516,10 @@ def write_entities(
             candidates = _candidates(vec)
         with timer.stage("match"):
             same = _name_match(_by_name(candidates).get(nk, []), ent.label)
-            match, sim = _best_match(vec, candidates, exclude=(ent.name, ent.label))
+            match, sim = (
+                _best_match_many([vec], candidates, exclude=[(ent.name, ent.label)])[0]
+                if vec else (None, -1.0)  # no vector: nothing can clear the merge threshold
+            )
             if same is None and match is not None and sim >= settings.entity_merge_threshold:
                 same = _resolved(match)  # semantic duplicate under another name
 

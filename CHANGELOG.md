@@ -19,6 +19,13 @@ repository.
   (0.418 → 0.440); it cost LongMemEval a little evidence recall, so it is opt-in.
 - `eval/twowiki_convert.py`: 2WikiMultiHopQA (HippoRAG 2 release) into a shared-corpus dataset.
 
+### Fixed
+
+- A single write no longer downloads every entity embedding of the tenant to resolve its entities:
+  it uses the embedding cache and vectorised match the batched path already had. Per-write time no
+  longer grows with the tenant's entity count up to `ENTITY_RESOLUTION_SCAN_MAX`; a 1,466-passage
+  ingest went from 55 to 18 minutes with the same entities.
+
 ## [0.4.0] — 2026-12-05
 
 ### Added

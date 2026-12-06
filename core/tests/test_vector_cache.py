@@ -124,3 +124,13 @@ def test_budget_keeps_a_stable_part_and_evicts_the_oldest_tenant() -> None:
     cache.get(("db", "x"))  # now the most recently used
     cache.put(("db", "z"), _entry("z"), max_bytes=2500)
     assert cache.get(("db", "y")) == {} and cache.get(("db", "x"))
+
+
+def test_a_single_write_scans_through_the_cache(db: StandardDatabase) -> None:
+    from arango_memory.ingest.store import store
+
+    store(db, content="Alice met Bob.", tenant_id="vc", agent_id="a", turn_index=0)
+    store(db, content="Carol met Alice.", tenant_id="vc", agent_id="a", turn_index=1)
+    # the second write resolved against the cache the first one filled
+    assert {"Alice", "Bob"} <= {
+        r["name"] for r in entities._scan_pool(db, "vc") if r["cached"]}
