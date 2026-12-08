@@ -1,7 +1,7 @@
 # ArangoDB Agentic Memory System — Design Specification
 
 > **Status:** ✅ **v1 build sequence complete (Steps 0–7).** v2: all §21 adapters shipped (MCP, LangChain/LangGraph, CrewAI) + full §19 entity API + **Step 3e heavy extraction tier done**, hardened into a deployable service. Authoritative reference.
-> **Last updated:** 2026-12-08 (rev 111 — rarity scoring for the graph arm: 2Wiki held-out top-10 recall 0.764 → 0.819 with the reranker at graph weight 1.0 (structural scoring: 0.785); opt-in `GRAPH_SCORING=rarity`, since LongMemEval loses more; §23)
+> **Last updated:** 2026-12-08 (rev 112 — graph rerank slots + bridge context, on by default for reranked reads: 2Wiki held-out top-10 recall 0.767 → 0.853, LongMemEval unchanged; §23)
 >
 > The **rev-by-rev build log** lives in [`HISTORY.md`](HISTORY.md); user-visible changes are in
 > [`CHANGELOG.md`](../CHANGELOG.md); the doc map is [`docs/README.md`](README.md). This file is
@@ -2010,12 +2010,47 @@ at weight 1.0 vs the shipped default, reranker on: MuSiQue identical; LongMemEva
 (rev 110); knowledge-update newest-above-stale unchanged. In a conversation tenant almost every
 turn shares a rare entity with a hit, so the graph's rows displace evidence turns.
 
-Decision: opt-in. For a large document corpus queried by multi-hop questions set
+Decision: opt-in (rev 112 makes rarity the default on reranked reads). For a large document corpus queried by multi-hop questions set
 `GRAPH_SCORING=rarity`, `RRF_GRAPH_WEIGHT_RERANK=1.0` and the reranker on; leave all three at their
 defaults for conversation memory. The structural query is unchanged, global caps included, since
 fixing the caps alone regressed. Next: reserve rerank slots for the graph's best rows at weight 0.1,
 which might keep the 2Wiki gain without the LongMemEval cost. Not measured: answer accuracy with
 rarity scoring, other open-corpus sets.
+
+**Graph rerank slots and bridge context (GW-3, rev 112, 2026-12-08) — the graph's finds reach the
+reranker without raising its fusion weight; on by default for reranked reads.** Rev 111 needed
+weight 1.0 to get graph-only passages into the rerank window, and that cost LongMemEval. Two
+changes to the reranked path instead, both at the default weight 0.1:
+
+- **Slots.** The best `GRAPH_RERANK_SLOTS` (5) memories only the graph found join the reranker's
+  window on top of `RERANK_TOP_N`, in graph-arm order (rarity scoring). On the pilot, slots alone
+  took top-10 recall 0.759 → 0.797; more than 5 added nothing.
+- **Bridge context.** A pointwise reranker can't tell that a hop-2 passage answers the question
+  without the passage that leads to it. So a graph-only candidate is read twice: as itself, and
+  behind its bridge, "[via <entity>: <first 200 characters of the seed hit>]". The rarity query
+  returns the (seed, entity) pair that contributed most to its score. Its score is the **mean** of
+  the two readings. The max overrated graph rows: top-5 fell to 0.723 at 10 slots and 0.611 at 20.
+  The mean gave top-10 0.873 and top-5 0.833 on the pilot.
+
+Held out (800 questions, full corpus), new defaults vs rev 111 defaults, reranker on:
+
+| | before | after | questions better / worse |
+|---|---|---|---|
+| 2Wiki top-10 recall | 0.767 | 0.853 | +186 / −14 |
+| 2Wiki top-5 recall | 0.733 | 0.798 | +169 / −33 |
+| LongMemEval evidence recall (two sets) | 0.941 / 0.938 | 0.939 / 0.937 | +0 / −1, +1 / −1 |
+| MuSiQue top-10 recall | 0.892 | 0.892 | identical |
+
+This beats rarity at weight 1.0 (0.819; +117 / −44) without its LongMemEval loss. Bridge-comparison
+questions gained most (0.573 → 0.727), then compositional (0.731 → 0.844). Knowledge-update
+newest-above-stale is unchanged. Latency, local CPU cross-encoder: MuSiQue p50 1.11 s → 1.09 s
+(no change); 2Wiki full corpus p50 3.2 s → 3.7 s, from up to 10 more reranker pairs per query. The
+pairs go in the same reranker call as the head.
+
+Decision: on by default for reranked reads. `GRAPH_SCORING` unset now means rarity on reranked reads
+and structural otherwise. Reads without the reranker are unchanged. Set `GRAPH_RERANK_SLOTS=0` to
+turn the slots off, and `GRAPH_RERANK_BRIDGE=false` to turn the bridge context off. Not measured:
+answer accuracy, the Haiku-extracted graph.
 
 ### Recall vs corpus size — the fusion-holds curve (RCV-1)
 

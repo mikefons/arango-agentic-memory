@@ -296,14 +296,20 @@ class Settings(BaseSettings):
     entity_vector_cache_mb: int = Field(default=64, ge=0)
     # Graph expansion (DESIGN.md §9 stage 4): relates_to hops from seed entities (3 max).
     graph_hops: int = Field(default=2, ge=0, le=3)
-    # How the graph arm ranks the memories it reaches (§9 stage 4). "structural" (default):
-    # relates_to hop distance × the bridge entity's salience. "rarity" (GW-2): sum over the
-    # seeds and entities that reach a memory of 1/(10 + seed rank) × 1/mention_count, no
-    # hops, so rare bridge entities beat hubs. With the reranker on and
-    # `rrf_graph_weight_rerank` 1.0 it lifted 2WikiMultiHopQA top-10 recall 0.764 → 0.819
-    # (structural: 0.785) but cost conversation memory more (LongMemEval evidence recall
-    # 0.941 → 0.876), so it is opt-in for document corpora (DESIGN §23 rev 111).
-    graph_scoring: Literal["structural", "rarity"] = "structural"
+    # How the graph arm ranks the memories it reaches (§9 stage 4). "structural": relates_to
+    # hop distance × the bridge entity's salience. "rarity" (GW-2): sum over the seeds and
+    # entities that reach a memory of 1/(10 + seed rank) × 1/mention_count, no hops, so rare
+    # bridge entities beat hubs (DESIGN §23 rev 111). Unset: rarity on reranked reads, which
+    # the graph rerank slots below are measured with, structural otherwise (rev 112).
+    graph_scoring: Literal["structural", "rarity"] | None = None
+    # GW-3: memories only the graph found that join the reranker's window on top of
+    # `rerank_top_n`, best graph rank first. At `rrf_graph_weight` 0.1 they otherwise sit below
+    # the window and are never re-scored. With `graph_rerank_bridge`, 5 slots lifted held-out
+    # 2WikiMultiHopQA top-10 recall 0.767 → 0.853 with LongMemEval unchanged (rev 112). 0 = off.
+    graph_rerank_slots: int = Field(default=5, ge=0, le=50)
+    # GW-3: the reranker also reads a graph-only memory behind its bridge ("[via <entity>:
+    # <first 200 chars of the seed hit>]") and scores it as the mean of the two readings.
+    graph_rerank_bridge: bool = True
     # SC-1c: cap on the `relates_to` neighbours the graph arm expands, so a hub in a dense
     # single-tenant graph can't explode the traversal (the BX-2 retrieval timeout, §23). The
     # graph arm is a down-weighted recall expander, so a bounded neighbourhood costs little.

@@ -208,7 +208,7 @@ FOR si IN 0..(LENGTH(@seed_ids) - 1)
       FILTER e.invalid_at == null
       SORT NOT_NULL(e.mention_count, 1) ASC
       LIMIT @max_entities_per_seed
-      RETURN { id: e._id, w: 1.0 / MAX([NOT_NULL(e.mention_count, 1), 1]) })
+      RETURN { id: e._id, name: e.name, w: 1.0 / MAX([NOT_NULL(e.mention_count, 1), 1]) })
   FOR ent IN ents
     LET mems = (
       FOR mem IN 1..1 INBOUND ent.id mentions
@@ -222,15 +222,19 @@ FOR si IN 0..(LENGTH(@seed_ids) - 1)
       COLLECT key = m.key AGGREGATE s = SUM(w_seed * ent.w),
                                     accessed_at = MAX(m.accessed_at),
                                     strength = MAX(m.strength)
+        INTO via = { c: w_seed * ent.w, name: ent.name, seed: @seed_ids[si] }
       LET age_days = DATE_DIFF(NOT_NULL(accessed_at, @now), @now, "s") / 86400.0
       LET score = s * NOT_NULL(strength, 1.0) * EXP(@neg_lam * age_days)
       SORT score DESC
       LIMIT @pool
       LET doc = DOCUMENT("memories", key)
+      LET best = FIRST(FOR v IN via SORT v.c DESC LIMIT 1 RETURN v)
       RETURN { key: key, score: score, agent_id: doc.agent_id,
                text: doc.text, type: doc.type,
                event_time: doc.event_time, created_at: doc.created_at,
-               strength: strength, accessed_at: accessed_at }
+               strength: strength, accessed_at: accessed_at,
+               // GW-3: the strongest (seed, entity) that reached it, for bridge-context rerank
+               bridge: best.name, seed_text: SUBSTRING(DOCUMENT(best.seed).text, 0, 200) }
 """
 # Entities read per seed under rarity scoring (the rarest). Tuned on the 2Wiki pilot.
 _GRAPH_RARITY_ENTITIES_PER_SEED = 20
@@ -360,6 +364,8 @@ class _Candidate:
     facts: list[str] = field(default_factory=list)  # FK-1: shown to the reranker with the text
     anchor: str | None = None         # neighbour expansion: the hit this turn sits next to
     offset: int = 0                   # …and its position relative to that hit
+    # GW-3: for a graph row, the entity and the seed hit that reached it ("[via X: seed]")
+    bridge: str | None = None
 
 
 def _candidate(row: dict[str, Any]) -> _Candidate:
@@ -375,6 +381,8 @@ def _candidate(row: dict[str, Any]) -> _Candidate:
         created_at=row.get("created_at") or "",
         superseded_by=row.get("superseded_by"),
         valid_to=row.get("valid_to"),
+        bridge=(f"[via {row['bridge']}: {row.get('seed_text') or ''}]"
+                if row.get("bridge") else None),
     )
 
 
@@ -784,6 +792,7 @@ def _gather_fused(
     arm_runner: ArmRunner | None = None,
     timer: StageTimer | None = None,
     graph_weight: float | None = None,
+    graph_scoring: str = "structural",
 ) -> list[_Candidate]:
     """One query's arms (BM25 + vector + graph) → RRF fusion → recency boost.
 
@@ -854,7 +863,7 @@ def _gather_fused(
                 "pool": candidate_pool,
                 **decay_binds,
             }
-            if settings.graph_scoring == "rarity":
+            if graph_scoring == "rarity":
                 graph_query = _GRAPH_RARITY_QUERY
                 graph_binds["max_entities_per_seed"] = _GRAPH_RARITY_ENTITIES_PER_SEED
             else:
@@ -1057,7 +1066,35 @@ def _attach_facts(db: StandardDatabase, candidates: list[_Candidate]) -> None:
 
 
 def _rerank_scores(rk: Reranker, query: str, head: list[_Candidate]) -> Sequence[float]:
-    """Cross-encoder scores for `head`; a candidate with facts is read per `fact_keys_rerank`."""
+    """Cross-encoder scores for `head`; a candidate with facts is read per `fact_keys_rerank`.
+
+    GW-3: a memory only the graph found is also read behind its bridge — the entity and the
+    seed hit that link it to the query — and scored as the mean of the two readings. A
+    pointwise reranker can't see that a hop-2 passage answers the question without the
+    passage that leads to it; the mean (not the max) keeps a weak bridge from lifting it
+    over a direct hit.
+    """
+    bridged = ([i for i, c in enumerate(head) if c.bridge and c.signals == {"graph"}]
+               if settings.graph_rerank_bridge else [])
+    via_texts = [f"{head[i].bridge} {head[i].text}" for i in bridged]
+    if settings.fact_keys_rerank == "text" or not any(c.facts for c in head):
+        # One batch for both readings: a second predict call costs more than its pairs.
+        out = list(rk.score(query, [c.text for c in head] + via_texts))
+        if len(out) != len(head) + len(via_texts):
+            raise ValueError(f"reranker returned {len(out)} scores for "
+                             f"{len(head) + len(via_texts)} texts")
+        scores, via = out[: len(head)], out[len(head):]
+    else:
+        scores = list(_text_scores(rk, query, head))
+        via = list(rk.score(query, via_texts)) if via_texts else []
+        if len(via) != len(via_texts):
+            raise ValueError(f"reranker returned {len(via)} scores for {len(via_texts)} texts")
+    for i, v in zip(bridged, via, strict=True):
+        scores[i] = (float(scores[i]) + float(v)) / 2
+    return scores
+
+
+def _text_scores(rk: Reranker, query: str, head: list[_Candidate]) -> Sequence[float]:
     mode = settings.fact_keys_rerank
     if mode == "text" or not any(c.facts for c in head):
         return rk.score(query, [c.text for c in head])
@@ -1077,6 +1114,7 @@ def _rerank(
     top_n: int,
     scoring: str = "replace",
     time_weight: float = 0.0,
+    graph_slots: int = 0,
 ) -> list[_Candidate]:
     """Cross-encoder rerank of the top-N fused candidates (RQ-2b), scored per `scoring` (RQ-3):
     "replace" (the RQ-2b default) sets `fused_score` to the reranker's joint (query, text)
@@ -1087,8 +1125,18 @@ def _rerank(
     Only the top-N are re-scored; the rest follow *below* the reranked block in their fused
     order, so `k > top_n` still returns k hits instead of silently truncating. Any reranker
     error degrades to the fused order (§15) — memory never breaks.
+
+    GW-3: the best `graph_slots` memories only the graph found join the head too. The graph
+    arm's low fusion weight leaves them below the window, where the reranker never sees them.
     """
     head, tail = candidates[:top_n], candidates[top_n:]
+    if graph_slots:
+        slotted = [c for c in tail if c.signals == {"graph"}][:graph_slots]
+        if slotted:
+            ids = {id(c) for c in slotted}
+            head = head + slotted
+            tail = [c for c in tail if id(c) not in ids]
+            candidates = head + tail
     if not head:
         return candidates
     try:
@@ -1168,6 +1216,9 @@ def _retrieve_impl(
     use_rerank = settings.rerank_enabled if rerank is None else rerank
     # A reranked read may lift the graph arm so its finds land inside the rerank window.
     graph_weight = settings.rrf_graph_weight_rerank if use_rerank else None
+    # Unset: rarity on reranked reads (where graph rerank slots and bridge context use it),
+    # structural otherwise (§23 rev 112).
+    graph_scoring = settings.graph_scoring or ("rarity" if use_rerank else "structural")
 
     def gather(q: str, vec: list[float], ready: bool | None = None) -> list[_Candidate]:
         """Run the per-query arm gather with this call's shared scope bound."""
@@ -1188,6 +1239,7 @@ def _retrieve_impl(
             arm_runner=arm_runner,
             timer=t,
             graph_weight=graph_weight,
+            graph_scoring=graph_scoring,
         )
 
     if mode == "multihop":
@@ -1248,6 +1300,7 @@ def _retrieve_impl(
         with t.stage("rerank"):
             fused = _rerank(
                 fused, query, reranker=reranker, top_n=settings.rerank_top_n,
+                graph_slots=settings.graph_rerank_slots,
                 scoring=rerank_scoring or settings.rerank_scoring,
                 time_weight=(settings.rerank_time_weight if rerank_time_weight is None
                              else rerank_time_weight),

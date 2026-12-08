@@ -255,3 +255,52 @@ def test_concurrent_first_get_reranker_builds_one_instance(monkeypatch: pytest.M
         th.join()
     assert len(builds) == 1
     assert len({id(r) for r in got}) == 1
+
+
+# ── GW-3 graph rerank slots + bridge context ─────────────────────────────────────────────
+def _graph_only(c: _Candidate, bridge: str | None = None) -> _Candidate:
+    c.signals = {"graph"}
+    c.bridge = bridge
+    return c
+
+
+def test_graph_slots_lift_graph_only_candidates_into_the_head() -> None:
+    # top_n=2 would re-score only a,b; the best graph-only candidate below (d, not e) joins
+    # the head and can outrank them. c (also found by BM25) is not slotted.
+    cands = _fused("a", "b", "c", "d", "e")
+    cands[2].signals = {"bm25", "graph"}
+    _graph_only(cands[3])
+    _graph_only(cands[4])
+    reranker = _LogitReranker({"a": 0.1, "b": 0.2, "d": 0.9})
+    out = _rerank(cands, "q", reranker=reranker, top_n=2, graph_slots=1)
+    assert [c.text for c in out] == ["d", "b", "a", "c", "e"]
+
+
+def test_no_graph_slots_keeps_the_window() -> None:
+    cands = _fused("a", "b", "c")
+    _graph_only(cands[2])
+    out = _rerank(cands, "q", reranker=_LogitReranker({"a": 0.1, "b": 0.2}), top_n=2)
+    assert [c.text for c in out] == ["b", "a", "c"]
+
+
+def test_bridge_context_scores_graph_only_candidates_by_the_mean(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arango_memory.config import settings
+    cands = _fused("a", "d")
+    _graph_only(cands[1], "[via X: seed]")
+    reranker = _LogitReranker({"a": 0.5, "d": 0.0, "[via X: seed] d": 0.8})
+    out = _rerank(cands, "q", reranker=reranker, top_n=2)
+    assert [(c.text, round(c.fused_score, 3)) for c in out] == [("a", 0.5), ("d", 0.4)]
+
+    monkeypatch.setattr(settings, "graph_rerank_bridge", False)
+    out = _rerank(_fused("a", "d"), "q", reranker=reranker, top_n=2)
+    assert [c.text for c in out] == ["a", "d"]
+
+
+def test_bridge_context_skips_candidates_other_arms_found() -> None:
+    cands = _fused("a", "d")
+    cands[1].signals = {"bm25", "graph"}
+    cands[1].bridge = "[via X: seed]"
+    out = _rerank(cands, "q", reranker=_LogitReranker({"a": 0.5, "d": 0.1}), top_n=2)
+    assert [c.text for c in out] == ["a", "d"]

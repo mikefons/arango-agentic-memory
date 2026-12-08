@@ -146,11 +146,15 @@ query relevance, so it stays down-weighted), `RRF_GRAPH_WEIGHT_RERANK` (unset = 
 weight on reranked reads. Set 1.0 for a large document corpus queried by multi-hop questions: the
 graph's finds then reach the reranker's window (2WikiMultiHopQA answer accuracy 0.418 → 0.440).
 Leave it unset for conversation memory, where it cost LongMemEval a little evidence recall;
-DESIGN §23 rev 110), `GRAPH_SCORING` (`structural` — how the graph arm ranks what it reaches: hop
-distance × the bridge entity's salience. `rarity` ranks by rare entities shared with the top hits
-instead; with `RRF_GRAPH_WEIGHT_RERANK=1.0` and the reranker on it raised 2WikiMultiHopQA top-10
-recall 0.764 → 0.819 (structural 0.785), but it costs conversation memory more (LongMemEval
-evidence recall 0.941 → 0.876), so use it only for document corpora; DESIGN §23 rev 111),
+DESIGN §23 rev 110), `GRAPH_SCORING` (unset — `rarity` on reranked reads, `structural`
+otherwise. `structural` ranks what the graph arm reaches by hop distance × the bridge entity's
+salience; `rarity` ranks by rare entities shared with the top hits; DESIGN §23 rev 111–112),
+`GRAPH_RERANK_SLOTS` (5 — memories only the graph found that join the reranker's window on top of
+`RERANK_TOP_N`; 0 turns it off), `GRAPH_RERANK_BRIDGE` (true — the reranker also reads a
+graph-only memory behind the entity and top hit that link it to the query, and averages the two
+scores. With the slots it raised 2WikiMultiHopQA top-10 recall 0.767 → 0.853 with LongMemEval
+unchanged; it adds up to 10 reranker pairs per query, about +0.5 s on a 6,000-passage corpus with a
+CPU cross-encoder; DESIGN §23 rev 112),
 `RRF_VECTOR_WEIGHT` (1.0 — lower it if the
 vector arm hurts on your corpus: it ranks by proximity to the *query*, which is only
 relevance when the query resembles the answer; full mode's HyDE is the intended fix),

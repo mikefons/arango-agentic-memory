@@ -62,7 +62,8 @@ Status: ✅ shipped · 🔄 built, merge pending · ✖ closed (won't do). Unmar
 | 28 | WQ-1 | Write queue throughput: batch commit (WQ-1b, #291) drains a burst in seconds, not minutes; parallel agent groups (WQ-1a, #301) ✅ — both off by default | M | — |
 | 29 | PF-1 | Request latency: handlers off the event loop, no embeddings in arm results, cached vector-index state, batch writes on, fewer round trips (PF-1a–h) | L | WQ-1 |
 | 30 | GW-1 | Graph arm on an open multi-hop corpus (2WikiMultiHopQA) ✅ — graph weight 1.0 + reranker: held-out answer accuracy 0.418 → 0.440; opt-in `RRF_GRAPH_WEIGHT_RERANK` (LongMemEval loses a little) | M | — |
-| 31 | GW-2 | Graph arm rarity scoring: rank by rare entities shared with the top hits, caps per seed and entity 🔄 — 2Wiki held-out top-10 0.764 → 0.819 at weight 1.0 + reranker; opt-in `GRAPH_SCORING=rarity` (LongMemEval loses more). Next: reserved rerank slots at weight 0.1 | M | GW-1 |
+| 31 | GW-2 | Graph arm rarity scoring: rank by rare entities shared with the top hits, caps per seed and entity ✅ — 2Wiki held-out top-10 0.764 → 0.819 at weight 1.0 + reranker; the default on reranked reads since GW-3 | M | GW-1 |
+| 32 | GW-3 | Graph rerank slots + bridge context ✅ — 5 graph-only memories join the rerank window, read behind their bridge entity and seed; 2Wiki held-out top-10 0.767 → 0.853, LongMemEval unchanged; on by default for reranked reads | M | GW-2 |
 
 Recommended sequence: **MA-1 → MA-2 → MA-3 → MA-4 → MA-5 → MA-6**, with MA-7/MA-8
 schedulable any time (no dependencies on the others). MA-1…MA-8 are **shipped**. **RQ-1**
@@ -128,6 +129,8 @@ which is exactly what `multi-session` recall (0.067 on LongMemEval) needs.
 because LongMemEval loses a little; `RRF_GRAPH_WEIGHT_RERANK=1.0` opts in.
 Rarity scoring (GW-2, rev 111) raises the 2Wiki gain to 0.764 → 0.819 top-10 recall but costs
 LongMemEval more; `GRAPH_SCORING=rarity` opts in.
+Graph rerank slots + bridge context (GW-3, rev 112) get more (0.767 → 0.853) at weight 0.1 with
+LongMemEval unchanged, so they are on by default for reranked reads.
 
 | # | ID | Item | Effect | Size |
 |---|----|------|--------|------|
