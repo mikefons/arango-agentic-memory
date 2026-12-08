@@ -8,7 +8,12 @@ from typing import Any
 from arango.database import StandardDatabase
 
 from arango_memory.ingest.store import store
-from arango_memory.retrieve.search import _GRAPH_QUERY, RetrieveResult, retrieve
+from arango_memory.retrieve.search import (
+    _GRAPH_QUERY,
+    _GRAPH_RARITY_QUERY,
+    RetrieveResult,
+    retrieve,
+)
 
 
 def test_graph_query_bounds_fan_out() -> None:
@@ -116,3 +121,59 @@ def test_retrieve_without_entities_still_works(
     result = wait_for_searchable(db, query="lowercase text", tenant_id="t_ne", agent_id="a")
     assert result.hits
     assert all(h.source == "bm25" for h in result.hits)
+
+
+def test_rarity_query_caps_each_seed_and_entity() -> None:
+    # GW-2: the caps sit inside subqueries, so they bound each seed's entities and each
+    # entity's memories — a top-level LIMIT in nested FORs would cap the whole traversal.
+    q = _GRAPH_RARITY_QUERY
+    ents = q.index("LET ents = (")
+    assert ents < q.index("LIMIT @max_entities_per_seed") < q.index("FOR ent IN ents")
+    mems = q.index("LET mems = (")
+    assert mems < q.index("LIMIT @max_memories_per_entity") < q.index("FOR m IN mems")
+    assert "@hops" not in q and "@max_neighbors" not in q
+    assert "INTO rows" not in q
+    assert q.index("LIMIT @pool") < q.index('DOCUMENT("memories", key)')
+
+
+def _store_rare_and_hub(db: StandardDatabase, ctx: dict[str, Any]) -> None:
+    # The seed mentions a rare entity (Orion, 2 memories) and a hub (Halcyon, 6 memories).
+    store(db, content="Orion merged Halcyon quarterly", turn_index=0, **ctx)
+    for i in range(5):
+        store(db, content=f"Halcyon sold lamps batch {i}", turn_index=1 + i, **ctx)
+    store(db, content="Orion bought tea", turn_index=6, **ctx)
+
+
+def test_rarity_scoring_ranks_rare_bridge_above_hub(
+    db: StandardDatabase,
+    wait_for_searchable: Callable[..., RetrieveResult],
+    monkeypatch: Any,
+) -> None:
+    from arango_memory.config import settings as s
+    monkeypatch.setattr(s, "graph_scoring", "rarity")
+    ctx = {"tenant_id": "t_rarity", "agent_id": "a"}
+    _store_rare_and_hub(db, ctx)
+    wait_for_searchable(db, query="quarterly", **ctx)
+
+    result = retrieve(db, query="quarterly", **ctx, k=10)
+    graph_only = [h.text for h in result.hits if h.source == "graph"]
+    assert len(graph_only) == 6
+    assert graph_only[0] == "Orion bought tea"
+
+
+def test_rarity_scoring_caps_memories_per_entity(
+    db: StandardDatabase,
+    wait_for_searchable: Callable[..., RetrieveResult],
+    monkeypatch: Any,
+) -> None:
+    from arango_memory.config import settings as s
+    monkeypatch.setattr(s, "graph_scoring", "rarity")
+    monkeypatch.setattr(s, "graph_max_memories_per_entity", 1)
+    ctx = {"tenant_id": "t_rarity_cap", "agent_id": "a"}
+    _store_rare_and_hub(db, ctx)
+    wait_for_searchable(db, query="quarterly", **ctx)
+
+    result = retrieve(db, query="quarterly", **ctx, k=10)
+    graph_only = [h.text for h in result.hits if h.source == "graph"]
+    assert "Orion bought tea" in graph_only
+    assert len(graph_only) == 2  # one memory per entity, not the first 1 of the traversal

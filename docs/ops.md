@@ -146,7 +146,12 @@ query relevance, so it stays down-weighted), `RRF_GRAPH_WEIGHT_RERANK` (unset = 
 weight on reranked reads. Set 1.0 for a large document corpus queried by multi-hop questions: the
 graph's finds then reach the reranker's window (2WikiMultiHopQA answer accuracy 0.418 → 0.440).
 Leave it unset for conversation memory, where it cost LongMemEval a little evidence recall;
-DESIGN §23 rev 110), `RRF_VECTOR_WEIGHT` (1.0 — lower it if the
+DESIGN §23 rev 110), `GRAPH_SCORING` (`structural` — how the graph arm ranks what it reaches: hop
+distance × the bridge entity's salience. `rarity` ranks by rare entities shared with the top hits
+instead; with `RRF_GRAPH_WEIGHT_RERANK=1.0` and the reranker on it raised 2WikiMultiHopQA top-10
+recall 0.764 → 0.819 (structural 0.785), but it costs conversation memory more (LongMemEval
+evidence recall 0.941 → 0.876), so use it only for document corpora; DESIGN §23 rev 111),
+`RRF_VECTOR_WEIGHT` (1.0 — lower it if the
 vector arm hurts on your corpus: it ranks by proximity to the *query*, which is only
 relevance when the query resembles the answer; full mode's HyDE is the intended fix),
 `RRF_BM25_WEIGHT` (1.0 — the reference relevance arm; rarely changed in production, exposed so a
