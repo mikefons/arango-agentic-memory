@@ -17,6 +17,12 @@ repository.
 - `RRF_GRAPH_WEIGHT_RERANK` (unset by default = `RRF_GRAPH_WEIGHT`): the graph arm's weight on
   reranked reads. Setting it to 1.0 raised answer accuracy on held-out 2WikiMultiHopQA
   (0.418 → 0.440); it cost LongMemEval a little evidence recall, so it is opt-in.
+- `GRAPH_SCORING=rarity` (default `structural`): the graph arm ranks the memories it reaches by
+  the rare entities they share with the top hits, not by hop distance and hub salience, and caps
+  each seed's entities and each entity's memories separately. With the reranker on and
+  `RRF_GRAPH_WEIGHT_RERANK=1.0` it raised held-out 2WikiMultiHopQA top-10 recall 0.764 → 0.819
+  (0.785 with the default scoring). It costs LongMemEval evidence recall (0.941 → 0.876), so it is
+  for document corpora and opt-in.
 - `eval/twowiki_convert.py`: 2WikiMultiHopQA (HippoRAG 2 release) into a shared-corpus dataset.
 
 ### Fixed

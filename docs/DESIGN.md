@@ -1,7 +1,7 @@
 # ArangoDB Agentic Memory System — Design Specification
 
 > **Status:** ✅ **v1 build sequence complete (Steps 0–7).** v2: all §21 adapters shipped (MCP, LangChain/LangGraph, CrewAI) + full §19 entity API + **Step 3e heavy extraction tier done**, hardened into a deployable service. Authoritative reference.
-> **Last updated:** 2026-12-06 (rev 110 — the graph arm on an open multi-hop corpus: 2Wiki held-out answer accuracy 0.418 → 0.440 with graph weight 1.0 + reranker; opt-in `RRF_GRAPH_WEIGHT_RERANK`, since LongMemEval loses a little; §23)
+> **Last updated:** 2026-12-08 (rev 111 — rarity scoring for the graph arm: 2Wiki held-out top-10 recall 0.764 → 0.819 with the reranker at graph weight 1.0 (structural scoring: 0.785); opt-in `GRAPH_SCORING=rarity`, since LongMemEval loses more; §23)
 >
 > The **rev-by-rev build log** lives in [`HISTORY.md`](HISTORY.md); user-visible changes are in
 > [`CHANGELOG.md`](../CHANGELOG.md); the doc map is [`docs/README.md`](README.md). This file is
@@ -1978,6 +1978,44 @@ multi-hop questions; leave it unset for conversation memory. This is the first m
 rev 108 where the graph arm improves results, and it supersedes rev 109's "unproven". Not measured:
 other open-corpus sets, the Haiku-extracted graph, a wider rerank window at weight 0.1. Scripts
 and results: `core/bench_runs/twowiki/`, `core/bench_runs/graphw/`.
+
+**Rarity scoring for the graph arm (GW-2, rev 111, 2026-12-08) — rank by rare bridge entities,
+not hubs; opt-in.** Rev 110 left graph-only gold below the rerank window at weight 0.1. Reading the
+graph query showed two causes. (1) `LIMIT @max_neighbors` and `LIMIT @max_memories_per_entity` sit
+at the top level of nested FOR loops, so in AQL they cap the whole traversal: the arm scored only its
+first ≤ 50 (memory, path) rows in BFS order, mostly the first seed's direct neighbours. (2) The score
+(hop distance × the bridge's belief / centrality / edge weight) is highest for the most-mentioned
+entities, so hubs rank first; a multi-hop question needs the rare entity two passages share.
+Lifting the cap alone made pool recall worse (0.919 → 0.891 on 149 held-out questions): the extra
+slots fill with hub rows. So the two changes go together.
+
+`GRAPH_SCORING=rarity` runs a second query. Each seed (the top hits, in rank order) reads its 20
+rarest entities, and each entity its other memories, both capped in subqueries so the caps bound
+each seed and entity. A memory scores Σ over every (seed, entity) that reaches it of
+1 / (10 + seed rank) × 1 / mention_count, times strength and decay. It takes no `relates_to` hops:
+every graph-only gold passage on the pilot was reached at 0 hops, and hops 1 changed nothing.
+
+| 2Wiki, reranker on | graph off | structural, weight 1.0 | rarity, weight 1.0 |
+|---|---|---|---|
+| pilot pool recall | 0.821 | 0.904 | 0.980 |
+| pilot top-10 recall | 0.751 | 0.781 | 0.820 |
+| held-out top-10 recall (800 q) | 0.764 | 0.785 | 0.819 (+114 / −7 vs off; +89 / −19 vs structural) |
+| held-out top-5 recall | 0.733 | 0.742 | 0.754 |
+
+Compositional questions gained most (top-10 0.726 → 0.813), then bridge-comparison (0.572 → 0.634).
+Parameters were picked on the pilot; held out confirms. At weight 0.5 the pilot gain mostly
+disappears (0.766), and without the reranker weight 1.0 is badly harmful. Regression check, rarity
+at weight 1.0 vs the shipped default, reranker on: MuSiQue identical; LongMemEval evidence recall
+0.941 → 0.876 (+2 / −11) and 0.938 → 0.886 (+3 / −8), a larger loss than structural scoring at 1.0
+(rev 110); knowledge-update newest-above-stale unchanged. In a conversation tenant almost every
+turn shares a rare entity with a hit, so the graph's rows displace evidence turns.
+
+Decision: opt-in. For a large document corpus queried by multi-hop questions set
+`GRAPH_SCORING=rarity`, `RRF_GRAPH_WEIGHT_RERANK=1.0` and the reranker on; leave all three at their
+defaults for conversation memory. The structural query is unchanged, global caps included, since
+fixing the caps alone regressed. Next: reserve rerank slots for the graph's best rows at weight 0.1,
+which might keep the 2Wiki gain without the LongMemEval cost. Not measured: answer accuracy with
+rarity scoring, other open-corpus sets.
 
 ### Recall vs corpus size — the fusion-holds curve (RCV-1)
 

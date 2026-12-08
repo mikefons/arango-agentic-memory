@@ -193,6 +193,48 @@ FOR start IN @seed_ids
                  strength: strength, accessed_at: accessed_at }
 """
 
+# GW-2 rarity scoring (`graph_scoring="rarity"`, §23 rev 111): seed → its entities, rarest
+# first → other memories mentioning each entity. A memory scores the sum, over every
+# (seed, entity) that reaches it, of 1/(10 + seed rank) × 1/mention_count, so a rare entity
+# shared with a top hit outweighs a hub shared with many. No relates_to hops: on
+# 2WikiMultiHopQA every memory only the graph found was reached at 0 hops, and hops 1 added
+# nothing. The caps sit in subqueries, so they bound each seed and each entity — a LIMIT at
+# the top level of nested FORs caps the whole traversal (the structural query above).
+_GRAPH_RARITY_QUERY = """
+FOR si IN 0..(LENGTH(@seed_ids) - 1)
+  LET w_seed = 1.0 / (10 + si)
+  LET ents = (
+    FOR e IN 1..1 OUTBOUND @seed_ids[si] mentions
+      FILTER e.invalid_at == null
+      SORT NOT_NULL(e.mention_count, 1) ASC
+      LIMIT @max_entities_per_seed
+      RETURN { id: e._id, w: 1.0 / MAX([NOT_NULL(e.mention_count, 1), 1]) })
+  FOR ent IN ents
+    LET mems = (
+      FOR mem IN 1..1 INBOUND ent.id mentions
+        FILTER mem.tenant_id == @tenant_id
+           AND mem.agent_id IN @agent_ids
+           AND mem.invalid_at == null
+           AND mem._key NOT IN @seed_keys
+        LIMIT @max_memories_per_entity
+        RETURN { key: mem._key, accessed_at: mem.accessed_at, strength: mem.strength })
+    FOR m IN mems
+      COLLECT key = m.key AGGREGATE s = SUM(w_seed * ent.w),
+                                    accessed_at = MAX(m.accessed_at),
+                                    strength = MAX(m.strength)
+      LET age_days = DATE_DIFF(NOT_NULL(accessed_at, @now), @now, "s") / 86400.0
+      LET score = s * NOT_NULL(strength, 1.0) * EXP(@neg_lam * age_days)
+      SORT score DESC
+      LIMIT @pool
+      LET doc = DOCUMENT("memories", key)
+      RETURN { key: key, score: score, agent_id: doc.agent_id,
+               text: doc.text, type: doc.type,
+               event_time: doc.event_time, created_at: doc.created_at,
+               strength: strength, accessed_at: accessed_at }
+"""
+# Entities read per seed under rarity scoring (the rarest). Tuned on the 2Wiki pilot.
+_GRAPH_RARITY_ENTITIES_PER_SEED = 20
+
 # Summarised entities mentioned by the selected memories, most-mentioned-by-the-hits first
 # (query relevance), then salience. Only Dream-State-distilled entities carry a summary.
 _ENTITY_SUMMARIES = """
@@ -803,21 +845,23 @@ def _gather_fused(
     seed_keys = _seed_keys(ranked_lists)
     if seed_keys:
         with t.stage("graph"):
-            graph_rows = _run(
-                db,
-                _GRAPH_QUERY,
-                {
-                    "seed_ids": [f"memories/{k}" for k in seed_keys],
-                    "seed_keys": seed_keys,
-                    "tenant_id": tenant_id,
-                    "agent_ids": agent_ids,
-                    "hops": graph_hops if graph_hops is not None else settings.graph_hops,
-                    "max_neighbors": settings.graph_max_neighbors,
-                    "max_memories_per_entity": settings.graph_max_memories_per_entity,
-                    "pool": candidate_pool,
-                    **decay_binds,
-                },
-            )
+            graph_binds: dict[str, Any] = {
+                "seed_ids": [f"memories/{k}" for k in seed_keys],
+                "seed_keys": seed_keys,
+                "tenant_id": tenant_id,
+                "agent_ids": agent_ids,
+                "max_memories_per_entity": settings.graph_max_memories_per_entity,
+                "pool": candidate_pool,
+                **decay_binds,
+            }
+            if settings.graph_scoring == "rarity":
+                graph_query = _GRAPH_RARITY_QUERY
+                graph_binds["max_entities_per_seed"] = _GRAPH_RARITY_ENTITIES_PER_SEED
+            else:
+                graph_query = _GRAPH_QUERY
+                graph_binds["hops"] = graph_hops if graph_hops is not None else settings.graph_hops
+                graph_binds["max_neighbors"] = settings.graph_max_neighbors
+            graph_rows = _run(db, graph_query, graph_binds)
         if graph_rows:
             ranked_lists.append(graph_rows)
             names.append("graph")

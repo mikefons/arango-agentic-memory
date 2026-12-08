@@ -296,6 +296,14 @@ class Settings(BaseSettings):
     entity_vector_cache_mb: int = Field(default=64, ge=0)
     # Graph expansion (DESIGN.md §9 stage 4): relates_to hops from seed entities (3 max).
     graph_hops: int = Field(default=2, ge=0, le=3)
+    # How the graph arm ranks the memories it reaches (§9 stage 4). "structural" (default):
+    # relates_to hop distance × the bridge entity's salience. "rarity" (GW-2): sum over the
+    # seeds and entities that reach a memory of 1/(10 + seed rank) × 1/mention_count, no
+    # hops, so rare bridge entities beat hubs. With the reranker on and
+    # `rrf_graph_weight_rerank` 1.0 it lifted 2WikiMultiHopQA top-10 recall 0.764 → 0.819
+    # (structural: 0.785) but cost conversation memory more (LongMemEval evidence recall
+    # 0.941 → 0.876), so it is opt-in for document corpora (DESIGN §23 rev 111).
+    graph_scoring: Literal["structural", "rarity"] = "structural"
     # SC-1c: cap on the `relates_to` neighbours the graph arm expands, so a hub in a dense
     # single-tenant graph can't explode the traversal (the BX-2 retrieval timeout, §23). The
     # graph arm is a down-weighted recall expander, so a bounded neighbourhood costs little.
