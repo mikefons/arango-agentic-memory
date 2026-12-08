@@ -134,6 +134,8 @@ def test_rarity_query_caps_each_seed_and_entity() -> None:
     assert "@hops" not in q and "@max_neighbors" not in q
     assert "INTO rows" not in q
     assert q.index("LIMIT @pool") < q.index('DOCUMENT("memories", key)')
+    # GW-3: the bridge collect buffers small scalars per path, never a memory doc.
+    assert "INTO via = { c: w_seed * ent.w, name: ent.name, seed: @seed_ids[si] }" in q
 
 
 def _store_rare_and_hub(db: StandardDatabase, ctx: dict[str, Any]) -> None:
@@ -177,3 +179,27 @@ def test_rarity_scoring_caps_memories_per_entity(
     graph_only = [h.text for h in result.hits if h.source == "graph"]
     assert "Orion bought tea" in graph_only
     assert len(graph_only) == 2  # one memory per entity, not the first 1 of the traversal
+
+
+def test_reranked_read_carries_the_bridge_of_a_graph_only_hit(
+    db: StandardDatabase,
+    wait_for_searchable: Callable[..., RetrieveResult],
+) -> None:
+    # GW-3: unset GRAPH_SCORING means rarity on a reranked read; its graph rows name the
+    # entity and seed that reached them, and the slotted graph-only hits come back.
+    from arango_memory.retrieve.search import _candidate, _run
+    ctx = {"tenant_id": "t_bridge", "agent_id": "a"}
+    _store_rare_and_hub(db, ctx)
+    wait_for_searchable(db, query="quarterly", **ctx)
+
+    result = retrieve(db, query="quarterly", **ctx, k=10, rerank=True)
+    assert any(h.text == "Orion bought tea" and h.source == "graph" for h in result.hits)
+
+    seed = next(h for h in result.hits if h.text.startswith("Orion merged"))
+    rows = _run(db, _GRAPH_RARITY_QUERY, {
+        "seed_ids": [f"memories/{seed.key}"], "seed_keys": [seed.key], "pool": 10,
+        "tenant_id": ctx["tenant_id"], "agent_ids": ["a"], "max_entities_per_seed": 20,
+        "max_memories_per_entity": 50, "now": "2026-12-08T00:00:00Z", "neg_lam": 0.0,
+    })
+    tea = _candidate(next(r for r in rows if r["text"] == "Orion bought tea"))
+    assert tea.bridge == "[via Orion: Orion merged Halcyon quarterly]"
