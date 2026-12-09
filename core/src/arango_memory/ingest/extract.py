@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
 from ..config import Settings, settings
+from ..telemetry import metrics
+from ..telemetry.logging import logger
 
 _CAP_SPAN = re.compile(r"\b[A-Z][a-zA-Z0-9]*(?:\s+[A-Z][a-zA-Z0-9]*)*\b")
 
@@ -293,7 +295,7 @@ class HaikuExtractor:
         *,
         entity_labels: Sequence[str] = (),
         relation_labels: Sequence[str] = (),
-        max_tokens: int = 512,
+        max_tokens: int = 2048,
     ) -> None:
         self.name = "haiku"
         self._gen = generator
@@ -326,6 +328,13 @@ class HaikuExtractor:
         )
         raw = self._generator().complete(text, system=system, max_tokens=self.max_tokens)
         data = _parse_json_object(raw)
+        if getattr(raw, "truncated", False):
+            # A cut-off reply fails to parse as a whole; the entity list comes first, so it
+            # usually survives intact. Relations after the cut are lost.
+            metrics.emit("degraded", op="extract", reason="truncated")
+            logger.warning("haiku extraction cut off at max_tokens",
+                           extra={"max_tokens": self.max_tokens})
+            data = data or _salvage_entities(raw)
         with self._lock:
             self._cache[text] = data
         return data
@@ -460,6 +469,21 @@ def _parse_json_object(raw: str) -> dict[str, Any]:
     except json.JSONDecodeError:
         return {}
     return obj if isinstance(obj, dict) else {}
+
+
+_ENTITIES_KEY = re.compile(r'"entities"\s*:\s*\[')
+
+
+def _salvage_entities(raw: str) -> dict[str, Any]:
+    """The complete `"entities"` array of a reply cut off later on, or {}."""
+    found = _ENTITIES_KEY.search(raw)
+    if found is None:
+        return {}
+    try:
+        ents, _ = json.JSONDecoder().raw_decode(raw, found.end() - 1)
+    except json.JSONDecodeError:
+        return {}
+    return {"entities": ents} if isinstance(ents, list) else {}
 
 
 def _load_spacy(model: str) -> Any:  # pragma: no cover - needs the extra

@@ -36,6 +36,11 @@ repository.
   it uses the embedding cache and vectorised match the batched path already had. Per-write time no
   longer grows with the tenant's entity count up to `ENTITY_RESOLUTION_SCAN_MAX`; a 1,466-passage
   ingest went from 55 to 18 minutes with the same entities.
+- `EXTRACTION_PROVIDER=haiku` (and `layered` when it escalates to Haiku) no longer stores dense
+  memories with no entities. Its reply was capped at 512 tokens, so on longer passages the JSON was
+  cut off, failed to parse and came back empty, silently: 84 of 124 2WikiMultiHopQA passages. The
+  cap is now 2048 (2 of 124 empty), a reply still cut off keeps its complete entity list, and the
+  cut is logged and counted as a `degraded` metric with `op=extract`.
 
 ## [0.4.0] — 2026-12-05
 
