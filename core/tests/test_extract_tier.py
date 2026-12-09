@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from arango.database import StandardDatabase
 
 from arango_memory.embedding import get_embedder
-from arango_memory.generation import FakeGenerator
+from arango_memory.generation import Completion, FakeGenerator
 from arango_memory.ingest.entities import write_entities
 from arango_memory.ingest.extract import (
     ExtractedEntity,
@@ -76,6 +76,35 @@ def test_haiku_extractor_parses_json_and_caches_one_call() -> None:
     assert [e.name for e in ents] == ["Paris"]
     assert rels == [ExtractedRelation("Paris", "France", "subtopic_of")]
     assert calls["n"] == 1  # one LLM call serves both (cached, §16)
+
+
+def test_haiku_extractor_keeps_entities_of_a_cut_off_reply() -> None:
+    def handler(prompt: str, system: str | None) -> str:
+        out = Completion(
+            '{"entities": [{"name": "Lothair II", "label": "Person"},'
+            ' {"name": "Lotharingia", "label": "Location"}],'
+            ' "relations": [{"source": "Lothair II", "target": "Lothar'
+        )
+        out.truncated = True
+        return out
+
+    ext = HaikuExtractor(generator=FakeGenerator(handler))
+    ents = ext.extract("Lothair II was the king of Lotharingia")
+    assert [e.name for e in ents] == ["Lothair II", "Lotharingia"]
+    assert ext.extract_relations("Lothair II was the king of Lotharingia", ents) == []
+
+
+def test_haiku_extractor_empty_when_cut_off_inside_entities() -> None:
+    def handler(prompt: str, system: str | None) -> str:
+        out = Completion('{"entities": [{"name": "Lothair II", "label": "Per')
+        out.truncated = True
+        return out
+
+    assert HaikuExtractor(generator=FakeGenerator(handler)).extract("x") == []
+
+
+def test_haiku_extractor_default_output_budget_fits_dense_passages() -> None:
+    assert HaikuExtractor().max_tokens == 2048
 
 
 def test_haiku_extractor_empty_on_blank_generation() -> None:
