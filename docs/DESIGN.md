@@ -1,7 +1,7 @@
 # ArangoDB Agentic Memory System — Design Specification
 
 > **Status:** ✅ **v1 build sequence complete (Steps 0–7).** v2: all §21 adapters shipped (MCP, LangChain/LangGraph, CrewAI) + full §19 entity API + **Step 3e heavy extraction tier done**, hardened into a deployable service. Authoritative reference.
-> **Last updated:** 2026-12-08 (rev 112 — graph rerank slots + bridge context, on by default for reranked reads: 2Wiki held-out top-10 recall 0.767 → 0.853, LongMemEval unchanged; §23)
+> **Last updated:** 2026-12-10 (rev 113 — GW-3 answer accuracy: 2Wiki held-out 0.418 → 0.517; three ranking fixes for the remaining gap measured and dropped; §23)
 >
 > The **rev-by-rev build log** lives in [`HISTORY.md`](HISTORY.md); user-visible changes are in
 > [`CHANGELOG.md`](../CHANGELOG.md); the doc map is [`docs/README.md`](README.md). This file is
@@ -2050,7 +2050,38 @@ pairs go in the same reranker call as the head.
 Decision: on by default for reranked reads. `GRAPH_SCORING` unset now means rarity on reranked reads
 and structural otherwise. Reads without the reranker are unchanged. Set `GRAPH_RERANK_SLOTS=0` to
 turn the slots off, and `GRAPH_RERANK_BRIDGE=false` to turn the bridge context off. Not measured:
-answer accuracy, the Haiku-extracted graph.
+the Haiku-extracted graph.
+
+**Answer accuracy and the remaining ranking gap (rev 113, 2026-12-10).** Same 800 held-out
+questions, new defaults vs rev 111 defaults, reranker on. Claude Haiku 5.5 answers from the top 10
+and a second Haiku call judges the answer; three runs:
+
+| | before | after | questions better / worse (per run) |
+|---|---|---|---|
+| judged accuracy (mean of 3) | 0.418 | 0.517 | +99–103 / −21–22 |
+| exact match (mean of 3) | 0.342 | 0.425 | |
+
+Every run is significant on its own (sign test p < 0.001). Comparison questions are flat (0.943);
+bridge-comparison (0.016 → 0.197) and compositional (0.326 → 0.461) gain. On the 186 questions
+whose recall rose, accuracy went 0.016 → 0.522.
+
+After GW-3, pilot recall over the whole fused pool is 0.98 but held-out top-10 recall
+is 0.853 held out, so what remains is ranking. Of the held-out gold passages, 10.7% sit outside the
+55-wide rerank window, 5.5% are reranked below 10 and 0.9% are not in the pool. Most are hop-2
+passages (the director's biography for "where was the director of film X born?"). Three fixes, all
+measured on recall only and dropped:
+
+| | pilot top-10 (200) | held-out top-10 (800) | p50 latency |
+|---|---|---|---|
+| shipped | 0.873 | 0.853 | 2.7 s |
+| `RERANK_TOP_N=100` | 0.877 (+4 / −2) | 0.841 (+4 / −25) | 3.4 s |
+| `RERANKER_MODEL=BAAI/bge-reranker-v2-m3` | 0.895 (+12 / −2) | 0.844 (+21 / −35) | 13.9 s |
+| pair scoring (re-score the head against query + top-2 hit text) | 0.806–0.880 | not run | 3× |
+
+A wider window brings few hop-2 passages in and lets more look-alikes past the reranker. The larger
+cross-encoder's pilot gain did not hold out. Pair scoring lifts hop-2 passages and their look-alikes
+alike: taking the better of the two scores pushed direct hits out (−45 / +15); averaging them was
+neutral (+14 / −10). Defaults unchanged.
 
 ### Recall vs corpus size — the fusion-holds curve (RCV-1)
 
