@@ -12,6 +12,15 @@ repository.
 
 ## [Unreleased]
 
+### Removed
+
+- Fact-augmented keys (FK-1): the Dream State fact extraction, the two fact retrieval arms and
+  `opts.fact_keys`, with the `FACT_KEYS`, `FACT_KEYS_PREFIX`, `FACT_KEYS_MAX_PER_MEMORY`,
+  `FACT_KEYS_CONCURRENCY`, `RETRIEVE_FACT_KEYS`, `FACT_KEYS_RERANK`, `FACT_VECTOR_SCAN_MAX` and
+  `RRF_FACT_WEIGHT` settings. It was off by default and measured no gain in answer accuracy. A
+  request that still sends `opts.fact_keys` is accepted and the field ignored. Memories that already
+  carry `facts` / `fact_embeddings` keep them; nothing reads them.
+
 ## [0.5.0] — 2026-12-09
 
 ### Added

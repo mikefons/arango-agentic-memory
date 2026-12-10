@@ -58,7 +58,7 @@ Status: ✅ shipped · 🔄 built, merge pending · ✖ closed (won't do). Unmar
 | 24 | GX-2 | Memory-level fact supersession + `as_of` retrieval (the scoped newness signal RQ-3 called for) 🔄 — built, off by default | L | — |
 | 25 | GX-3 | Fact retrieval arm over typed-relation statements — ✖ closed, won't do (FK-1's fact arms gave no accuracy gain) | L | GX-2 |
 | 26 | LM-1 | Neighbour expansion: inject the turns next to each hit (`opts.neighbor_turns`) 🔄 — built, off by default; answer accuracy not yet measured | S | — |
-| 27 | FK-1 | Fact-augmented keys: Dream-extracted facts per memory, matched by two extra retrieval arms 🔄 — built, off by default; measured, no accuracy gain | M | — |
+| 27 | FK-1 | Fact-augmented keys: Dream-extracted facts per memory, matched by two extra retrieval arms ✖ — measured, no accuracy gain; code removed | M | — |
 | 28 | WQ-1 | Write queue throughput: batch commit (WQ-1b, #291) drains a burst in seconds, not minutes; parallel agent groups (WQ-1a, #301) ✅ — both off by default | M | — |
 | 29 | PF-1 | Request latency: handlers off the event loop, no embeddings in arm results, cached vector-index state, batch writes on, fewer round trips (PF-1a–h) | L | WQ-1 |
 | 30 | GW-1 | Graph arm on an open multi-hop corpus (2WikiMultiHopQA) ✅ — graph weight 1.0 + reranker: held-out answer accuracy 0.418 → 0.440; opt-in `RRF_GRAPH_WEIGHT_RERANK` (LongMemEval loses a little) | M | — |
@@ -1584,7 +1584,7 @@ none of the ten stable misses gains evidence.
 - Whether to turn it on by default depends on that run and on the extra context being worth it.
 - Whole-session expansion reaches more multi-session evidence but needs about 18,000 tokens.
 
-### FK-1 — Fact-augmented keys  🔄 (built; off by default)
+### FK-1 — Fact-augmented keys  ✖ (measured, removed)
 
 From the LongMemEval assessment (DESIGN §23 rev 104), after LM-1. A turn is indexed under what it
 is mostly about, so a fact it states in passing ("by the way, I baked a baguette last Saturday",
@@ -1607,7 +1607,9 @@ remaining multi-session misses are reading errors over complete evidence, and a 
 counting prompt gained on the development sample but not on the validation sample. Needs several
 hundred multi-session questions to settle, so it is closed as won't-do.
 
-**Open.** An index for the fact-vector scan if the arms are ever enabled at scale.
+**Removed (2026-12-10).** With no accuracy gain and the counting follow-up closed, the code was
+deleted rather than kept off by default. Stored `facts` / `fact_embeddings` fields are left in
+place and ignored.
 
 ### GX-3 — Fact retrieval arm  ✖ (closed, won't do)
 

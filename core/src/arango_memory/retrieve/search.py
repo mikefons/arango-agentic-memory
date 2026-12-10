@@ -67,39 +67,6 @@ FOR doc IN {SEARCH_VIEW}
             strength: doc.strength, accessed_at: doc.accessed_at, created_at: doc.created_at }}
 """
 
-# FK-1: the same view, matched on the facts Dream State stored on each memory.
-_FACT_BM25_QUERY = f"""
-FOR doc IN {SEARCH_VIEW}
-  SEARCH ANALYZER(doc.facts IN TOKENS(@query, "text_en"), "text_en")
-     AND doc.tenant_id == @tenant_id
-     AND doc.agent_id IN @agent_ids
-  FILTER doc.invalid_at == null
-  SORT BM25(doc) DESC
-  LIMIT @pool
-  RETURN {{ key: doc._key, text: doc.text, score: BM25(doc), agent_id: doc.agent_id,
-            type: doc.type, event_time: doc.event_time,
-            strength: doc.strength, accessed_at: doc.accessed_at, created_at: doc.created_at }}
-"""
-
-# FK-1: a memory's score is its best-matching fact embedding. Exact scan of the tenant's memories
-# (no index on the per-fact vectors), so the caller gates it on tenant size.
-_FACT_VECTOR_QUERY = """
-FOR doc IN memories
-  FILTER doc.tenant_id == @tenant_id AND doc.agent_id IN @agent_ids
-     AND doc.invalid_at == null AND doc.fact_embeddings != null
-  LET score = MAX(FOR v IN doc.fact_embeddings RETURN COSINE_SIMILARITY(v, @qvec))
-  SORT score DESC
-  LIMIT @pool
-  RETURN { key: doc._key, text: doc.text, score: score, agent_id: doc.agent_id,
-           type: doc.type, event_time: doc.event_time,
-           strength: doc.strength, accessed_at: doc.accessed_at, created_at: doc.created_at }
-"""
-_TENANT_SIZE = """
-RETURN LENGTH(FOR doc IN memories
-  FILTER doc.tenant_id == @tenant_id AND doc.agent_id IN @agent_ids AND doc.invalid_at == null
-  RETURN 1)
-"""
-
 # Force the ArangoSearch view to index pending commits before returning, so a write
 # is immediately visible to BM25 retrieval (MA-1 read-your-writes). arangosearch's
 # `waitForSync` query option triggers the view commit; scoped to the tenant to keep
@@ -361,7 +328,6 @@ class _Candidate:
     superseded_by: str | None = None  # GX-2: the newer memory that updates this one
     valid_to: str | None = None       # GX-2: when it stopped being current
     stale: bool = False               # GX-2: superseded within this query's time view
-    facts: list[str] = field(default_factory=list)  # FK-1: shown to the reranker with the text
     anchor: str | None = None         # neighbour expansion: the hit this turn sits next to
     offset: int = 0                   # …and its position relative to that hit
     # GW-3: for a graph row, the entity and the seed hit that reached it ("[via X: seed]")
@@ -470,8 +436,6 @@ def _arm_weight(name: str, graph_weight: float | None = None) -> float:
         "bm25": settings.rrf_bm25_weight,
         "graph": settings.rrf_graph_weight if graph_weight is None else graph_weight,
         "vector": settings.rrf_vector_weight,
-        "fact_bm25": settings.rrf_fact_weight,
-        "fact_vector": settings.rrf_fact_weight,
     }.get(name, 1.0)
 
 
@@ -669,7 +633,6 @@ def retrieve(
     supersession: bool | None = None,
     as_of: str | None = None,
     neighbor_turns: int | None = None,
-    fact_keys: bool | None = None,
     access_sink: AccessSink | None = None,
     arm_runner: ArmRunner | None = None,
 ) -> RetrieveResult:
@@ -687,13 +650,11 @@ def retrieve(
     and mark it superseded. `as_of` (ISO date/time) restricts the view to memories that
     existed by then, with supersession judged as of that time. `neighbor_turns=None` uses
     `settings.retrieve_neighbor_turns`: also inject the turns within that many positions of
-    each hit, in its session, from whatever budget the hits left. `fact_keys=None` uses
-    `settings.retrieve_fact_keys` (FK-1): also match the query against the facts Dream State
-    stored on each memory. `access_sink` receives the surfaced keys instead of the access
-    refresh being written here, so a server can write it after responding. `arm_runner` runs
-    the BM25, vector and fact arms at once when the vector arm is on. Any failure degrades
-    to an empty (memory-less) result and a `degraded` event, so a memory fault never breaks
-    the turn.
+    each hit, in its session, from whatever budget the hits left. `access_sink` receives the
+    surfaced keys instead of the access refresh being written here, so a server can write it
+    after responding. `arm_runner` runs the BM25 and vector arms at once when the vector arm
+    is on. Any failure degrades to an empty (memory-less) result and a `degraded` event, so a
+    memory fault never breaks the turn.
     """
     if as_of and _event_sort_key(as_of) is None:  # a caller error, not a memory fault
         raise ValueError(f"unparseable as_of {as_of!r}; use an ISO date or date-time")
@@ -727,7 +688,6 @@ def retrieve(
                 supersession=supersession,
                 as_of=as_of,
                 neighbor_turns=neighbor_turns,
-                fact_keys=fact_keys,
                 access_sink=access_sink,
                 arm_runner=arm_runner,
             )
@@ -787,7 +747,6 @@ def _gather_fused(
     dimensions: int,
     decay_binds: dict[str, Any],
     now: str,
-    fact_keys: bool = False,
     vector_ready: bool | None = None,
     arm_runner: ArmRunner | None = None,
     timer: StageTimer | None = None,
@@ -821,26 +780,9 @@ def _gather_fused(
             )
         return [] if rows is None else [("vector", rows)]
 
-    # FK-1: match the query against the facts stored on each memory.
-    def fact_arm(handle: StandardDatabase) -> list[tuple[str, list[dict[str, Any]]]]:
-        found: list[tuple[str, list[dict[str, Any]]]] = []
-        with t.stage("facts"):
-            fact_rows = _run(handle, _FACT_BM25_QUERY, {"query": query, **scope})
-            if fact_rows:
-                found.append(("fact_bm25", fact_rows))
-            size = cast(int, next(iter(cast(Cursor, handle.aql.execute(
-                _TENANT_SIZE, bind_vars={"tenant_id": tenant_id, "agent_ids": agent_ids})))))
-            if query_vec and size <= settings.fact_vector_scan_max:
-                fact_vec_rows = _run(handle, _FACT_VECTOR_QUERY, {"qvec": query_vec, **scope})
-                if fact_vec_rows:
-                    found.append(("fact_vector", fact_vec_rows))
-        return found
-
     arms = [bm25_arm]
     if use_vector:
         arms.append(vector_arm)
-    if fact_keys:
-        arms.append(fact_arm)
     # With the vector arm on, a caller that has spare handles runs the arms at once.
     if arm_runner is not None and use_vector:
         results = arm_runner(db, arms)
@@ -1047,26 +989,8 @@ def _head_scores(
     raise ValueError(f"unknown rerank_scoring {scoring!r}")
 
 
-_FACTS_OF = """
-FOR key IN @keys
-  LET doc = DOCUMENT("memories", key)
-  FILTER doc != null AND doc.facts != null
-  RETURN { key: key, facts: doc.facts }
-"""
-
-
-def _attach_facts(db: StandardDatabase, candidates: list[_Candidate]) -> None:
-    """FK-1: load the stored facts of these candidates, so the reranker can judge a turn by what
-    it states and not only by what it is mostly about."""
-    by_key = {c.key: c for c in candidates}
-    if not by_key:
-        return
-    for row in _run(db, _FACTS_OF, {"keys": list(by_key)}):
-        by_key[row["key"]].facts = list(row["facts"])
-
-
 def _rerank_scores(rk: Reranker, query: str, head: list[_Candidate]) -> Sequence[float]:
-    """Cross-encoder scores for `head`; a candidate with facts is read per `fact_keys_rerank`.
+    """Cross-encoder scores for `head`.
 
     GW-3: a memory only the graph found is also read behind its bridge — the entity and the
     seed hit that link it to the query — and scored as the mean of the two readings. A
@@ -1077,33 +1001,15 @@ def _rerank_scores(rk: Reranker, query: str, head: list[_Candidate]) -> Sequence
     bridged = ([i for i, c in enumerate(head) if c.bridge and c.signals == {"graph"}]
                if settings.graph_rerank_bridge else [])
     via_texts = [f"{head[i].bridge} {head[i].text}" for i in bridged]
-    if settings.fact_keys_rerank == "text" or not any(c.facts for c in head):
-        # One batch for both readings: a second predict call costs more than its pairs.
-        out = list(rk.score(query, [c.text for c in head] + via_texts))
-        if len(out) != len(head) + len(via_texts):
-            raise ValueError(f"reranker returned {len(out)} scores for "
-                             f"{len(head) + len(via_texts)} texts")
-        scores, via = out[: len(head)], out[len(head):]
-    else:
-        scores = list(_text_scores(rk, query, head))
-        via = list(rk.score(query, via_texts)) if via_texts else []
-        if len(via) != len(via_texts):
-            raise ValueError(f"reranker returned {len(via)} scores for {len(via_texts)} texts")
+    # One batch for both readings: a second predict call costs more than its pairs.
+    out = list(rk.score(query, [c.text for c in head] + via_texts))
+    if len(out) != len(head) + len(via_texts):
+        raise ValueError(f"reranker returned {len(out)} scores for "
+                         f"{len(head) + len(via_texts)} texts")
+    scores, via = out[: len(head)], out[len(head):]
     for i, v in zip(bridged, via, strict=True):
         scores[i] = (float(scores[i]) + float(v)) / 2
     return scores
-
-
-def _text_scores(rk: Reranker, query: str, head: list[_Candidate]) -> Sequence[float]:
-    mode = settings.fact_keys_rerank
-    if mode == "text" or not any(c.facts for c in head):
-        return rk.score(query, [c.text for c in head])
-    joint = [f"{' '.join(c.facts)}\n{c.text}" if c.facts else c.text for c in head]
-    if mode == "facts":
-        return rk.score(query, joint)
-    plain = rk.score(query, [c.text for c in head])
-    both = rk.score(query, joint)
-    return [max(a, b) for a, b in zip(plain, both, strict=True)]
 
 
 def _rerank(
@@ -1190,7 +1096,6 @@ def _retrieve_impl(
     supersession: bool | None = None,
     as_of: str | None = None,
     neighbor_turns: int | None = None,
-    fact_keys: bool | None = None,
     access_sink: AccessSink | None = None,
     arm_runner: ArmRunner | None = None,
     timer: StageTimer | None = None,
@@ -1212,7 +1117,6 @@ def _retrieve_impl(
     # Multi-agent read (MA-2): a 1-element list on the default path keeps the same plan.
     agent_ids = [agent_id] if read_agent_ids is None else read_agent_ids
 
-    use_fact_keys = settings.retrieve_fact_keys if fact_keys is None else fact_keys
     use_rerank = settings.rerank_enabled if rerank is None else rerank
     # A reranked read may lift the graph arm so its finds land inside the rerank window.
     graph_weight = settings.rrf_graph_weight_rerank if use_rerank else None
@@ -1234,7 +1138,6 @@ def _retrieve_impl(
             dimensions=emb.dimensions,
             decay_binds=decay_binds,
             now=now,
-            fact_keys=use_fact_keys,
             vector_ready=ready,
             arm_runner=arm_runner,
             timer=t,
@@ -1274,12 +1177,12 @@ def _retrieve_impl(
                 )
                 query_vec = _embed_query(emb, query, tenant_id=tenant_id)
         else:
-            # Check the vector arm first: with it off (and no fact keys) nothing reads the
+            # Check the vector arm first: with it off nothing reads the
             # query embedding, so don't pay for the provider call.
             with t.stage("vector_check"):
                 ready = _vector_ready(db, dimensions=emb.dimensions, n_lists=n_lists)
             query_vec = []
-            if ready or use_fact_keys:
+            if ready:
                 with t.stage("embed"):
                     query_vec = _embed_query(emb, query, tenant_id=tenant_id)
         fused = gather(query, query_vec, ready)
@@ -1295,8 +1198,6 @@ def _retrieve_impl(
     # before MMR. Opt-in via the `rerank` flag or `settings.rerank_enabled`; off the lite
     # default. Degrades to the fused order on any reranker error (handled in `_rerank`).
     if use_rerank:
-        if use_fact_keys:
-            _attach_facts(db, fused[: settings.rerank_top_n])
         with t.stage("rerank"):
             fused = _rerank(
                 fused, query, reranker=reranker, top_n=settings.rerank_top_n,
@@ -1367,7 +1268,6 @@ def diagnose_pool(
     n_lists: int | None = None,
     graph_hops: int | None = None,
     embedder: Embedder | None = None,
-    fact_keys: bool | None = None,
 ) -> list[MemoryHit]:
     """The full ranked fused candidate pool (BM25 ∪ vector ∪ graph → RRF → recency),
     *before* MMR and token-budget truncation — the lite single-shot pool `retrieve` picks
@@ -1392,7 +1292,6 @@ def diagnose_pool(
         dimensions=emb.dimensions,
         decay_binds=decay_binds,
         now=now,
-        fact_keys=settings.retrieve_fact_keys if fact_keys is None else fact_keys,
     )
     return [
         MemoryHit(text=c.text, score=round(c.fused_score, 6),
