@@ -12,6 +12,8 @@ repository.
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-09
+
 ### Added
 
 - `RRF_GRAPH_WEIGHT_RERANK` (unset by default = `RRF_GRAPH_WEIGHT`): the graph arm's weight on
@@ -28,6 +30,8 @@ repository.
   behind the entity and top hit that link it to the query (`GRAPH_RERANK_BRIDGE`). On by default
   when the reranker is on: held-out 2WikiMultiHopQA top-10 recall 0.767 → 0.853, LongMemEval and
   MuSiQue unchanged, about +0.5 s per query on a 6,000-passage corpus with a CPU cross-encoder.
+  Answer accuracy on the same 800 questions (Haiku answering from the top 10, judged) rose
+  0.418 → 0.517, the mean of three runs.
 - `eval/twowiki_convert.py`: 2WikiMultiHopQA (HippoRAG 2 release) into a shared-corpus dataset.
 
 ### Fixed
@@ -797,6 +801,7 @@ The core image is published for `linux/amd64` and `linux/arm64`.
 - **`core/.dockerignore`** keeps `.env`, benchmark data, and caches out of the Docker build context, so
   a future broad `COPY` can't bake secrets into a published image.
 
+[0.5.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.5.0
 [0.4.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.4.0
 [0.3.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.3.0
 [0.2.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.2.0
