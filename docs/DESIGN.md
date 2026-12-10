@@ -2066,7 +2066,7 @@ bridge-comparison (0.016 → 0.197) and compositional (0.326 → 0.461) gain. On
 whose recall rose, accuracy went 0.016 → 0.522.
 
 After GW-3, pilot recall over the whole fused pool is 0.98 but held-out top-10 recall
-is 0.853 held out, so what remains is ranking. Of the held-out gold passages, 10.7% sit outside the
+is 0.853, so what remains is ranking. Of the held-out gold passages, 10.7% sit outside the
 55-wide rerank window, 5.5% are reranked below 10 and 0.9% are not in the pool. Most are hop-2
 passages (the director's biography for "where was the director of film X born?"). Three fixes, all
 measured on recall only and dropped:
