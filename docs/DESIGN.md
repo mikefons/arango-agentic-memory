@@ -1836,6 +1836,11 @@ Conclusion: fact keys work as an index (dates resolved, passing mentions found, 
 questions, for +0.01 evidence recall and no measurable accuracy. Defaults stay off. The stored
 facts are the natural input to the next lever (enumeration and counting over facts).
 
+*Removed (2026-12-10).* The counting lever below did not pan out either, so the fact-key code
+(`lifecycle/facts.py`, the two arms, `opts.fact_keys` and the `FACT_KEYS*` / `RETRIEVE_FACT_KEYS` /
+`RRF_FACT_WEIGHT` / `FACT_VECTOR_SCAN_MAX` settings) was deleted. Memories that already carry
+`facts` / `fact_embeddings` keep them; nothing reads them.
+
 **Counting reader probe (rev 107, 2026-11-13) — negative.** The lever above, tested as a reader
 change before building anything. The 8 multi-session misses inspected were not retrieval
 failures: 7 had every evidence turn in the context. The errors were reading errors — one event

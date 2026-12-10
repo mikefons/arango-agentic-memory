@@ -705,8 +705,6 @@ export interface components {
             candidate_pool?: number;
             /** Entity Summaries */
             entity_summaries?: boolean;
-            /** Fact Keys */
-            fact_keys?: boolean;
             /** K */
             k?: number;
             /** Max Memory Tokens */

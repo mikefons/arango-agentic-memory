@@ -635,10 +635,6 @@
             "title": "Entity Summaries",
             "type": "boolean"
           },
-          "fact_keys": {
-            "title": "Fact Keys",
-            "type": "boolean"
-          },
           "k": {
             "title": "K",
             "type": "integer"

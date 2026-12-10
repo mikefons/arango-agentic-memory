@@ -134,14 +134,11 @@ def test_query_is_embedded_only_when_something_reads_it(
 
     embedding_cache.clear()
     assert retrieve(db, query="Alice one", embedder=emb, n_lists=1000, **_CTX).hits
-    assert emb.calls == 0  # no index, no fact keys → BM25 only, nothing to embed for
-
-    assert retrieve(db, query="Alice two", embedder=emb, fact_keys=True, **_CTX).hits
-    assert emb.calls == 1  # the fact-vector arm reads it
+    assert emb.calls == 0  # no index → BM25 only, nothing to embed for
 
     _build_index(db)
     result = retrieve(db, query="Alice three", embedder=emb, **_CTX)
-    assert emb.calls == 2
+    assert emb.calls == 1
     assert any("vector" in h.source for h in result.hits)
 
 
