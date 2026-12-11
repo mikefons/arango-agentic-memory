@@ -1,7 +1,7 @@
 # ArangoDB Agentic Memory System — Design Specification
 
 > **Status:** ✅ **v1 build sequence complete (Steps 0–7).** v2: all §21 adapters shipped (MCP, LangChain/LangGraph, CrewAI) + full §19 entity API + **Step 3e heavy extraction tier done**, hardened into a deployable service. Authoritative reference.
-> **Last updated:** 2026-12-10 (rev 113 — GW-3 answer accuracy: 2Wiki held-out 0.418 → 0.517; three ranking fixes for the remaining gap measured and dropped; §23)
+> **Last updated:** 2026-12-10 (rev 114 — LM-1 answer accuracy: a gain that is not significant, so neighbour expansion stays opt-in; §23)
 >
 > The **rev-by-rev build log** lives in [`HISTORY.md`](HISTORY.md); user-visible changes are in
 > [`CHANGELOG.md`](../CHANGELOG.md); the doc map is [`docs/README.md`](README.md). This file is
@@ -1757,8 +1757,28 @@ count is questions with every labelled evidence turn in the injected context:
   evidence in context for 76 of 79 and 86 of 90 questions, but needs about 18,000 tokens. Not
   built.
 
-Answer accuracy has not been measured: that needs paid answer passes (`+neighbors` variant,
-`--answer-only`). The default stays off.
+*Answer accuracy (rev 114, 2026-12-10).* Three `--answer-only` passes of
+`replace,replace+neighbors` (±1 turn) on both ingests, reranker on, Claude Haiku 5.5 as reader
+and judge, no answer errors. A question counts as correct when at least two of its three passes
+are:
+
+| sample | off | ±1 turn | questions better / worse |
+|---|---|---|---|
+| original (91) | 0.857 | 0.890 | +5 / −2 |
+| held-out (90) | 0.833 | 0.856 | +4 / −2 |
+| both | | | +9 / −4 (sign test p = 0.27) |
+
+- **The gain is not significant.** Single passes range from −2 to +7 points, and the same
+  variant run twice moves by up to about 4 points.
+- **By type** (mean over all passes): multi-session 0.571 → 0.657, single-session-assistant
+  0.964 → 1.000, temporal reasoning 0.821 → 0.845, single-session-preference 0.750 → 0.679;
+  knowledge-update and single-session-user unchanged.
+- **Evidence in context rises** (recall@k 0.939 → 0.979 original, 0.937 → 0.955 held-out),
+  for about two thirds more context and no extra model calls.
+
+The default stays off: it leans positive, but not by enough to pay two thirds more context on
+every read. It stays as an opt-in for chat memory, where an answer often sits in the turn after
+the question. Unlike FK-1 it never measured worse, so it is kept.
 
 Scripts and per-question results: `core/bench_runs/neighbour/` (gitignored).
 
