@@ -164,7 +164,13 @@ a single retrieve plus one decompose LLM call — an augmented path, off the lit
 `RERANK_ENABLED` (`false` — cross-encoder rerank of the fused pool before MMR, RQ-2b; the
 diagnosed fix for in-pool-but-unranked golds, §9/§23), `RERANKER_PROVIDER` (`fake` keyless /
 `local` sentence-transformers — needs the `rerank` extra), `RERANKER_MODEL`
-(`BAAI/bge-reranker-base`), `RERANK_TOP_N` (50 — how many top fused candidates to re-score;
+(`BAAI/bge-reranker-base` — nearly all of a reranked read's time is this model: about 2.1 s of
+2.2 s on an Apple-silicon GPU, more on CPU. **Faster option:**
+`cross-encoder/ms-marco-MiniLM-L6-v2` cuts reranked reads about 5× (median 2.45 s → 0.49 s; about
+0.4 s of model time on CPU where the default needs 2.4 s) for about 1.6 points of recall@10
+(0.853 → 0.837 on 800 held-out 2WikiMultiHopQA questions; a wider `RERANK_TOP_N` of 100 does not
+win it back). Measured on 2Wiki only. It returns raw scores rather than probabilities, so keep
+`RERANK_SCORING=replace` with it), `RERANK_TOP_N` (50 — how many top fused candidates to re-score;
 cost scales with it. Off the lite hot path; degrades to the fused order if the model is
 unavailable), `RERANK_SCORING` (`replace` — how the reranked block is scored, RQ-3: `replace`
 = cross-encoder only; `rrf` = rank-blend with the fused rank; `event_time` = cross-encoder +
