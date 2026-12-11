@@ -54,8 +54,8 @@ Status: ✅ shipped · 🔄 built, merge pending · ✖ closed (won't do). Unmar
 | 20 | MCP-3 | Legacy HTTP+SSE transport — ✖ closed, won't do (no client needs it) | S | #255 |
 | 21 | IMG-1 | Move the image to a newer Python ✅ — 3.14; Grype exception removed | S | — |
 | 22 | OBS | Obsidian adapter: vault ingestion, plugin, example vault (OBS-1–3) — low priority, not scheduled | L | — |
-| 23 | GX-1 | Entity summaries in `/v1/retrieve` 🔄 — built in #266, off by default; **benchmark deferred** | S | — |
-| 24 | GX-2 | Memory-level fact supersession + `as_of` retrieval (the scoped newness signal RQ-3 called for) 🔄 — built, off by default | L | — |
+| 23 | GX-1 | Entity summaries in `/v1/retrieve` ✅ — measured, no answer gain; kept as an opt-in, off by default | S | — |
+| 24 | GX-2 | Memory-level fact supersession + `as_of` retrieval (the scoped newness signal RQ-3 called for) ✅ — measured; supersession kept as an opt-in, off by default | L | — |
 | 25 | GX-3 | Fact retrieval arm over typed-relation statements — ✖ closed, won't do (FK-1's fact arms gave no accuracy gain) | L | GX-2 |
 | 26 | LM-1 | Neighbour expansion: inject the turns next to each hit (`opts.neighbor_turns`) ✅ — measured, gain not significant; kept as an opt-in, off by default | S | — |
 | 27 | FK-1 | Fact-augmented keys: Dream-extracted facts per memory, matched by two extra retrieval arms ✖ — measured, no accuracy gain; code removed | M | — |
@@ -1440,7 +1440,7 @@ Three designs aimed at our weakest LongMemEval types (stratified-90, 2026-10-03:
 preference 0.267, multi-session 0.533, temporal 0.600, knowledge update 0.667; overall 0.633).
 Any LLM work runs batched in Dream State or in the opt-in extraction tier.
 
-### GX-1 — Entity summaries in the retrieved context  🔄 (code in #266; benchmark deferred)
+### GX-1 — Entity summaries in the retrieved context  ✅ (measured; opt-in, off by default)
 
 **Built.** `RETRIEVE_ENTITY_SUMMARIES` / `opts.entity_summaries` (default **off**) appends up to 5
 Dream State entity summaries for the entities the hits mention, within 20% of
@@ -1471,7 +1471,10 @@ the same ingest to measure that noise floor, then decide.
 questions under the fixed harness, `replace+entities` averaged 0.861 against 0.875 over three
 answer passes (+9/−13 pooled), inside the run-to-run scatter. The default stays off.
 
-### GX-2 — Memory-level fact supersession + `as_of` retrieval  🔄 (built; off by default)
+**Closed (2026-12-11).** Kept as an opt-in, off by default. It adds no model calls at read time,
+since Dream State writes the summaries anyway, and it never measured worse beyond the scatter.
+
+### GX-2 — Memory-level fact supersession + `as_of` retrieval  ✅ (measured; opt-in, off by default)
 
 **Decision (2026-10-04):** the unit is the *memory*, not an extracted fact. Our typed
 relations are four generic labels (`associated_with`, …), so "Sam associated_with Boston" and
@@ -1543,6 +1546,10 @@ one, and declines 12 of 13 unanswerable questions. Under it, neither GX-1 nor GX
 answer gain: every variant is within the run-to-run scatter of `replace` (the same variant
 re-answered changes on 2–11 questions). Supersession still orders knowledge updates (7 → 10 of
 13), but knowledge-update answers are already 13 of 13 without it. Both defaults stay off.
+
+**Closed (2026-12-11).** Supersession stays an opt-in, off by default; when turning it on,
+`SUPERSESSION_GATE=anchored` measured best. It reliably puts an updated fact above its stale
+statement, but adds no answer accuracy on LongMemEval. `as_of` point-in-time reads are part of the API either way.
 
 The remaining gap is multi-session questions (about 0.65). On the held-out sample about half of
 their misses lack evidence and half are counting errors over complete evidence. Candidate items,
