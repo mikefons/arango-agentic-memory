@@ -193,7 +193,9 @@ Persist one turn (episode + episodic memory + extracted entities/relations).
   "pin": false                    // optional: true → keep this note. It never decays at retrieval
                                   //   and the decay sweep never retires it. Skips entity extraction
                                   //   (no graph links); PII redaction still runs. Pinning text that
-                                  //   is already stored marks that memory pinned. Not with
+                                  //   is already stored marks that memory pinned. Each agent keeps
+                                  //   at most PIN_CAPACITY (100) pins; past it the oldest is
+                                  //   unpinned and decays normally. Not with
                                   //   "memory_type": "working" (422). Remove it with /v1/forget.
 }
 // response

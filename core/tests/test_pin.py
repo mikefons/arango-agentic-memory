@@ -122,3 +122,29 @@ def test_mcp_store_tool_passes_pin(api: TestClient, db: StandardDatabase) -> Non
                              pin=True)
     tools.flush_memory(api, tenant_id="t_pin_mcp", agent_id="a")
     assert db.collection("memories").get(got["memory_ids"][0])["pinned"] is True
+
+
+def test_pinning_past_the_cap_unpins_the_oldest(
+    db: StandardDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "pin_capacity", 2)
+    ctx = {"tenant_id": "t_pin_cap", "agent_id": "a"}
+    keys = [store(db, content=f"kilo note {i}", turn_index=i, pin=True, **ctx).memory_ids[0]
+            for i in range(3)]
+    _age(db, keys[0], 500)
+    mems = db.collection("memories")
+
+    # Three pins over a cap of 2 released keys[0]; re-pinning it makes it the newest pin, so
+    # now keys[1] is the oldest and is released.
+    store(db, content="kilo note 0", turn_index=0, pin=True, **ctx)
+    assert [mems.get(k)["pinned"] for k in keys] == [True, False, True]
+
+    released = mems.get(keys[1])
+    assert released["pinned_at"] is None
+    # Its decay clock restarts at release, so the sweep doesn't retire it right away.
+    assert decay_sweep(db, lambda_per_day=0.02, floor=0.1, tenant_id="t_pin_cap") == 0
+
+    # The cap is per agent: another agent's pins don't count.
+    other = store(db, content="kilo other", tenant_id="t_pin_cap", agent_id="b", pin=True)
+    assert mems.get(other.memory_ids[0])["pinned"] is True
+    assert sum(mems.get(k)["pinned"] for k in keys) == 2

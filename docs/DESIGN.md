@@ -552,7 +552,9 @@ enable HyDE / the gate / write-time enrichments.
 - **Pinned** (`store(pin=True)` / `POST /v1/store {"pin": true}`): a note the agent wants
   kept. `pinned: true` exempts it from lazy decay at retrieval and from the sweep. It skips
   entity extraction, so it adds nothing to the graph; PII redaction still runs. Pinning
-  text already stored marks that memory pinned. Removed only by `forget`.
+  text already stored marks that memory pinned. Removed only by `forget`. At most
+  `pin_capacity` (100) pins per (tenant, agent): pinning past it unpins the oldest by
+  `pinned_at`, restarting its decay clock, so one agent can't exempt everything from decay.
 
 ### Semantic Memory (Entities)
 - Promoted via consolidation (§13); `mention_count` increments
