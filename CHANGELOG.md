@@ -12,6 +12,8 @@ repository.
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-11
+
 ### Added
 
 - `arango-memory-ops doctor` (`--json`): a read-only health report for one database. It checks
@@ -819,6 +821,7 @@ The core image is published for `linux/amd64` and `linux/arm64`.
 - **`core/.dockerignore`** keeps `.env`, benchmark data, and caches out of the Docker build context, so
   a future broad `COPY` can't bake secrets into a published image.
 
+[0.7.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.7.0
 [0.6.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.6.0
 [0.5.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.5.0
 [0.4.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.4.0

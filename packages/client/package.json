@@ -1,6 +1,6 @@
 {
   "name": "@arango-memory/client",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Typed TypeScript client for the ArangoDB agentic memory core's HTTP API",
   "license": "Apache-2.0",
   "author": "Michael Fonseca",
