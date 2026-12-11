@@ -46,6 +46,7 @@ class WriteIntent:
     source_reliability: float = 1.0
     memory_type: str = "episodic"
     event_time: str | None = None
+    pin: bool = False
     attempts: int = 0
 
     def __post_init__(self) -> None:
@@ -75,6 +76,7 @@ class WriteIntent:
             source_reliability=self.source_reliability,
             memory_type=self.memory_type,
             event_time=self.event_time,
+            pin=self.pin,
             attempts=self.attempts + 1,
         )
 

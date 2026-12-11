@@ -825,6 +825,8 @@ export interface components {
              * @enum {string}
              */
             memory_type?: "episodic" | "working";
+            /** Pin */
+            pin?: boolean;
             /** Source Reliability */
             source_reliability?: number;
             /** Sync */

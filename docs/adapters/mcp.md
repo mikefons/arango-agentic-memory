@@ -184,7 +184,7 @@ Eleven thin wrappers over the endpoints in [api.md](../api.md):
 
 | Tool | Maps to |
 |---|---|
-| `store` | `POST /v1/store` — persist a memory; optional `event_time` (ISO 8601) says when it happened |
+| `store` | `POST /v1/store` — persist a memory; optional `event_time` (ISO 8601) says when it happened; `pin=true` keeps it from decaying |
 | `search` | `POST /v1/retrieve` — hybrid recall (`mode`; optional `read_agent_ids` for multi-agent, MA-2) |
 | `prime` | `POST /v1/prime` — task briefing for a handoff: history + entities + tool runs (MA-3) |
 | `flush` | `POST /v1/flush` — barrier: block until queued writes are readable (MA-1) |

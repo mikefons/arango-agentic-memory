@@ -47,10 +47,11 @@ from .rerank import Reranker, get_reranker
 
 # Lazy decay (§11): the Ebbinghaus multiplier strength·exp(-λ·Δdays) is folded into
 # the ranking SORT so freshness shapes *candidate selection* (pool membership), not
-# only the post-fusion reorder. `@neg_lam` is -λ; `@now` is the reference instant.
+# only the post-fusion reorder. `@neg_lam` is -λ; `@now` is the reference instant. A pinned
+# memory keeps its full strength.
 _DECAY = (
-    'NOT_NULL(doc.strength, 1.0) * '
-    'EXP(@neg_lam * DATE_DIFF(NOT_NULL(doc.accessed_at, @now), @now, "s") / 86400.0)'
+    'NOT_NULL(doc.strength, 1.0) * (doc.pinned == true ? 1.0 : '
+    'EXP(@neg_lam * DATE_DIFF(NOT_NULL(doc.accessed_at, @now), @now, "s") / 86400.0))'
 )
 
 _BM25_QUERY = f"""
@@ -63,7 +64,7 @@ FOR doc IN {SEARCH_VIEW}
   SORT BM25(doc) * ({_DECAY}) DESC
   LIMIT @pool
   RETURN {{ key: doc._key, text: doc.text, score: BM25(doc), agent_id: doc.agent_id,
-            type: doc.type, event_time: doc.event_time,
+            type: doc.type, event_time: doc.event_time, pinned: doc.pinned,
             strength: doc.strength, accessed_at: doc.accessed_at, created_at: doc.created_at }}
 """
 
@@ -97,7 +98,7 @@ FOR doc IN memories
   SORT score DESC
   LIMIT @pool
   RETURN { key: doc._key, text: doc.text, score: score, agent_id: doc.agent_id,
-           type: doc.type, event_time: doc.event_time,
+           type: doc.type, event_time: doc.event_time, pinned: doc.pinned,
            strength: doc.strength, accessed_at: doc.accessed_at, created_at: doc.created_at }
 """
 
@@ -155,7 +156,7 @@ FOR start IN @seed_ids
         // enters the traversal's memory footprint.
         LET doc = DOCUMENT("memories", key)
         RETURN { key: key, score: score, agent_id: doc.agent_id,
-                 text: doc.text, type: doc.type,
+                 text: doc.text, type: doc.type, pinned: doc.pinned,
                  event_time: doc.event_time, created_at: doc.created_at,
                  strength: strength, accessed_at: accessed_at }
 """
@@ -197,7 +198,7 @@ FOR si IN 0..(LENGTH(@seed_ids) - 1)
       LET doc = DOCUMENT("memories", key)
       LET best = FIRST(FOR v IN via SORT v.c DESC LIMIT 1 RETURN v)
       RETURN { key: key, score: score, agent_id: doc.agent_id,
-               text: doc.text, type: doc.type,
+               text: doc.text, type: doc.type, pinned: doc.pinned,
                event_time: doc.event_time, created_at: doc.created_at,
                strength: strength, accessed_at: accessed_at,
                // GW-3: the strongest (seed, entity) that reached it, for bridge-context rerank
@@ -322,6 +323,7 @@ class _Candidate:
     fused_score: float = 0.0
     strength: float = 1.0
     accessed_at: str = ""
+    pinned: bool = False  # never decays (§11)
     agent_id: str = ""
     event_time: str | None = None  # IN-4: surfaced at assembly, never in the matched text
     created_at: str = ""
@@ -342,6 +344,7 @@ def _candidate(row: dict[str, Any]) -> _Candidate:
         type=row.get("type") or "episodic",
         strength=row.get("strength", 1.0) or 1.0,
         accessed_at=row.get("accessed_at") or "",
+        pinned=bool(row.get("pinned")),
         agent_id=row.get("agent_id") or "",
         event_time=row.get("event_time"),
         created_at=row.get("created_at") or "",
@@ -825,6 +828,9 @@ def _gather_fused(
         # (The AQL arms above also fold decay into candidate *selection*; this uniform
         # pass weights final magnitude — RRF discards per-arm score magnitude.)
         for cand in fused:
+            if cand.pinned:
+                cand.fused_score *= cand.strength
+                continue
             cand.fused_score *= effective_strength(
                 cand.strength, cand.accessed_at or now, now, settings.decay_lambda
             )

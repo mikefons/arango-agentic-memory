@@ -38,7 +38,7 @@ def effective_strength(
 
 _STALE = """
 FOR m IN memories
-  {tenant}FILTER m.type == "episodic" AND m.invalid_at == null
+  {tenant}FILTER m.type == "episodic" AND m.invalid_at == null AND m.pinned != true
   LET age_days = DATE_DIFF(m.accessed_at, @now, "s") / 86400.0
   LET eff = m.strength * EXP(@neg_lam * age_days)
   FILTER eff < @floor
@@ -57,7 +57,8 @@ def decay_sweep(
 ) -> int:
     """Soft-deprecate episodic memories below the strength floor. Returns count.
 
-    `tenant_id=None` sweeps every tenant. `dry_run` counts without changing anything.
+    Pinned memories are never swept. `tenant_id=None` sweeps every tenant. `dry_run` counts
+    without changing anything.
     """
     now = utcnow_iso()
     bind_vars: dict[str, Any] = {"now": now, "neg_lam": -lambda_per_day, "floor": floor}

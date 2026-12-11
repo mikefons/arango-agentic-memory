@@ -69,7 +69,7 @@ def _memory_doc(
     mem_key: str, *, episode_key: str, content: str, turn_vec: list[float], is_working: bool,
     expires_at: str | None, session_id: str | None, agent_id: str, tenant_id: str,
     emb: Embedder, prospective: list[str], now: str, event_time: str | None = None,
-    turn_index: int = 0,
+    turn_index: int = 0, pinned: bool = False,
 ) -> dict[str, Any]:
     return {
         "_key": mem_key, "idempotency_key": mem_key, "text": content,
@@ -84,6 +84,8 @@ def _memory_doc(
         # IN-4: provenance time carried as a *field* (not folded into `text`), so it never
         # dilutes BM25/vector matching but is surfaced in the assembled context (retrieve).
         "event_time": event_time,
+        # Pinned: kept at full strength — no lazy decay at retrieval, never swept (§11).
+        "pinned": pinned,
     }
 
 
@@ -236,6 +238,7 @@ def store(
     memory_type: str = "episodic",
     event_time: str | None = None,
     extract: bool = True,
+    pin: bool = False,
 ) -> StoreResult:
     """Instrumented write (DESIGN.md §18): `memory.write` span + `write` metric.
 
@@ -248,6 +251,10 @@ def store(
     entities/relations (and thus no graph arm) are built. Used for bulk/large-corpus ingest
     where entity resolution's per-write cost (which grows with tenant size) is the bottleneck
     (BX-3, DESIGN §23).
+
+    `pin=True` stores a note the agent wants kept: no entity extraction (like `extract=False`),
+    and the memory never decays or gets swept. PII redaction runs as usual. Pinning text that
+    is already stored marks the existing memory pinned.
 
     Exceptions propagate to the durable worker (retry/dead-letter, §15).
     """
@@ -269,6 +276,7 @@ def store(
             memory_type=memory_type,
             event_time=event_time,
             extract=extract,
+            pin=pin,
         )
     metrics.emit("write", duration_ms=(time.perf_counter() - started) * 1000.0)
     return result
@@ -392,6 +400,7 @@ def _store_impl(
     memory_type: str = "episodic",
     event_time: str | None = None,
     extract: bool = True,
+    pin: bool = False,
 ) -> StoreResult:
     """Persist one turn as an episode + episodic memory, with extracted entities.
 
@@ -399,6 +408,8 @@ def _store_impl(
     Entity/edge extraction and prospective indexing (full mode) run only on the
     first store of a turn so idempotent replays don't double-count (DESIGN.md §8).
     """
+    if pin and memory_type == "working":
+        raise ValueError("working memory can't be pinned")
     emb = embedder or get_embedder()
     timer = StageTimer("write")  # where a store's time goes → /health write.<stage>
     # Redact PII before anything is persisted or hashed (§17). Everything below operates
@@ -449,7 +460,7 @@ def _store_impl(
     # resolution is the bottleneck. Extraction runs before embedding so the turn and its
     # entity names share one provider call; if it fails, the memory is still stored and the
     # error is raised afterwards.
-    wants_graph = is_new and not is_working and extract
+    wants_graph = is_new and not is_working and extract and not pin
     extracted: list[ExtractedEntity] = []
     extract_error: Exception | None = None
     if wants_graph:
@@ -480,9 +491,12 @@ def _store_impl(
         mem_key, episode_key=key, content=content, turn_vec=turn_vec, is_working=is_working,
         expires_at=expires_at, session_id=session_id, agent_id=agent_id, tenant_id=tenant_id,
         emb=emb, prospective=prospective, now=now, event_time=event_time, turn_index=turn_index,
+        pinned=pin,
     )
     with timer.stage("memory"):
         db.collection("memories").insert(memory, overwrite_mode="ignore", silent=True)
+        if pin and not is_new:
+            db.collection("memories").update({"_key": mem_key, "pinned": True}, silent=True)
 
     if is_new and is_working:
         _enforce_working_capacity(db, tenant_id=tenant_id, agent_id=agent_id, session_id=session_id)

@@ -18,7 +18,7 @@ import anyio
 from arango.database import StandardDatabase
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .. import __version__
 from ..client import ArangoMemoryClient
@@ -253,6 +253,9 @@ class StoreRequest(BaseModel):
     # responding (status "committed"), instead of the default async queue ("queued").
     # For handoff boundaries — it forces a view commit, so don't set it every turn.
     sync: bool = False
+    # Pin a note the agent wants kept: skips entity extraction, and the memory never decays
+    # or gets swept. Pinning text that is already stored marks that memory pinned.
+    pin: bool = False
 
     @field_validator("event_time")
     @classmethod
@@ -260,6 +263,12 @@ class StoreRequest(BaseModel):
         if v is None or is_iso_time(v):
             return v
         raise ValueError("event_time must be an ISO 8601 date or date-time")
+
+    @model_validator(mode="after")
+    def _pin_is_episodic(self) -> StoreRequest:
+        if self.pin and self.memory_type == "working":
+            raise ValueError("working memory can't be pinned")
+        return self
 
 
 class StoreResponse(BaseModel):
@@ -643,6 +652,7 @@ async def store_endpoint(
         source_reliability=req.source_reliability,
         memory_type=req.memory_type,
         event_time=req.event_time,
+        pin=req.pin,
     )
     if req.sync:
         await _commit_now(request.app, intent, tenant_id=req.ctx.tenant_id, sync_view=True)

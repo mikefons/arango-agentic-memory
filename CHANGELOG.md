@@ -12,6 +12,13 @@ repository.
 
 ## [Unreleased]
 
+### Added
+
+- `pin` on `POST /v1/store`, the MCP `store` tool and `store()`: keeps a note the agent wants
+  later. A pinned memory never decays at retrieval and the decay sweep never retires it. It
+  skips entity extraction, so it adds nothing to the graph; PII redaction still runs. Pinning
+  text that is already stored marks that memory pinned.
+
 ## [0.7.0] — 2026-12-11
 
 ### Added
