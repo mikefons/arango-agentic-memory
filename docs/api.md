@@ -269,7 +269,7 @@ Hybrid retrieval (BM25 + vector + graph → RRF → MMR → tiered token budget,
                                     //   Dream pass with FACT_SUPERSESSION=true to make the links.
     "as_of": null,                  // ISO date/date-time: only memories that existed by then,
                                     //   supersession judged as of then. Unparseable → 422.
-    "neighbor_turns": 0             // experimental, 0–5: also inject the turns within this many positions of
+    "neighbor_turns": 0             // opt-in, 0–5: also inject the turns within this many positions of
                                     //   each hit, in the hit's session (the reply to a retrieved
                                     //   question). They only use budget the hits left, sit next
                                     //   to their hit in turn order, and follow the k hits in

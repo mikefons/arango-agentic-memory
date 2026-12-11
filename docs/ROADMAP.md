@@ -57,7 +57,7 @@ Status: ✅ shipped · 🔄 built, merge pending · ✖ closed (won't do). Unmar
 | 23 | GX-1 | Entity summaries in `/v1/retrieve` 🔄 — built in #266, off by default; **benchmark deferred** | S | — |
 | 24 | GX-2 | Memory-level fact supersession + `as_of` retrieval (the scoped newness signal RQ-3 called for) 🔄 — built, off by default | L | — |
 | 25 | GX-3 | Fact retrieval arm over typed-relation statements — ✖ closed, won't do (FK-1's fact arms gave no accuracy gain) | L | GX-2 |
-| 26 | LM-1 | Neighbour expansion: inject the turns next to each hit (`opts.neighbor_turns`) 🔄 — built, off by default; answer accuracy not yet measured | S | — |
+| 26 | LM-1 | Neighbour expansion: inject the turns next to each hit (`opts.neighbor_turns`) ✅ — measured, gain not significant; kept as an opt-in, off by default | S | — |
 | 27 | FK-1 | Fact-augmented keys: Dream-extracted facts per memory, matched by two extra retrieval arms ✖ — measured, no accuracy gain; code removed | M | — |
 | 28 | WQ-1 | Write queue throughput: batch commit (WQ-1b, #291) drains a burst in seconds, not minutes; parallel agent groups (WQ-1a, #301) ✅ — both off by default | M | — |
 | 29 | PF-1 | Request latency: handlers off the event loop, no embeddings in arm results, cached vector-index state, batch writes on, fewer round trips (PF-1a–h) | L | WQ-1 |
@@ -1547,8 +1547,8 @@ re-answered changes on 2–11 questions). Supersession still orders knowledge up
 The remaining gap is multi-session questions (about 0.65). On the held-out sample about half of
 their misses lack evidence and half are counting errors over complete evidence. Candidate items,
 in order:
-- round and neighbour expansion — built as LM-1 below; it helps single-session questions and
-  not multi-session ones;
+- round and neighbour expansion — built as LM-1 below; a small gain that is not significant,
+  kept as an opt-in;
 - fact-augmented keys;
 - graph enumeration for counting questions — tried as a reader change, no gain (rev 107);
 - event-date resolution;
@@ -1564,7 +1564,7 @@ mechanism. Today supersession is entity-level, decided in Dream State
 same-fact contradiction detection in Dream State; newest-first only among conflicting facts;
 an `as_of` retrieve filter. Measure with the RQ-3 ordering metric plus accuracy.
 
-### LM-1 — Neighbour expansion  🔄 (built; off by default)
+### LM-1 — Neighbour expansion  ✅ (measured; opt-in, off by default)
 
 From the LongMemEval assessment (DESIGN §23 rev 104). Retrieval ranks single
 turns; the answer to a retrieved question is often in the next turn.
@@ -1579,11 +1579,12 @@ context go from 70 to 73 of 79 (held-out) and 75 to 79 of 90 (original), for abo
 more context. Multi-session barely moves (11 → 11 of 14, 8 → 9 of 15). On the held-out sample
 none of the ten stable misses gains evidence.
 
-**Open.**
-- Answer accuracy: three `--answer-only` passes of `replace,replace+neighbors` on both ingests,
-  about $1.20.
-- Whether to turn it on by default depends on that run and on the extra context being worth it.
-- Whole-session expansion reaches more multi-session evidence but needs about 18,000 tokens.
+**Answer accuracy (DESIGN §23 rev 114).** Three answer passes on both ingests, majority of
+three: original 0.857 → 0.890, held-out 0.833 → 0.856, together +9 / −4 questions (p = 0.27, not
+significant). Multi-session rises 0.571 → 0.657 and preference falls 0.750 → 0.679.
+
+**Closed.** Kept as an opt-in, off by default: the gain is too small to pay about two thirds
+more context on every read. Whole-session expansion (about 18,000 tokens) is not planned.
 
 ### FK-1 — Fact-augmented keys  ✖ (measured, removed)
 
