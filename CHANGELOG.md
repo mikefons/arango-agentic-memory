@@ -12,6 +12,13 @@ repository.
 
 ## [Unreleased]
 
+### Added
+
+- `arango-memory-ops doctor` (`--json`): a read-only health report for one database. It checks
+  the schema and migrations, the vector index, embeddings left on an old model, the durable
+  write queue, dead-lettered writes, the decay backlog and graph integrity, and points each
+  problem at its fix. Exits 1 if any check fails.
+
 ## [0.6.0] — 2026-12-11
 
 ### Removed

@@ -802,6 +802,28 @@ sample followed by errors.
 
 ## Troubleshooting
 
+Start with the health report. It only reads, so it is safe against production:
+
+```bash
+arango-memory-ops doctor          # or: python -m arango_memory.ops doctor [--json]
+```
+
+It checks, for the database in `ARANGO_DB`:
+
+| Check | Looks for | Fix it points to |
+|---|---|---|
+| schema | missing collections, view or graph; migrations behind the code | start the core once |
+| vector index | no index although the corpus is past the training threshold | `vector-diag`, then `vector-rebuild` |
+| embeddings | memories or entities not on the configured embedding model | `embeddings-migrate` |
+| write queue | (`WRITE_QUEUE_BACKEND=arango`) writes queued over 10 minutes, expired leases | a running write worker |
+| dead letters | writes that ran out of retries, grouped by error | fix the cause, then `replay` |
+| decay | over 10% of live episodic memories past the decay floor | schedule `POST /v1/decay` |
+| graph | entities no memory mentions (over 5%), mention edges whose endpoint is gone | — |
+
+Each line is ✓ ok, ⚠ warn or ✗ fail, with the fix under any that isn't ok. It exits 1 if any
+check fails, so it can gate a deploy. A schema failure skips the other checks. The embedding
+and graph checks read every memory and entity: about 40 s on a 45,000-memory database.
+
 | Symptom | Cause / fix |
 |---|---|
 | Retrieval returns hits but **no vector results** | The Faiss IVF index trains only once the corpus reaches `VECTOR_N_LISTS × VECTOR_TRAIN_FACTOR` docs (default 64 × 40 = 2 560); below that the read path is **BM25-only** by design and self-heals. Check `GET /health` → `vector: deferred`, or `python -m arango_memory.ops vector-diag`. |

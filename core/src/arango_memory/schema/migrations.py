@@ -64,6 +64,14 @@ MIGRATIONS: list[Migration] = [
 ]
 
 
+def recorded_version(db: StandardDatabase) -> int:
+    """The applied schema version, read without creating anything (0 if none recorded)."""
+    if not db.has_collection(META_COLLECTION):
+        return 0
+    doc = cast("dict[str, Any] | None", db.collection(META_COLLECTION).get(_VERSION_KEY))
+    return int(doc["value"]) if doc else 0
+
+
 def _applied_version(db: StandardDatabase) -> int:
     if not db.has_collection(META_COLLECTION):
         db.create_collection(META_COLLECTION)

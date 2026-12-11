@@ -12,6 +12,8 @@ Commands:
   explain            EXPLAIN the hot-path queries; flag full-collection scans (§6)
   vector-diag        probe the vector arm; print the raw failure reason (MA-8)
   mem-sample         print arangod memory metrics as JSON lines, every --interval seconds
+  doctor             read-only health report: schema, vector index, embeddings, write queue,
+                     dead letters, decay backlog, graph integrity (exit 1 on any failure)
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from arango.exceptions import ArangoError
 
 from .client import ArangoMemoryClient
 from .config import settings
+from .doctor import as_dicts, run_checks
 from .embedding import Embedder, get_embedder
 from .generation import Generator, get_generator
 from .ingest.extract import Extractor, get_extractor
@@ -238,7 +241,28 @@ def _build_parser() -> argparse.ArgumentParser:
     mem = sub.add_parser("mem-sample", help="print arangod memory metrics as JSON lines")
     mem.add_argument("--interval", type=float, default=30.0, help="seconds between samples")
     mem.add_argument("--count", type=int, default=0, help="stop after N samples (0 = forever)")
+    doc = sub.add_parser("doctor", help="read-only health report; exit 1 on any failure")
+    doc.add_argument("--json", action="store_true", help="print the checks as JSON")
     return parser
+
+
+_MARK = {"ok": "✓", "warn": "⚠", "fail": "✗"}
+
+
+def _doctor(as_json: bool) -> int:
+    client = ArangoMemoryClient()
+    if not client.database("_system").has_database(settings.arango_db):
+        print(f"✗ database: {settings.arango_db!r} does not exist")
+        return 1
+    checks = run_checks(client.database(settings.arango_db), embedder=get_embedder())
+    if as_json:
+        print(json.dumps(as_dicts(checks), indent=2))
+    else:
+        for c in checks:
+            print(f"{_MARK[c.status]} {c.name}: {c.detail}")
+            if c.hint and c.status != "ok":
+                print(f"    → {c.hint}")
+    return 1 if any(c.status == "fail" for c in checks) else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -249,6 +273,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "mem-sample":  # server-wide and read-only: don't create ARANGO_DB
         _sample_memory(args.interval, args.count)
         return 0
+    if args.command == "doctor":  # read-only: don't create ARANGO_DB either
+        return _doctor(args.json)
     db = ArangoMemoryClient().connect()
     embedder = get_embedder()
 
