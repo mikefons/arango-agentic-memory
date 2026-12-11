@@ -187,9 +187,14 @@ Persist one turn (episode + episodic memory + extracted entities/relations).
                                   //   retrieved context. Not part of the idempotency key, so
                                   //   repeating a turn keeps the first value; give two equal
                                   //   texts different session_id or turn_index to keep both.
-  "sync": false                   // optional (MA-1): true → commit inline + make the write
+  "sync": false,                  // optional (MA-1): true → commit inline + make the write
                                   //   retrievable before responding (status "committed"). For
                                   //   handoff boundaries; forces a view commit, so not every turn.
+  "pin": false                    // optional: true → keep this note. It never decays at retrieval
+                                  //   and the decay sweep never retires it. Skips entity extraction
+                                  //   (no graph links); PII redaction still runs. Pinning text that
+                                  //   is already stored marks that memory pinned. Not with
+                                  //   "memory_type": "working" (422). Remove it with /v1/forget.
 }
 // response
 { "status": "queued", "episode_id": "<key>", "memory_ids": ["<key>-mem"] }

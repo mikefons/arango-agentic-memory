@@ -929,6 +929,10 @@
             "title": "Memory Type",
             "type": "string"
           },
+          "pin": {
+            "title": "Pin",
+            "type": "boolean"
+          },
           "source_reliability": {
             "title": "Source Reliability",
             "type": "number"

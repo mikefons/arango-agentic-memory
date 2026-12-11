@@ -26,12 +26,16 @@ def store_memory(
     tenant_id: str,
     agent_id: str,
     event_time: str | None = None,
+    pin: bool = False,
 ) -> Any:
-    """Store one turn of memory. `event_time` (ISO 8601): when it happened, if not now."""
+    """Store one turn of memory. `event_time` (ISO 8601): when it happened, if not now.
+    `pin`: keep it — no entity extraction, and it never decays."""
     ctx = {"tenant_id": tenant_id, "agent_id": agent_id, "access_level": "write"}
     body: dict[str, Any] = {"content": content, "ctx": ctx}
     if event_time:
         body["event_time"] = event_time
+    if pin:
+        body["pin"] = True
     return client.post("/v1/store", json=body).json()
 
 

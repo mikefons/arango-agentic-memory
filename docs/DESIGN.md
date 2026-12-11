@@ -549,6 +549,10 @@ enable HyDE / the gate / write-time enrichments.
 - Strength: `novelty × task_relevance × frequency × exp(-λ × time_since_access)`
 - `accessed_at` resets on retrieval (spaced repetition)
 - Scheduled decay job soft-deprecates below threshold (`invalid_at` set, never deleted)
+- **Pinned** (`store(pin=True)` / `POST /v1/store {"pin": true}`): a note the agent wants
+  kept. `pinned: true` exempts it from lazy decay at retrieval and from the sweep. It skips
+  entity extraction, so it adds nothing to the graph; PII redaction still runs. Pinning
+  text already stored marks that memory pinned. Removed only by `forget`.
 
 ### Semantic Memory (Entities)
 - Promoted via consolidation (§13); `mention_count` increments

@@ -137,14 +137,17 @@ def build_server(
 
     @server.tool()
     async def store(
-        content: str, tenant_id: str, agent_id: str, ctx: Ctx, event_time: str | None = None
+        content: str, tenant_id: str, agent_id: str, ctx: Ctx, event_time: str | None = None,
+        pin: bool = False,
     ) -> Any:
         """Store one turn of memory for a tenant/agent.
 
-        event_time (ISO 8601 date or date-time) says when it happened, if not now."""
+        event_time (ISO 8601 date or date-time) says when it happened, if not now.
+        pin=True keeps a note you'll want later (a decision, a user preference): it never
+        fades from search results. Use it sparingly."""
         return await call(
             tools.store_memory, ctx, content=content, tenant_id=tenant_id, agent_id=agent_id,
-            event_time=event_time,
+            event_time=event_time, pin=pin,
         )
 
     @server.tool()
