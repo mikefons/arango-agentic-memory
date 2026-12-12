@@ -190,8 +190,8 @@ Persist one turn (episode + episodic memory + extracted entities/relations).
   "sync": false,                  // optional (MA-1): true → commit inline + make the write
                                   //   retrievable before responding (status "committed"). For
                                   //   handoff boundaries; forces a view commit, so not every turn.
-  "pin": false                    // optional: true → keep this note. It never decays at retrieval
-                                  //   and the decay sweep never retires it. Skips entity extraction
+  "pin": false                    // optional: true → keep this note. Retrieval ranks it as just
+                                  //   read and the decay sweep never retires it. Skips entity extraction
                                   //   (no graph links); PII redaction still runs. Pinning text that
                                   //   is already stored marks that memory pinned. Each agent keeps
                                   //   at most PIN_CAPACITY (100) pins; past it the oldest is

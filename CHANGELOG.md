@@ -12,6 +12,16 @@ repository.
 
 ## [Unreleased]
 
+### Changed
+
+- Retrieval recency is now bounded. Ranking scaled every memory by `exp(-λ · days since last
+  read)`, so a memory unread for 100 days kept 13% of its score and lost to weaker matches. In a
+  replay of LongMemEval with real read ages, that cost 6.4 points of evidence recall@10 (3.7 with
+  the reranker), most of it on knowledge-update and temporal questions. Recency is now a
+  multiplier between 0.9 and 1.1 that falls linearly over a year, which recovered all of it. Tune
+  it with `RECENCY_WEIGHT` (0.2) and `RECENCY_HORIZON_DAYS` (365). `DECAY_LAMBDA` now only
+  drives the decay sweep.
+
 ## [0.8.0] — 2026-12-11
 
 ### Added

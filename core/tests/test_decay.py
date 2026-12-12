@@ -8,7 +8,7 @@ from collections.abc import Callable
 from arango.database import StandardDatabase
 
 from arango_memory.ingest.store import store
-from arango_memory.lifecycle.decay import decay_sweep, effective_strength
+from arango_memory.lifecycle.decay import decay_sweep, effective_strength, recency_boost
 from arango_memory.models import utcnow_iso
 from arango_memory.retrieve.search import RetrieveResult, retrieve
 
@@ -31,6 +31,15 @@ def test_effective_strength_decays_with_age() -> None:
     assert math.isclose(fresh, 1.0, abs_tol=1e-6)
     assert stale < fresh
     assert math.isclose(stale, math.exp(-0.02 * 100), rel_tol=1e-3)
+
+
+def test_recency_boost_is_bounded() -> None:
+    now = utcnow_iso()
+    assert math.isclose(recency_boost(now, now, 0.2, 365.0), 1.1, rel_tol=1e-6)
+    assert math.isclose(recency_boost(_days_ago(182.5), now, 0.2, 365.0), 1.0, rel_tol=1e-3)
+    assert math.isclose(recency_boost(_days_ago(365), now, 0.2, 365.0), 0.9, rel_tol=1e-6)
+    assert math.isclose(recency_boost(_days_ago(5000), now, 0.2, 365.0), 0.9, rel_tol=1e-6)
+    assert recency_boost(_days_ago(5000), now, 0.0, 365.0) == 1.0
 
 
 # ── retrieval ranking ─────────────────────────────────────
@@ -75,11 +84,35 @@ def test_decay_reorders_the_bm25_arm(
         _BM25_QUERY,
         {
             "query": "delta signal", "tenant_id": "t_decay_arm", "agent_ids": ["a"],
-            "pool": 10, "now": now, "neg_lam": -settings.decay_lambda,
+            "pool": 10, "now": now, "rec_w": settings.recency_weight,
+            "rec_h": settings.recency_horizon_days,
         },
     )
     texts = [r["text"] for r in rows]
     assert texts.index("delta signal fresh") < texts.index("delta signal stale")
+
+
+def test_relevance_outranks_recency_on_the_arm(
+    db: StandardDatabase,
+    wait_for_searchable: Callable[..., RetrieveResult],
+) -> None:
+    # Recency only breaks ties: a year-old memory that matches the whole query must still
+    # beat a fresh one that matches a single term.
+    from arango_memory.config import settings
+    from arango_memory.retrieve.search import _BM25_QUERY, _run
+
+    ctx = {"tenant_id": "t_decay_bound", "agent_id": "a"}
+    old = store(db, content="kilo lima mike november", turn_index=0, **ctx).memory_ids[0]
+    store(db, content="kilo weather today was mild and sunny", turn_index=1, **ctx)
+    _set_accessed(db, old, _days_ago(400))
+    wait_for_searchable(db, query="kilo lima mike november", **ctx)
+
+    rows = _run(db, _BM25_QUERY, {
+        "query": "kilo lima mike november", "tenant_id": "t_decay_bound", "agent_ids": ["a"],
+        "pool": 10, "now": utcnow_iso(), "rec_w": settings.recency_weight,
+        "rec_h": settings.recency_horizon_days,
+    })
+    assert rows[0]["text"] == "kilo lima mike november"
 
 
 def test_decay_sweep_soft_deprecates_stale_memories(

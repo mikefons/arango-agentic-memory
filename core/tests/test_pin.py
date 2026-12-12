@@ -83,7 +83,8 @@ def test_pinned_memory_keeps_full_strength_in_ranking(
 
     rows = _run(db, _BM25_QUERY, {
         "query": "hotel signal", "tenant_id": "t_pin_rank", "agent_ids": ["a"], "pool": 10,
-        "now": utcnow_iso(), "neg_lam": -settings.decay_lambda,
+        "now": utcnow_iso(), "rec_w": settings.recency_weight,
+        "rec_h": settings.recency_horizon_days,
     })
     assert [r["text"] for r in rows][0] == "hotel signal pinned"
 

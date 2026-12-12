@@ -1,8 +1,9 @@
 """Episodic memory decay (DESIGN.md §11).
 
-Decay is applied two ways, per the rev-4 decision:
-  - **Lazily** at retrieval — `effective_strength` is a ranking multiplier, so
-    ordering is always fresh without a batch job (see `retrieve.search`).
+Time since last access is used two ways:
+  - **At retrieval** — `recency_boost` is a bounded ranking multiplier (±weight/2), so
+    freshness breaks ties between similarly relevant memories without outvoting relevance
+    (see `retrieve.search`).
   - **A scheduled sweep** — `decay_sweep` soft-deprecates (sets `invalid_at`)
     memories whose effective strength has fallen below a floor. Never deletes.
 
@@ -34,6 +35,13 @@ def effective_strength(
 ) -> float:
     """Ebbinghaus-style decay: base strength × exp(-λ · days since last access)."""
     return strength * math.exp(-lambda_per_day * _age_days(accessed_at, now))
+
+
+def recency_boost(accessed_at: str, now: str, weight: float, horizon_days: float) -> float:
+    """Bounded recency: 1 + weight·(f − ½), f falling linearly from 1 (just read) to 0 at
+    `horizon_days`. Keep in step with `retrieve.search._recency_aql`."""
+    fresh = min(1.0, max(0.0, 1.0 - _age_days(accessed_at, now) / horizon_days))
+    return 1.0 + weight * (fresh - 0.5)
 
 
 _STALE = """
