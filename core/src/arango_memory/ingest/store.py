@@ -85,7 +85,7 @@ def _memory_doc(
         # dilutes BM25/vector matching but is surfaced in the assembled context (retrieve).
         "event_time": event_time,
         # Pinned: kept at full strength — no lazy decay at retrieval, never swept (§11).
-        "pinned": pinned,
+        "pinned": pinned, "pinned_at": now if pinned else None,
     }
 
 
@@ -254,7 +254,8 @@ def store(
 
     `pin=True` stores a note the agent wants kept: no entity extraction (like `extract=False`),
     and the memory never decays or gets swept. PII redaction runs as usual. Pinning text that
-    is already stored marks the existing memory pinned.
+    is already stored marks the existing memory pinned. Past `pin_capacity` pins per agent, the
+    oldest is unpinned.
 
     Exceptions propagate to the durable worker (retry/dead-letter, §15).
     """
@@ -307,6 +308,30 @@ def _enforce_working_capacity(
         "capacity": settings.working_capacity,
     }
     cursor = cast(Cursor, db.aql.execute(_ENFORCE_CAPACITY, bind_vars=bind))
+    return len(list(cursor))
+
+
+# Pin cap: keep at most `pin_capacity` pinned memories per (tenant, agent); unpin the oldest
+# overflow. Its decay clock restarts now, so an old pin isn't swept the moment it's released.
+_ENFORCE_PIN_CAP = """
+FOR m IN memories
+  FILTER m.tenant_id == @tenant_id AND m.agent_id == @agent_id AND m.invalid_at == null
+     AND m.pinned == true
+  SORT NOT_NULL(m.pinned_at, m.created_at) DESC, m._key DESC
+  LIMIT @capacity, 2147483647
+  UPDATE m WITH { pinned: false, pinned_at: null, accessed_at: @now } IN memories
+  RETURN 1
+"""
+
+
+def _enforce_pin_capacity(
+    db: StandardDatabase, *, tenant_id: str, agent_id: str, now: str
+) -> int:
+    bind: dict[str, Any] = {
+        "tenant_id": tenant_id, "agent_id": agent_id, "now": now,
+        "capacity": settings.pin_capacity,
+    }
+    cursor = cast(Cursor, db.aql.execute(_ENFORCE_PIN_CAP, bind_vars=bind))
     return len(list(cursor))
 
 
@@ -496,7 +521,11 @@ def _store_impl(
     with timer.stage("memory"):
         db.collection("memories").insert(memory, overwrite_mode="ignore", silent=True)
         if pin and not is_new:
-            db.collection("memories").update({"_key": mem_key, "pinned": True}, silent=True)
+            db.collection("memories").update(
+                {"_key": mem_key, "pinned": True, "pinned_at": now}, silent=True)
+    if pin:
+        with timer.stage("pin"):
+            _enforce_pin_capacity(db, tenant_id=tenant_id, agent_id=agent_id, now=now)
 
     if is_new and is_working:
         _enforce_working_capacity(db, tenant_id=tenant_id, agent_id=agent_id, session_id=session_id)

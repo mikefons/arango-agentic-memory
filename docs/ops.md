@@ -196,7 +196,8 @@ expect more LLM comparisons per Dream pass; `anchored` keeps only the similarity
 share an entity or a number with the new memory),
 `CORROBORATION_BASE` (0.5), `ONTOLOGY_EVOLUTION` (`false`),
 `ONTOLOGY_MIN_SUPPORT` (3); working memory: `WORKING_SESSION_TTL_SECONDS` (3600),
-`WORKING_CAPACITY` (7), `TOPIC_SHIFT_THRESHOLD` (0.7), `TOPIC_EWA_ALPHA` (0.5),
+`WORKING_CAPACITY` (7), `PIN_CAPACITY` (100 pinned memories per tenant and agent; pinning
+past it unpins the oldest, which then decays normally), `TOPIC_SHIFT_THRESHOLD` (0.7), `TOPIC_EWA_ALPHA` (0.5),
 `WEIGHT_EWA_ALPHA` (0.5), `WEIGHT_LAMBDA` (0.02); embedding cache:
 `EMBEDDING_CACHE` (`true`), `EMBEDDING_CACHE_SIZE` (10000); entity vector cache:
 `ENTITY_VECTOR_CACHE_MB` (64; 0 = off — without the entity ANN index, each batched write scans
