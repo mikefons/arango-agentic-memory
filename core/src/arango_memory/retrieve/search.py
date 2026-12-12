@@ -29,7 +29,7 @@ from ..config import settings
 from ..embedding import Embedder, get_embedder
 from ..embedding_cache import embed_cached
 from ..generation import Generator, get_generator
-from ..lifecycle.decay import effective_strength, reset_access
+from ..lifecycle.decay import recency_boost, reset_access
 from ..models import utcnow_iso
 from ..schema.collections import (
     SEARCH_VIEW,
@@ -45,13 +45,23 @@ from .decompose import decompose
 from .enrich import QueryCache, hyde, should_skip_retrieval
 from .rerank import Reranker, get_reranker
 
-# Lazy decay (§11): the Ebbinghaus multiplier strength·exp(-λ·Δdays) is folded into
-# the ranking SORT so freshness shapes *candidate selection* (pool membership), not
-# only the post-fusion reorder. `@neg_lam` is -λ; `@now` is the reference instant. A pinned
-# memory keeps its full strength.
-_DECAY = (
-    'NOT_NULL(doc.strength, 1.0) * (doc.pinned == true ? 1.0 : '
-    'EXP(@neg_lam * DATE_DIFF(NOT_NULL(doc.accessed_at, @now), @now, "s") / 86400.0))'
+
+def _recency_aql(age_days: str) -> str:
+    """Bounded recency multiplier (§11) for an AQL age-in-days expression: 1 + w·(f − ½), f
+    falling linearly from 1 to 0 over `@rec_h` days. Mirrors `lifecycle.decay.recency_boost`."""
+    return f"(1 + @rec_w * (MAX([0, MIN([1, 1 - ({age_days}) / @rec_h])]) - 0.5))"
+
+
+def _recency_binds(now: str) -> dict[str, Any]:
+    return {"now": now, "rec_w": settings.recency_weight, "rec_h": settings.recency_horizon_days}
+
+
+# Recency (§11) is folded into the ranking SORT so it shapes *candidate selection* (pool
+# membership), not only the post-fusion reorder. It is bounded: an exponential age decay
+# here outvoted relevance and pushed out old-but-needed evidence. `@now` is the reference
+# instant. A pinned memory counts as just read.
+_DECAY = "NOT_NULL(doc.strength, 1.0) * " + _recency_aql(
+    'doc.pinned == true ? 0 : DATE_DIFF(NOT_NULL(doc.accessed_at, @now), @now, "s") / 86400.0'
 )
 
 _BM25_QUERY = f"""
@@ -144,11 +154,12 @@ FOR start IN @seed_ids
                                           strength = MAX(mem.strength)
         // closer hops rank higher, scaled 0.5–1.0 by the bridge's salience —
         // the strongest of corroboration (belief, §12), PageRank centrality (§9),
-        // or recency-weighted relation strength (EWA weight, §12) — then decayed by
-        // the connected memory's freshness (§11, lazy decay).
+        // or recency-weighted relation strength (EWA weight, §12) — then scaled by
+        // the connected memory's bounded recency (§11).
         LET salience = MAX([NOT_NULL(belief, 0), NOT_NULL(centrality, 0), NOT_NULL(weight, 0)])
         LET age_days = DATE_DIFF(NOT_NULL(accessed_at, @now), @now, "s") / 86400.0
-        LET decay = NOT_NULL(strength, 1.0) * EXP(@neg_lam * age_days)
+        LET recency = 1 + @rec_w * (MAX([0, MIN([1, 1 - age_days / @rec_h])]) - 0.5)
+        LET decay = NOT_NULL(strength, 1.0) * recency
         LET score = (1.0 / (1.0 + hops)) * (0.5 + 0.5 * salience) * decay
         SORT score DESC
         LIMIT @pool
@@ -192,7 +203,8 @@ FOR si IN 0..(LENGTH(@seed_ids) - 1)
                                     strength = MAX(m.strength)
         INTO via = { c: w_seed * ent.w, name: ent.name, seed: @seed_ids[si] }
       LET age_days = DATE_DIFF(NOT_NULL(accessed_at, @now), @now, "s") / 86400.0
-      LET score = s * NOT_NULL(strength, 1.0) * EXP(@neg_lam * age_days)
+      LET recency = 1 + @rec_w * (MAX([0, MIN([1, 1 - age_days / @rec_h])]) - 0.5)
+      LET score = s * NOT_NULL(strength, 1.0) * recency
       SORT score DESC
       LIMIT @pool
       LET doc = DOCUMENT("memories", key)
@@ -823,16 +835,14 @@ def _gather_fused(
     with t.stage("fuse"):
         fused = _rrf_fuse(ranked_lists, names, graph_weight)
 
-        # Recency/access boost (§9 stage 5, §11): decay the fused score by time since
-        # last access, so stale memories sink in ranking and token-budget priority.
-        # (The AQL arms above also fold decay into candidate *selection*; this uniform
-        # pass weights final magnitude — RRF discards per-arm score magnitude.)
+        # Recency/access boost (§9 stage 5, §11): a bounded multiplier on the fused score
+        # by time since last access. (The AQL arms above also fold it into candidate
+        # *selection*; this uniform pass weights final magnitude — RRF discards per-arm
+        # score magnitude.) A pinned memory counts as just read.
         for cand in fused:
-            if cand.pinned:
-                cand.fused_score *= cand.strength
-                continue
-            cand.fused_score *= effective_strength(
-                cand.strength, cand.accessed_at or now, now, settings.decay_lambda
+            accessed = now if cand.pinned else (cand.accessed_at or now)
+            cand.fused_score *= cand.strength * recency_boost(
+                accessed, now, settings.recency_weight, settings.recency_horizon_days
             )
         fused.sort(key=lambda c: -c.fused_score)
     return fused
@@ -1119,7 +1129,7 @@ def _retrieve_impl(
 
     # Reference instant + decay rate shared by the AQL arms and the post-fusion pass.
     now = utcnow_iso()
-    decay_binds = {"now": now, "neg_lam": -settings.decay_lambda}
+    decay_binds = _recency_binds(now)
     # Multi-agent read (MA-2): a 1-element list on the default path keeps the same plan.
     agent_ids = [agent_id] if read_agent_ids is None else read_agent_ids
 
@@ -1283,7 +1293,7 @@ def diagnose_pool(
     """
     emb = embedder or get_embedder()
     now = utcnow_iso()
-    decay_binds = {"now": now, "neg_lam": -settings.decay_lambda}
+    decay_binds = _recency_binds(now)
     agent_ids = [agent_id] if read_agent_ids is None else read_agent_ids
     query_vec = _embed_query(emb, query, tenant_id=tenant_id)
     fused = _gather_fused(

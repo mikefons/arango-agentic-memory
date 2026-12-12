@@ -199,7 +199,8 @@ def test_reranked_read_carries_the_bridge_of_a_graph_only_hit(
     rows = _run(db, _GRAPH_RARITY_QUERY, {
         "seed_ids": [f"memories/{seed.key}"], "seed_keys": [seed.key], "pool": 10,
         "tenant_id": ctx["tenant_id"], "agent_ids": ["a"], "max_entities_per_seed": 20,
-        "max_memories_per_entity": 50, "now": "2026-12-08T00:00:00Z", "neg_lam": 0.0,
+        "max_memories_per_entity": 50, "now": "2026-12-08T00:00:00Z",
+        "rec_w": 0.0, "rec_h": 365.0,
     })
     tea = _candidate(next(r for r in rows if r["text"] == "Orion bought tea"))
     assert tea.bridge == "[via Orion: Orion merged Halcyon quarterly]"

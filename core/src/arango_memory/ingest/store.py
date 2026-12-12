@@ -84,7 +84,7 @@ def _memory_doc(
         # IN-4: provenance time carried as a *field* (not folded into `text`), so it never
         # dilutes BM25/vector matching but is surfaced in the assembled context (retrieve).
         "event_time": event_time,
-        # Pinned: kept at full strength — no lazy decay at retrieval, never swept (§11).
+        # Pinned: ranked as just read at retrieval, never swept (§11).
         "pinned": pinned, "pinned_at": now if pinned else None,
     }
 

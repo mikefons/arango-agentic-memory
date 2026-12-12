@@ -310,8 +310,13 @@ class Settings(BaseSettings):
     decompose_max_subqueries: int = Field(default=4, ge=1, le=8)
     # Reserved for the iterative read→retrieve→read variant; 0 = off (decomposition only).
     decompose_max_hops: int = Field(default=0, ge=0, le=2)
-    # Episodic decay (DESIGN.md §11): effective_strength = strength · exp(-λ · Δdays).
-    # The sweep soft-deprecates memories whose effective strength drops below floor.
+    # Retrieval recency (DESIGN.md §11): a bounded multiplier, strength · (1 + w·(f − ½)) with
+    # f = clamp(1 − Δdays/horizon, 0, 1), so ranking moves at most ±w/2 with access age. An
+    # exponential here cost evidence recall once memories had real ages: it outvotes relevance.
+    recency_weight: float = Field(default=0.2, ge=0.0, le=1.0)
+    recency_horizon_days: float = Field(default=365.0, gt=0.0)
+    # Decay sweep (DESIGN.md §11): soft-deprecates memories whose strength · exp(-λ · Δdays)
+    # drops below floor. Ranking no longer uses this curve.
     decay_lambda: float = Field(default=0.02, ge=0.0)
     decay_floor: float = Field(default=0.1, ge=0.0, le=1.0)
     # Working memory (DESIGN.md §5/§14): a `working` type with a session TTL and the

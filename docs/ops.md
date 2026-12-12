@@ -178,7 +178,9 @@ unavailable), `RERANK_SCORING` (`replace` — how the reranked block is scored, 
 **Keep `replace`** — measured in RQ-3, `event_time` hurts temporal-reasoning accuracy and recall and
 `rrf` is neutral; DESIGN §23),
 `RERANK_TIME_WEIGHT` (0.1 — `event_time` only; the newness prior's weight);
-lifecycle: `DECAY_LAMBDA` (0.02),
+`RECENCY_WEIGHT` (0.2 — retrieval's recency multiplier spans 1 ± weight/2 by access age; 0 turns it
+off), `RECENCY_HORIZON_DAYS` (365 — age at which the multiplier bottoms out);
+lifecycle: `DECAY_LAMBDA` (0.02 — the decay sweep's curve; ranking doesn't use it),
 `DECAY_FLOOR` (0.1),
 `CONSOLIDATION_MENTION_THRESHOLD` (5), `DREAM_BREAKER_THRESHOLD` (0.5),
 `DREAM_DISTILL_MAX_MENTIONS` (20 — most recent memories one entity summary reads),
