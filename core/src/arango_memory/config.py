@@ -177,6 +177,16 @@ class Settings(BaseSettings):
     # agent's memories per new memory — O(tenant size), so watch it on large tenants);
     # "anchored" = the similarity candidates that also share an entity or a number with it.
     supersession_gate: Literal["entity", "similarity", "anchored"] = "entity"
+    # Observations (DESIGN.md §13): Dream State writes beliefs drawn from several memories of one
+    # agent (a preference, a dated list, a change), each linked to its evidence. Off by default
+    # until measured. One LLM call per subject with new memories.
+    observations: bool = False
+    # New memories shown per call; a subject with more is processed in several calls.
+    observations_batch: int = Field(default=30, ge=1)
+    # Current observations about a subject shown for refinement.
+    observations_max_current: int = Field(default=10, ge=1)
+    # Most observations one pass writes per tenant: a bad prompt or model can't flood the store.
+    observations_max_per_run: int = Field(default=500, ge=1)
     # Ontology evolution (DESIGN.md §13, v2 research): propose typed relationships
     # from recurring associated_with clusters, human-in-loop. Off by default.
     ontology_evolution: bool = False

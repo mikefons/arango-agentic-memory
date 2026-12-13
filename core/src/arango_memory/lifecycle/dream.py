@@ -28,6 +28,7 @@ from ..models import utcnow_iso
 from ..telemetry import metrics
 from ..telemetry.logging import logger
 from .conflict import supersede
+from .observations import run_observations
 from .short_forms import merge_short_forms
 from .supersession import run_supersession
 
@@ -68,6 +69,7 @@ class DreamResult:
     breaker_tripped: bool = False
     memories_superseded: int = 0  # GX-2 memory-level links (FACT_SUPERSESSION)
     merged: int = 0  # short names merged into longer ones (MERGE_SHORT_FORMS)
+    observations: int = 0  # observations written (OBSERVATIONS)
 
 
 def _different_community(a: dict[str, Any], b: dict[str, Any]) -> bool:
@@ -110,10 +112,17 @@ def run_dream_state(
         # Logged here, so a later failing model call doesn't lose the count.
         logger.info("short names merged", extra={"merged": merged})
 
+    # After the merge, so subjects use the merged entities. Independent of the breaker below.
+    observed = (
+        run_observations(
+            db, tenant_id=tenant_id, generator=gen, mention_threshold=threshold).written
+        if settings.observations else 0
+    )
+
     bind: dict[str, Any] = {"tenant_id": tenant_id, "threshold": threshold}
     candidates = list(cast(Cursor, db.aql.execute(_CANDIDATES, bind_vars=bind)))
     if not candidates:
-        return DreamResult(memories_superseded=linked, merged=merged)
+        return DreamResult(memories_superseded=linked, merged=merged, observations=observed)
 
     supersessions: list[tuple[str, str]] = []  # (new_key, old_key)
     clears: list[str] = []
@@ -166,7 +175,8 @@ def run_dream_state(
     if reviewed and len(supersessions) / reviewed > breaker:
         metrics.emit("consolidation", promoted=0, superseded=0, cleared=0, breaker_tripped=True)
         return DreamResult(
-            reviewed=reviewed, breaker_tripped=True, memories_superseded=linked, merged=merged)
+            reviewed=reviewed, breaker_tripped=True, memories_superseded=linked, merged=merged,
+            observations=observed)
 
     now = utcnow_iso()
     entities = db.collection("entities")
@@ -192,4 +202,5 @@ def run_dream_state(
         cleared=len(clears),
         memories_superseded=linked,
         merged=merged,
+        observations=observed,
     )
