@@ -62,7 +62,11 @@ _SYSTEM = (
 _MAX_TOKENS = 2048
 _MAX_CHARS = 1500  # per memory in the prompt; long turns would dominate a call
 
-# First-person turns carry what the user says about themselves.
+# The user subject reads the user's own turns. Where the chat role is recorded (the episode's
+# `message_type`: "user"/"human" from the harness and the LangChain adapters), that decides;
+# otherwise first-person wording is the best guess. Wording alone let assistant replies ("I'd
+# recommend…") in: in a smoke run they were 75% of the prompt text and 7% of cited evidence.
+_USER_ROLES = frozenset({"user", "human"})
 _FIRST_PERSON = re.compile(r"\b(I|I'm|I've|I'd|I'll|me|my|mine|myself)\b")
 
 _UNOBSERVED = """
@@ -70,8 +74,9 @@ FOR m IN memories
   FILTER m.tenant_id == @tenant_id AND m.invalid_at == null AND m.type != "working"
      AND m.kind != "observation" AND m.observed_at == null
   SORT NOT_NULL(m.event_time, m.created_at), m.turn_index
+  LET episode = m.source_episode_id == null ? null : DOCUMENT(episodes, m.source_episode_id)
   RETURN { key: m._key, text: m.text, agent_id: m.agent_id, event_time: m.event_time,
-           created_at: m.created_at, embedding: m.embedding }
+           created_at: m.created_at, embedding: m.embedding, role: episode.message_type }
 """
 
 _SUBJECT_ENTITIES = """
@@ -190,6 +195,13 @@ def _relevant(
     return [obs[int(i)] for i in order]
 
 
+def _from_user(memory: dict[str, Any]) -> bool:
+    role = memory.get("role")
+    if isinstance(role, str) and role:
+        return role.lower() in _USER_ROLES
+    return bool(_FIRST_PERSON.search(memory["text"]))
+
+
 def _obs_key(tenant_id: str, agent_id: str, subject: str, text: str) -> str:
     raw = f"{tenant_id}\x1f{agent_id}\x1f{subject}\x1f{text}"
     return "obs-" + hashlib.sha256(raw.encode()).hexdigest()[:32]
@@ -270,7 +282,7 @@ def run_observations(
     for agent_id, memories in by_agent.items():
         # subject → (display name, memories in time order)
         groups: dict[str, tuple[str, list[dict[str, Any]]]] = {}
-        user = [m for m in memories if _FIRST_PERSON.search(m["text"])]
+        user = [m for m in memories if _from_user(m)]
         if user:
             groups[USER_SUBJECT] = ("the user", user)
         by_key = {m["key"]: m for m in memories}

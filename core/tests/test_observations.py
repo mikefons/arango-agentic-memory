@@ -237,3 +237,18 @@ def test_shows_the_current_observations_nearest_the_new_memories(
     gen, prompts = _gen(lambda p: _reply())
     run_observations(db, tenant_id=t, generator=gen, mention_threshold=NO_ENTITIES)
     assert "O1. my bike needs a new chain" in prompts[0] and "O2." not in prompts[0]
+
+
+def test_user_subject_follows_the_recorded_role(db: StandardDatabase) -> None:
+    t = "t_obs12"
+    store(db, content="what sauce goes with pasta", tenant_id=t, agent_id="a",
+          message_type="human", event_time="2023-01-01", turn_index=0)
+    store(db, content="I'd suggest a light tomato sauce", tenant_id=t, agent_id="a",
+          message_type="ai", event_time="2023-01-01", turn_index=1)
+    _put(db, t, "my kayak is red", "2023-01-02")  # no role recorded: first-person wording
+    _put(db, t, "the weather was mild", "2023-01-03")  # no role, no first person: left out
+    gen, prompts = _gen(lambda p: _reply())
+    run_observations(db, tenant_id=t, generator=gen, mention_threshold=NO_ENTITIES)
+    [prompt] = prompts
+    assert "what sauce goes with pasta" in prompt and "my kayak is red" in prompt
+    assert "light tomato sauce" not in prompt and "weather" not in prompt

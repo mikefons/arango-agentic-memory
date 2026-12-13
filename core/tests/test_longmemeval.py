@@ -447,9 +447,11 @@ def test_observations_are_written_read_and_dumped(db: StandardDatabase, tmp_path
 
     def handler(prompt: str, system: str | None) -> str:
         if prompt.startswith("Subject: the user"):
-            assert "I had pasta for lunch." in prompt
+            assert "Got it, Boston." not in prompt  # the assistant's turn isn't the user's
+            [line] = [x for x in prompt.splitlines() if "I had pasta for lunch." in x]
             return json.dumps({"observations": [
-                {"text": "the user ate pasta in March 2023", "evidence": [1]}]})
+                {"text": "the user ate pasta in March 2023",
+                 "evidence": [int(line.split(".", 1)[0])]}]})
         if "pasta" in prompt:
             contexts.append(prompt)  # the answerer's prompt carries the retrieved context
         return "x"
