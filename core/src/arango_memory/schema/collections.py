@@ -24,6 +24,8 @@ DOCUMENT_COLLECTIONS: tuple[str, ...] = (
 )
 EDGE_COLLECTIONS: tuple[str, ...] = (
     "mentions", "relates_to", "produced_by", "TOUCHED", "TRANSITION", "Supersedes",
+    # Observation → the memories it rests on (lifecycle/observations.py).
+    "evidence",
 )
 
 # Dead-letter for writes that exhaust retries (DESIGN.md §15). Named without a

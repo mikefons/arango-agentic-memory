@@ -68,6 +68,7 @@ Try them on your own data before relying on them.
 | Neighbour turns | `RETRIEVE_NEIGHBOR_TURNS`, `opts.neighbor_turns` |
 | Fact supersession | `FACT_SUPERSESSION`, `opts.supersession` |
 | Short-name merging | `MERGE_SHORT_FORMS` |
+| Observations | `OBSERVATIONS` |
 | Ontology evolution | `ONTOLOGY_EVOLUTION` |
 | Alternative rerank scorings | `RERANK_SCORING=rrf` or `event_time` |
 
@@ -196,6 +197,10 @@ older statements must share an entity; `similarity` compares the nearest ones by
 an exact scan of the agent's memories per new memory, and more memories find candidates, so
 expect more LLM comparisons per Dream pass; `anchored` keeps only the similarity candidates that
 share an entity or a number with the new memory),
+`OBSERVATIONS` (`false` — Dream State writes beliefs drawn from several memories of one agent,
+each linked to its evidence; one LLM call per subject with new memories. See DESIGN §13),
+`OBSERVATIONS_BATCH` (30 — new memories per call), `OBSERVATIONS_MAX_CURRENT` (10 — current
+observations shown for refinement), `OBSERVATIONS_MAX_PER_RUN` (500 — writes per tenant per pass),
 `CORROBORATION_BASE` (0.5), `ONTOLOGY_EVOLUTION` (`false`),
 `ONTOLOGY_MIN_SUPPORT` (3); working memory: `WORKING_SESSION_TTL_SECONDS` (3600),
 `WORKING_CAPACITY` (7), `PIN_CAPACITY` (100 pinned memories per tenant and agent; pinning

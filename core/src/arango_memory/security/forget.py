@@ -141,11 +141,30 @@ FOR k IN @keys
 """
 
 
+# An observation drawn from a forgotten memory goes with it; the next pass may write it again
+# from the evidence that is left.
+_SOFT_OBSERVATIONS = """
+LET obs = UNIQUE(
+  FOR k IN @keys
+    FOR o IN 1..1 INBOUND CONCAT('memories/', k) evidence
+      RETURN o._key)
+FOR key IN obs
+  LET doc = DOCUMENT(memories, key)
+  FILTER doc != null AND doc.tenant_id == @tenant_id AND doc.invalid_at == null
+  UPDATE doc WITH { invalid_at: @now } IN memories
+  RETURN 1
+"""
+
+
 def forget_memories(db: StandardDatabase, *, tenant_id: str, memory_keys: list[str]) -> int:
-    """Soft-delete specific memories by key, confined to `tenant_id`. Returns the count."""
+    """Soft-delete specific memories by key, confined to `tenant_id`, and the observations that
+    cite them. Returns the count of memories the caller named."""
     if not memory_keys:
         return 0
-    return _run(db, _SOFT_KEYS, keys=memory_keys, tenant_id=tenant_id, now=utcnow_iso())
+    now = utcnow_iso()
+    count = _run(db, _SOFT_KEYS, keys=memory_keys, tenant_id=tenant_id, now=now)
+    _run(db, _SOFT_OBSERVATIONS, keys=memory_keys, tenant_id=tenant_id, now=now)
+    return count
 
 
 def purge(db: StandardDatabase, *, tenant_id: str, agent_id: str | None = None) -> dict[str, int]:

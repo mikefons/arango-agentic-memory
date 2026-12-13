@@ -12,6 +12,14 @@ repository.
 
 ## [Unreleased]
 
+### Added
+
+- **Observations (experimental, off by default).** With `OBSERVATIONS=true`, Dream State writes
+  beliefs drawn from several memories of one agent: a preference, a dated list, a change. Each
+  observation cites its evidence (`evidence` edges, `proof_count`), can be refined (the old
+  version is kept but hidden), and is retrieved like any memory. Forgetting a memory
+  invalidates the observations that cite it. Not yet measured; see DESIGN §13.
+
 ## [0.10.0] — 2026-12-13
 
 ### Added

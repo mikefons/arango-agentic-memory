@@ -681,6 +681,39 @@ Circuit breaker: if >50% of entities flagged for deprecation in one run,
   halt, alert, require manual review (poisoning safeguard).
 ```
 
+### Observations (opt-in, `OBSERVATIONS`, not yet measured)
+
+Entity summaries are one sentence per entity and showed no reproducible gain (GX-1).
+Observations are a different unit: statements drawn from *several* memories that the answering
+model would otherwise have to assemble itself. Examples are a preference ("the user prefers
+aisle seats"), a dated list ("the user went to 3 concerts in 2023: …") and a change ("the
+user moved from Boston to Denver in May 2023"). The pass is `lifecycle/observations.py`, run by
+Dream State when `OBSERVATIONS=true`:
+
+- **Subjects.** An agent's new memories are grouped by subject: `user` (first-person turns)
+  and each entity with at least `CONSOLIDATION_MENTION_THRESHOLD` mentions. One LLM call per
+  subject and batch (`OBSERVATIONS_BATCH`, 30 memories). The prompt shows the subject's current
+  observations (`OBSERVATIONS_MAX_CURRENT`, 10) and the new memories, numbered and dated.
+- **Evidence.** The reply is JSON; every observation must cite memory numbers, and an item with
+  no valid citation is dropped. The observation is a `memories` document with `type: semantic`,
+  `kind: observation`, `subject`, `evidence` (keys), `proof_count`, `evidence_from` /
+  `evidence_to`, and `event_time` set to its latest evidence. An `evidence` edge links it to each
+  evidence memory.
+- **Refinement.** An item may replace a current observation (`replaces: "O2"`). The new one
+  inherits the old one's evidence; the old one gets `invalid_at` and `superseded_by`, so it
+  stays as history but leaves every read.
+- **Reads.** Observations are ordinary memories to retrieval: the BM25 and vector arms find
+  them, the reranker scores them, and they take the semantic tier's share of the context. The
+  context line shows the evidence date like any memory.
+- **Isolation and erasure.** An observation belongs to one agent and cites only that agent's
+  memories, so whoever can read it can read its evidence. Forgetting a memory
+  (`forget_memories`) invalidates the observations that cite it; forgetting or purging an
+  agent or tenant removes its observations with the rest. Observations are never evidence for
+  other observations.
+- **Bounds.** `OBSERVATIONS_MAX_PER_RUN` (500) caps writes per tenant per pass; memories not
+  processed because of the cap or an unreadable reply stay unobserved for the next pass.
+  Incremental via `observed_at`.
+
 ---
 
 ## 14. Multi-Agent and Multi-Tenant Design
