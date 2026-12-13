@@ -63,13 +63,15 @@ def test_query_cache_emits_hit_rate() -> None:
 
 # ── lifecycle counters (integration) ──────────────────────
 def test_decay_sweep_emits_pruned(db: StandardDatabase) -> None:
-    store(db, content="bravo drop", tenant_id="m_decay", agent_id="a")
-    key = next(db.aql.execute("FOR m IN memories FILTER m.tenant_id == 'm_decay' RETURN m._key"))
-    db.collection("memories").update({"_key": key, "accessed_at": _days_ago(500)})
+    new = store(db, content="bravo keep", tenant_id="m_decay", agent_id="a", turn_index=0)
+    old = store(db, content="bravo drop", tenant_id="m_decay", agent_id="a", turn_index=1)
+    db.collection("memories").update({"_key": old.memory_ids[0], "accessed_at": _days_ago(500),
+                                      "superseded_by": new.memory_ids[0],
+                                      "superseded_at": _days_ago(500)})
 
     events: list[dict[str, object]] = []
     metrics.on("decay", lambda **p: events.append(p))
-    decay_sweep(db, lambda_per_day=0.02, floor=0.1)
+    decay_sweep(db, after_days=180, tenant_id="m_decay")
     assert events and events[0]["pruned"] >= 1
 
 

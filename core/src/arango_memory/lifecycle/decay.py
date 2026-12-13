@@ -4,16 +4,16 @@ Time since last access is used two ways:
   - **At retrieval** — `recency_boost` is a bounded ranking multiplier (±weight/2), so
     freshness breaks ties between similarly relevant memories without outvoting relevance
     (see `retrieve.search`).
-  - **A scheduled sweep** — `decay_sweep` soft-deprecates (sets `invalid_at`)
-    memories whose effective strength has fallen below a floor. Never deletes.
+  - **A scheduled sweep** — `decay_sweep` soft-deprecates (sets `invalid_at`) memories
+    that a newer statement superseded (§12, GX-2) and that nobody has read since. Age alone
+    never retires a memory: an old fact can still be the current one. Never deletes.
 
-Spaced repetition lives on the read path (retrieval resets `accessed_at`), so a
-retrieved memory's Δt → 0 and its strength recovers.
+Spaced repetition lives on the read path (retrieval resets `accessed_at`), so reading a
+memory restarts its clock for both.
 """
 
 from __future__ import annotations
 
-import math
 from datetime import datetime
 from typing import Any, cast
 
@@ -30,13 +30,6 @@ def _age_days(accessed_at: str, now: str) -> float:
     return max((end - start).total_seconds() / 86400.0, 0.0)
 
 
-def effective_strength(
-    strength: float, accessed_at: str, now: str, lambda_per_day: float
-) -> float:
-    """Ebbinghaus-style decay: base strength × exp(-λ · days since last access)."""
-    return strength * math.exp(-lambda_per_day * _age_days(accessed_at, now))
-
-
 def recency_boost(accessed_at: str, now: str, weight: float, horizon_days: float) -> float:
     """Bounded recency: 1 + weight·(f − ½), f falling linearly from 1 (just read) to 0 at
     `horizon_days`. Keep in step with `retrieve.search._recency_aql`."""
@@ -44,12 +37,17 @@ def recency_boost(accessed_at: str, now: str, weight: float, horizon_days: float
     return 1.0 + weight * (fresh - 0.5)
 
 
+# Superseded, then unread for `@days`: both the last read and the supersession are older
+# than the cutoff, so a statement superseded yesterday isn't retired for old unread time. The
+# successor must still be live — if it was forgotten, the old statement is current again.
 _STALE = """
 FOR m IN memories
   {tenant}FILTER m.type == "episodic" AND m.invalid_at == null AND m.pinned != true
-  LET age_days = DATE_DIFF(m.accessed_at, @now, "s") / 86400.0
-  LET eff = m.strength * EXP(@neg_lam * age_days)
-  FILTER eff < @floor
+     AND m.superseded_by != null
+     AND DATE_DIFF(NOT_NULL(m.accessed_at, @now), @now, "s") / 86400.0 >= @days
+     AND DATE_DIFF(NOT_NULL(m.superseded_at, @now), @now, "s") / 86400.0 >= @days
+  LET successor = DOCUMENT("memories", m.superseded_by)
+  FILTER successor != null AND successor.invalid_at == null
   {action}
 """
 _DEPRECATE = "UPDATE m WITH { invalid_at: @now } IN memories\n  RETURN 1"
@@ -58,18 +56,18 @@ _DEPRECATE = "UPDATE m WITH { invalid_at: @now } IN memories\n  RETURN 1"
 def decay_sweep(
     db: StandardDatabase,
     *,
-    lambda_per_day: float,
-    floor: float,
+    after_days: float,
     tenant_id: str | None = None,
     dry_run: bool = False,
 ) -> int:
-    """Soft-deprecate episodic memories below the strength floor. Returns count.
+    """Soft-deprecate superseded episodic memories unread for `after_days`. Returns count.
 
-    Pinned memories are never swept. `tenant_id=None` sweeps every tenant. `dry_run` counts
-    without changing anything.
+    Only memories with a live successor qualify (supersession, §12, is opt-in, so with it
+    off nothing is retired). Pinned memories are never swept. `tenant_id=None` sweeps every
+    tenant. `dry_run` counts without changing anything.
     """
     now = utcnow_iso()
-    bind_vars: dict[str, Any] = {"now": now, "neg_lam": -lambda_per_day, "floor": floor}
+    bind_vars: dict[str, Any] = {"now": now, "days": after_days}
     tenant = ""
     if tenant_id is not None:
         tenant = "FILTER m.tenant_id == @tenant\n  "

@@ -167,19 +167,18 @@ def check_dead_letters(db: StandardDatabase, now: str) -> Check:
 
 
 def check_decay(db: StandardDatabase, cfg: Settings) -> Check:
-    """Episodic memories already past the decay floor that no sweep has retired."""
-    overdue = decay_sweep(db, lambda_per_day=cfg.decay_lambda, floor=cfg.decay_floor,
-                          dry_run=True)
+    """Superseded memories already unread long enough that no sweep has retired."""
+    overdue = decay_sweep(db, after_days=cfg.sweep_superseded_after_days, dry_run=True)
     live = cast(int, _scalar(db, "RETURN COUNT(FOR m IN memories FILTER m.type == 'episodic' "
                                  "AND m.invalid_at == null RETURN 1)"))
     if not overdue:
-        return Check("decay", "ok", f"no memories past the floor ({live} live)")
+        return Check("decay", "ok", f"no superseded memories due to retire ({live} live)")
     share = overdue / live if live else 0.0
-    detail = f"{overdue} of {live} live memories ({share:.0%}) are past the decay floor"
+    detail = f"{overdue} of {live} live memories ({share:.0%}) are superseded and due to retire"
     if share > DECAY_BACKLOG_WARN:
         return Check("decay", "warn", detail,
                      "schedule `POST /v1/decay` (see ops.md, Scheduled jobs); retrieval "
-                     "already ranks them low, the sweep retires them")
+                     "already ranks their successors first, the sweep retires them")
     return Check("decay", "ok", detail)
 
 

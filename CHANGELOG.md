@@ -19,8 +19,14 @@ repository.
   replay of LongMemEval with real read ages, that cost 6.4 points of evidence recall@10 (3.7 with
   the reranker), most of it on knowledge-update and temporal questions. Recency is now a
   multiplier between 0.9 and 1.1 that falls linearly over a year, which recovered all of it. Tune
-  it with `RECENCY_WEIGHT` (0.2) and `RECENCY_HORIZON_DAYS` (365). `DECAY_LAMBDA` now only
-  drives the decay sweep.
+  it with `RECENCY_WEIGHT` (0.2) and `RECENCY_HORIZON_DAYS` (365).
+- **Breaking:** the decay sweep (`POST /v1/decay`, `decay_sweep()`) no longer retires memories
+  for age. It retired anything unread for about 115 days at the defaults, including facts that
+  were still current. It now retires a memory only when a newer statement superseded it
+  (`FACT_SUPERSESSION`), its successor is still live, and neither its last read nor the
+  supersession is newer than `SWEEP_SUPERSEDED_AFTER_DAYS` (180). With supersession off, the
+  sweep retires nothing. `DECAY_LAMBDA` and `DECAY_FLOOR` are removed; `decay_sweep()` takes
+  `after_days` instead of `lambda_per_day` and `floor`. Memories already retired stay retired.
 
 ## [0.8.0] — 2026-12-11
 

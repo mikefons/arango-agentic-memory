@@ -180,8 +180,8 @@ unavailable), `RERANK_SCORING` (`replace` — how the reranked block is scored, 
 `RERANK_TIME_WEIGHT` (0.1 — `event_time` only; the newness prior's weight);
 `RECENCY_WEIGHT` (0.2 — retrieval's recency multiplier spans 1 ± weight/2 by access age; 0 turns it
 off), `RECENCY_HORIZON_DAYS` (365 — age at which the multiplier bottoms out);
-lifecycle: `DECAY_LAMBDA` (0.02 — the decay sweep's curve; ranking doesn't use it),
-`DECAY_FLOOR` (0.1),
+lifecycle: `SWEEP_SUPERSEDED_AFTER_DAYS` (180 — the decay sweep retires a superseded memory once
+neither its last read nor its supersession is newer than this; never a memory that is only old),
 `CONSOLIDATION_MENTION_THRESHOLD` (5), `DREAM_BREAKER_THRESHOLD` (0.5),
 `DREAM_DISTILL_MAX_MENTIONS` (20 — most recent memories one entity summary reads),
 `MERGE_SHORT_FORMS` (`false` — Dream State merges a one-word entity name into the one longer name
@@ -410,7 +410,7 @@ call; the Python function can cover every tenant at once:
 
 | Job | Trigger | Effect |
 |---|---|---|
-| **Decay sweep** (§11) | `POST /v1/decay` (`dry_run` to preview) or `arango_memory.lifecycle.decay.decay_sweep(db, lambda_per_day=settings.decay_lambda, floor=settings.decay_floor)` | Soft-deprecates episodic memories below the floor: the caller's tenant over HTTP; in Python **every tenant** unless `tenant_id` is given |
+| **Decay sweep** (§11) | `POST /v1/decay` (`dry_run` to preview) or `arango_memory.lifecycle.decay.decay_sweep(db, after_days=settings.sweep_superseded_after_days)` | Soft-deprecates superseded episodic memories unread for that long (needs `FACT_SUPERSESSION`; never retires by age alone): the caller's tenant over HTTP; in Python **every tenant** unless `tenant_id` is given |
 | **Dream State** (§13) | `POST /v1/dream` or `run_dream_state(...)` | Conflict confirm → supersede, distillation; circuit breaker |
 | **Salience** (§9) | `POST /v1/salience` or `compute_centrality(...)` | Recompute PageRank `centrality` |
 | **Community** (§9/§13) | `POST /v1/community` or `compute_communities(...)` | Recompute label-propagation `community` labels (scopes Dream State) |
@@ -820,7 +820,7 @@ It checks, for the database in `ARANGO_DB`:
 | embeddings | memories or entities not on the configured embedding model | `embeddings-migrate` |
 | write queue | (`WRITE_QUEUE_BACKEND=arango`) writes queued over 10 minutes, expired leases | a running write worker |
 | dead letters | writes that ran out of retries, grouped by error | fix the cause, then `replay` |
-| decay | over 10% of live episodic memories past the decay floor | schedule `POST /v1/decay` |
+| decay | over 10% of live episodic memories superseded and due to retire | schedule `POST /v1/decay` |
 | graph | entities no memory mentions (over 5%), mention edges whose endpoint is gone | — |
 
 Each line is ✓ ok, ⚠ warn or ✗ fail, with the fix under any that isn't ok. It exits 1 if any

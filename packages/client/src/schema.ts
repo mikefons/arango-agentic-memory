@@ -69,9 +69,9 @@ export interface paths {
         put?: never;
         /**
          * Decay Endpoint
-         * @description Soft-deprecate the tenant's faded episodic memories (§11) — write-only.
+         * @description Retire the tenant's superseded memories that nobody has read since (§11) — write-only.
          *
-         *     The decay rate and floor are server settings: a caller cannot choose them.
+         *     The unread period is a server setting: a caller cannot choose it.
          */
         post: operations["decay_endpoint_v1_decay_post"];
         delete?: never;

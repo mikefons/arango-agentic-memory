@@ -546,8 +546,6 @@ enable HyDE / the gate / write-time enrichments.
 
 ### Episodic Memory
 - Promoted from working at session end or topic shift
-- Strength: `novelty × task_relevance × frequency × exp(-λ × time_since_access)`; the decay
-  sweep uses this curve
 - Ranking uses a **bounded** recency multiplier instead: `1 + w·(f − ½)`, with
   `f = clamp(1 − days_since_access / horizon, 0, 1)` (`RECENCY_WEIGHT` 0.2, so 0.9–1.1;
   `RECENCY_HORIZON_DAYS` 365). The exponential, applied in ranking, outvoted relevance: a
@@ -555,13 +553,18 @@ enable HyDE / the gate / write-time enrichments.
   history), mostly knowledge-update and temporal evidence. Bounded recency recovered all of it.
   Stale facts are handled by supersession (§12, GX-2), scoped to the same fact, not by age.
 - `accessed_at` resets on retrieval (spaced repetition)
-- Scheduled decay job soft-deprecates below threshold (`invalid_at` set, never deleted)
+- The scheduled decay sweep soft-deprecates (`invalid_at` set, never deleted) a memory only
+  when a newer statement superseded it (GX-2) and neither its last read nor the supersession is
+  newer than `SWEEP_SUPERSEDED_AFTER_DAYS` (180), and its successor is still live. Age alone
+  never retires a memory: an old fact can still be the current one, and the read-age replay
+  above showed old memories are still needed. Superseded memories stay valid until then because
+  temporal questions need the earlier statement. With supersession off, nothing is retired.
 - **Pinned** (`store(pin=True)` / `POST /v1/store {"pin": true}`): a note the agent wants
   kept. `pinned: true` ranks it as just read and exempts it from the sweep. It skips
   entity extraction, so it adds nothing to the graph; PII redaction still runs. Pinning
   text already stored marks that memory pinned. Removed only by `forget`. At most
   `pin_capacity` (100) pins per (tenant, agent): pinning past it unpins the oldest by
-  `pinned_at`, restarting its decay clock, so one agent can't exempt everything from decay.
+  `pinned_at` and restarts its read clock, so one agent can't exempt everything.
 
 ### Semantic Memory (Entities)
 - Promoted via consolidation (§13); `mention_count` increments
@@ -2593,7 +2596,7 @@ Split into three sub-steps (decided rev 14).
 #### Step 4a — Memory decay ✅ DONE
 Episodic decay + spaced repetition (`lifecycle/decay.py`). Delivered:
 - **Lazy decay** (since replaced in ranking by bounded recency — see §11 Episodic Memory): `effective_strength = strength · exp(-λ · Δdays)` applied as a ranking multiplier in retrieval (recency/access boost, §9 stage 5) — always fresh, no batch. Folded into the **BM25 + graph AQL arm SORTs** (rev 48) so freshness shapes candidate *selection* (pool membership), plus a uniform post-fusion pass for final magnitude; the vector arm stays index-pure (`APPROX_NEAR_COSINE` can't combine without losing acceleration), reached via the post-fusion pass.
-- **Scheduled sweep**: `decay_sweep` soft-deprecates memories below `decay_floor` (`invalid_at`; never deletes). Callable now; scheduling is an ops concern (Step 7). `POST /v1/decay` runs it for one tenant (write; `consolidate` for agent-bound keys; `dry_run`; rate and floor are server settings).
+- **Scheduled sweep** (since replaced by the supersession-gated sweep — see §11 Episodic Memory): `decay_sweep` soft-deprecates memories below `decay_floor` (`invalid_at`; never deletes). Callable now; scheduling is an ops concern (Step 7). `POST /v1/decay` runs it for one tenant (write; `consolidate` for agent-bound keys; `dry_run`; rate and floor are server settings).
 - **Spaced repetition**: surfaced memories get `accessed_at` reset + `access_count++` (Δt → 0).
 - **Config**: `decay_lambda`, `decay_floor`. **Verified**: 70 tests (3 decay + prior 67) — recency ranking, access refresh, sweep soft-deprecation.
 - *Deferred*: working-memory type + session TTL + SCM 7-item cap (separable feature).

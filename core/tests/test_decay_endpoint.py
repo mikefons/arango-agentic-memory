@@ -12,9 +12,13 @@ from arango_memory.ingest.store import store
 
 
 def _stale_memory(db: StandardDatabase, tenant: str) -> str:
-    key = store(db, content="old news", tenant_id=tenant, agent_id="a", turn_index=0).memory_ids[0]
+    """A memory superseded long ago and unread since: what the sweep retires."""
+    new = store(db, content="new news", tenant_id=tenant, agent_id="a", turn_index=0)
+    key = store(db, content="old news", tenant_id=tenant, agent_id="a", turn_index=1).memory_ids[0]
     long_ago = (datetime.now(UTC) - timedelta(days=500)).isoformat()
-    db.collection("memories").update({"_key": key, "accessed_at": long_ago})
+    db.collection("memories").update({"_key": key, "accessed_at": long_ago,
+                                      "superseded_by": new.memory_ids[0],
+                                      "superseded_at": long_ago})
     return key
 
 
@@ -49,10 +53,14 @@ def test_decay_dry_run_changes_nothing(api: TestClient, db: StandardDatabase) ->
     assert not _retired(db, key)
 
 
-def test_decay_ignores_a_floor_sent_by_the_caller(api: TestClient, db: StandardDatabase) -> None:
-    key = store(db, content="fresh", tenant_id="dk4", agent_id="a", turn_index=0).memory_ids[0]
+def test_decay_ignores_a_period_sent_by_the_caller(
+    api: TestClient, db: StandardDatabase
+) -> None:
+    new = store(db, content="fresh", tenant_id="dk4", agent_id="a", turn_index=0).memory_ids[0]
+    key = store(db, content="stale", tenant_id="dk4", agent_id="a", turn_index=1).memory_ids[0]
+    db.collection("memories").update({"_key": key, "superseded_by": new})
 
-    assert _decay(api, "dk4", floor=1.0, lambda_per_day=99).json()["decayed"] == 0
+    assert _decay(api, "dk4", after_days=0).json()["decayed"] == 0
     assert not _retired(db, key)
 
 
