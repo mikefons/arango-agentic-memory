@@ -58,14 +58,17 @@ def test_working_memory_cannot_be_pinned(db: StandardDatabase) -> None:
               pin=True)
 
 
-def test_decay_sweep_never_retires_a_pinned_memory(db: StandardDatabase) -> None:
+def test_decay_sweep_never_retires_a_pinned_memory(
+    db: StandardDatabase, mark_superseded: Callable[..., None]
+) -> None:
     ctx = {"tenant_id": "t_pin_sweep", "agent_id": "a"}
-    kept = store(db, content="golf kept", turn_index=0, pin=True, **ctx).memory_ids[0]
-    dropped = store(db, content="golf dropped", turn_index=1, **ctx).memory_ids[0]
-    _age(db, kept, 500)
-    _age(db, dropped, 500)
+    successor = store(db, content="golf current", turn_index=0, **ctx).memory_ids[0]
+    kept = store(db, content="golf kept", turn_index=1, pin=True, **ctx).memory_ids[0]
+    dropped = store(db, content="golf dropped", turn_index=2, **ctx).memory_ids[0]
+    mark_superseded(db, kept, successor, days_ago=500)
+    mark_superseded(db, dropped, successor, days_ago=500)
 
-    assert decay_sweep(db, lambda_per_day=0.02, floor=0.1, tenant_id="t_pin_sweep") == 1
+    assert decay_sweep(db, after_days=180, tenant_id="t_pin_sweep") == 1
     assert db.collection("memories").get(kept)["invalid_at"] is None
     assert db.collection("memories").get(dropped)["invalid_at"] is not None
 
@@ -142,8 +145,6 @@ def test_pinning_past_the_cap_unpins_the_oldest(
 
     released = mems.get(keys[1])
     assert released["pinned_at"] is None
-    # Its decay clock restarts at release, so the sweep doesn't retire it right away.
-    assert decay_sweep(db, lambda_per_day=0.02, floor=0.1, tenant_id="t_pin_cap") == 0
 
     # The cap is per agent: another agent's pins don't count.
     other = store(db, content="kilo other", tenant_id="t_pin_cap", agent_id="b", pin=True)

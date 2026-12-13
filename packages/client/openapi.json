@@ -1161,7 +1161,7 @@
     },
     "/v1/decay": {
       "post": {
-        "description": "Soft-deprecate the tenant's faded episodic memories (\u00a711) \u2014 write-only.\n\nThe decay rate and floor are server settings: a caller cannot choose them.",
+        "description": "Retire the tenant's superseded memories that nobody has read since (\u00a711) \u2014 write-only.\n\nThe unread period is a server setting: a caller cannot choose it.",
         "operationId": "decay_endpoint_v1_decay_post",
         "requestBody": {
           "content": {

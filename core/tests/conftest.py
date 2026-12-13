@@ -140,3 +140,18 @@ def wait_for_searchable() -> Callable[..., RetrieveResult]:
         return result
 
     return _wait
+
+
+@pytest.fixture
+def mark_superseded() -> Callable[..., None]:
+    """Link `old` to its successor `new` as GX-2 supersession would, with both the supersession
+    and `old`'s last read `days_ago` in the past (the decay sweep's inputs)."""
+    from datetime import UTC, datetime, timedelta
+
+    def _mark(database: StandardDatabase, old: str, new: str, *, days_ago: float) -> None:
+        then = (datetime.now(UTC) - timedelta(days=days_ago)).isoformat()
+        database.collection("memories").update({
+            "_key": old, "superseded_by": new, "superseded_at": then, "accessed_at": then,
+        })
+
+    return _mark

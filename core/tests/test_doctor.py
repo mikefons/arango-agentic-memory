@@ -88,11 +88,16 @@ def test_old_queued_write_warns(db: StandardDatabase, settings: Settings) -> Non
 
 
 def test_decay_backlog_warns(db: StandardDatabase, settings: Settings) -> None:
-    store(db, content="An old fact nobody read again", tenant_id="doc_decay", agent_id="a")
-    db.aql.execute("FOR m IN memories FILTER m.tenant_id == 'doc_decay' "
-                   "UPDATE m WITH { accessed_at: '2000-01-01T00:00:00+00:00' } IN memories")
+    new = store(db, content="The current fact", tenant_id="doc_decay", agent_id="a",
+                turn_index=0).memory_ids[0]
+    store(db, content="An old fact nobody read again", tenant_id="doc_decay", agent_id="a",
+          turn_index=1)
+    db.aql.execute("FOR m IN memories FILTER m.tenant_id == 'doc_decay' AND m._key != @new "
+                   "UPDATE m WITH { accessed_at: '2000-01-01T00:00:00+00:00', superseded_by: @new,"
+                   " superseded_at: '2000-01-01T00:00:00+00:00' } IN memories",
+                   bind_vars={"new": new})
     decay = _by_name(run_checks(db, embedder=_embedder(settings), cfg=settings))["decay"]
-    assert decay.status == "warn" and "past the decay floor" in decay.detail
+    assert decay.status == "warn" and "superseded and due to retire" in decay.detail
     live = db.aql.execute("RETURN COUNT(FOR m IN memories FILTER m.tenant_id == 'doc_decay' "
                           "AND m.invalid_at == null RETURN 1)")
     assert next(live) >= 1  # a dry run: nothing retired

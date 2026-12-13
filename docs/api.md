@@ -412,8 +412,9 @@ conflicts → supersede (better-attested survives), distill summaries; circuit b
 
 #### `POST /v1/decay` · *write*
 Run the decay sweep (§11) for the caller's tenant: soft-deprecate (never delete) episodic
-memories whose effective strength is below `DECAY_FLOOR`. The rate and floor are server
-settings. `dry_run` counts what would be retired and changes nothing. A key bound to agents
+memories that a newer statement superseded (§12, GX-2, opt-in via `FACT_SUPERSESSION`) and that
+nobody has read for `SWEEP_SUPERSEDED_AFTER_DAYS` (180) since. Age alone never retires a memory,
+so with supersession off nothing is retired. The period is a server setting. `dry_run` counts what would be retired and changes nothing. A key bound to agents
 needs `consolidate` scope.
 ```jsonc
 { "dry_run": true, "ctx": { "tenant_id": "acme", "agent_id": "a", "access_level": "write" } }

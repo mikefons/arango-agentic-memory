@@ -921,9 +921,9 @@ def decay_endpoint(
     _turn: None = Depends(one_at_a_time),
     db: StandardDatabase = Depends(get_db),
 ) -> DecayResponse:
-    """Soft-deprecate the tenant's faded episodic memories (§11) — write-only.
+    """Retire the tenant's superseded memories that nobody has read since (§11) — write-only.
 
-    The decay rate and floor are server settings: a caller cannot choose them.
+    The unread period is a server setting: a caller cannot choose it.
     """
     _authorize(
         request,
@@ -934,8 +934,7 @@ def decay_endpoint(
     )
     decayed = decay_sweep(
         db,
-        lambda_per_day=settings.decay_lambda,
-        floor=settings.decay_floor,
+        after_days=settings.sweep_superseded_after_days,
         tenant_id=req.ctx.tenant_id,
         dry_run=req.dry_run,
     )
