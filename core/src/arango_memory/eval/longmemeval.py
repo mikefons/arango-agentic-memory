@@ -88,6 +88,13 @@ _JUDGE_SYSTEMS = {
         " Do not penalize off-by-one errors in a number of days, weeks or months: 19 days when "
         "the gold answer is 18 is still correct."
     ),
+    # LoCoMo's time category: gold dates are prose ("7 May 2023", "the week before 9 June 2023")
+    # while memory context shows ISO dates, so the answer may name the same day another way.
+    "temporal": _JUDGE_BASE + (
+        " A date written another way is the same date: 2023-05-07 equals 7 May 2023. A relative "
+        "gold answer such as 'the week before 9 June 2023' is matched by the date or span it "
+        "denotes."
+    ),
     "knowledge-update": (
         "You grade a model's answer to a question against the gold answer. It is correct if it "
         "contains the gold answer. An answer that also mentions earlier information is still "

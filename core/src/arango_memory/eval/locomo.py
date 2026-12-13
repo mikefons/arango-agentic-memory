@@ -86,6 +86,8 @@ class QuestionScore:
     category: str | None = None
     tokens_injected: int = 0
     recall_fraction: float = 0.0  # fraction of the support set retrieved (BX-1)
+    correct: bool | None = None  # LLM-judged answer correctness; None when not judged
+    answer: str = ""
 
 
 @dataclass
@@ -172,8 +174,14 @@ def run_eval(
     rerank: bool = False,
     consistency_attempts: int = 30,
     consistency_delay: float = 0.25,
+    judge: bool = False,
+    event_times: bool = True,
 ) -> EvalResult:
-    """Ingest a sample's sessions (tenant = sample_id), then score its QA pairs."""
+    """Ingest a sample's sessions (tenant = sample_id), then score its QA pairs.
+
+    `judge=True` also grades each generated answer with the LongMemEval LLM judge (same
+    generator), since token-F1 scores a right date written another way as wrong.
+    `event_times=False` stores the turns without their session dates, the baseline arm."""
     turn_index = 0
     for session in sample.sessions:
         for turn in session:
@@ -183,7 +191,7 @@ def run_eval(
                 tenant_id=sample.sample_id,
                 agent_id=agent_id,
                 turn_index=turn_index,
-                event_time=turn.event_time,
+                event_time=turn.event_time if event_times else None,
             )
             turn_index += 1
 
@@ -195,6 +203,10 @@ def run_eval(
     # fall back to the top retrieved turn (a weak proxy — see the module docstring).
     generator = get_generator()
     answer_from_generation = settings.generation_provider != "fake"
+    if judge and not answer_from_generation:
+        raise ValueError("judging needs a real generator (GENERATION_PROVIDER=anthropic)")
+    if judge:
+        from .longmemeval import judge_correct  # longmemeval imports this module
 
     result = EvalResult(sample_id=sample.sample_id, k=k)
     for qa in sample.qa:
@@ -213,6 +225,11 @@ def run_eval(
             predicted = _answer(qa.question, retrieved.context, generator)
         else:
             predicted = hit_texts[0] if hit_texts else ""
+        correct = (
+            judge_correct(qa.question, qa.answer, predicted, judge=generator,
+                          category=qa.category)
+            if judge else None
+        )
         support = qa.support()
         fraction = _recall_fraction(hit_texts, support)
         result.questions.append(
@@ -224,6 +241,8 @@ def run_eval(
                 category=qa.category,
                 tokens_injected=retrieved.tokens_injected,
                 recall_fraction=fraction,
+                correct=correct,
+                answer=predicted,
             )
         )
     return result

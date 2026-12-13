@@ -6,7 +6,8 @@ them to the §23 targets. The real LoCoMo dataset is a manual/nightly BYO run
 
 Covers Recall@k (deterministic), token-F1 (of the generated answer vs gold when a
 real generator is configured; a retrieved-turn proxy otherwise — see `locomo`),
-Deducible/per-category, and tokens-injected. Hallucination Rate and Noise
+Deducible/per-category, tokens-injected, and with `--judge` LLM-judged answer accuracy
+(token-F1 marks a right date in another format wrong). Hallucination Rate and Noise
 Reduction Rate need an LLM judge (the full agent loop) — a separate harness, out
 of scope here.
 
@@ -17,9 +18,11 @@ CLI: `python -m arango_memory.eval.benchmark <dataset.json> [--mode] [--k]`
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 from arango.database import StandardDatabase
 
@@ -45,6 +48,7 @@ class BenchmarkReport:
     mean_f1: float
     mean_tokens: float
     mean_recall_fraction: float = 0.0  # graded multi-evidence recall (BX-1)
+    accuracy: float | None = None  # LLM-judged; None unless the run was judged
     per_category: dict[str, dict[str, float]] = field(default_factory=dict)
     latency_ms: dict[str, dict[str, float]] = field(default_factory=dict)
     passed: bool = False
@@ -79,11 +83,15 @@ def run_benchmark(
     k: int = 10,
     rerank: bool = False,
     progress: bool = False,
+    judge: bool = False,
+    event_times: bool = True,
+    scores_out: Path | None = None,
 ) -> BenchmarkReport:
     """Run every sample, aggregate to overall + per-category metrics vs §23 targets.
 
     `progress=True` prints a per-sample line to stderr (the run is otherwise silent
-    for minutes on real data) — stdout stays clean for the final report.
+    for minutes on real data) — stdout stays clean for the final report. `scores_out` writes
+    one JSON line per question, so two runs can be paired question by question.
     """
     latency.clear()  # capture only this run's retrieval latency (§23)
     scores: list[QuestionScore] = []
@@ -96,8 +104,13 @@ def run_benchmark(
                 f"scoring {len(sample.qa)} questions…",
                 file=sys.stderr, flush=True,
             )
-        result = run_eval(db, sample, mode=mode, k=k, rerank=rerank)
+        result = run_eval(db, sample, mode=mode, k=k, rerank=rerank, judge=judge,
+                          event_times=event_times)
         scores.extend(result.questions)
+        if scores_out is not None:
+            with scores_out.open("a") as out:
+                for q in result.questions:
+                    out.write(json.dumps({"sample_id": sample.sample_id, **asdict(q)}) + "\n")
         if progress:
             print(
                 f"[{i}/{total}] {sample.sample_id}: done — "
@@ -109,6 +122,8 @@ def run_benchmark(
     recall_fraction = _aggregate(scores, "recall_fraction")
     mean_f1 = _aggregate(scores, "f1")
     mean_tokens = _aggregate(scores, "tokens_injected")
+    judged = [s for s in scores if s.correct is not None]
+    accuracy = _aggregate(judged, "correct") if judged else None
 
     per_category: dict[str, dict[str, float]] = {}
     for category in sorted({s.category for s in scores if s.category}):
@@ -119,6 +134,10 @@ def run_benchmark(
             "mean_f1": _aggregate(bucket, "f1"),
             "n": float(len(bucket)),
         }
+        if accuracy is not None:
+            per_category[category]["accuracy"] = _aggregate(
+                [s for s in bucket if s.correct is not None], "correct"
+            )
 
     passed, failures = _evaluate_targets(recall, mean_f1, mean_tokens)
     return BenchmarkReport(
@@ -127,6 +146,7 @@ def run_benchmark(
         mean_f1=mean_f1,
         mean_tokens=mean_tokens,
         mean_recall_fraction=recall_fraction,
+        accuracy=accuracy,
         per_category=per_category,
         latency_ms=latency.snapshot(),
         passed=passed,
@@ -142,10 +162,13 @@ def _format(report: BenchmarkReport) -> str:
         f"token-F1:      {report.mean_f1:.3f}  (target ≥ {F1_MIN})",
         f"tokens/turn:   {report.mean_tokens:.0f}  (target ≤ {TOKENS_MAX})",
     ]
+    if report.accuracy is not None:
+        lines.append(f"accuracy:      {report.accuracy:.3f}  (LLM-judged)")
     for category, m in report.per_category.items():
+        acc = f" acc={m['accuracy']:.3f}" if "accuracy" in m else ""
         lines.append(
             f"  [{category}] recall={m['recall_at_k']:.3f} frac={m['recall_fraction']:.3f} "
-            f"f1={m['mean_f1']:.3f} n={m['n']:.0f}"
+            f"f1={m['mean_f1']:.3f}{acc} n={m['n']:.0f}"
         )
     if report.latency_ms:
         lines.append("latency (ms, informational):")
@@ -170,6 +193,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--rerank", action="store_true",
                         help="cross-encoder rerank the fused pool (RQ-2b; needs a reranker "
                              "provider — set RERANKER_PROVIDER=local + the 'rerank' extra)")
+    parser.add_argument("--judge", action="store_true",
+                        help="LLM-judge each generated answer (needs a real generator)")
+    parser.add_argument("--no-event-times", action="store_true",
+                        help="store turns without their session dates (the baseline arm)")
+    parser.add_argument("--scores-out", type=Path,
+                        help="append one JSON line per question here, for pairing runs")
     return parser
 
 
@@ -181,7 +210,9 @@ def main(argv: list[str] | None = None) -> int:
     db = ArangoMemoryClient().connect()
     ensure_schema(db)
     report = run_benchmark(
-        db, load_dataset(args.dataset), mode=args.mode, k=args.k, rerank=args.rerank, progress=True
+        db, load_dataset(args.dataset), mode=args.mode, k=args.k, rerank=args.rerank,
+        progress=True, judge=args.judge, event_times=not args.no_event_times,
+        scores_out=args.scores_out,
     )
     print(_format(report))
     return 0 if report.passed else 1
