@@ -12,6 +12,13 @@ repository.
 
 ## [Unreleased]
 
+### Added
+
+- **The LoCoMo harness can judge answers.** `--judge` grades each generated answer with the
+  LongMemEval LLM judge and reports accuracy beside token-F1, which scores a right date in
+  another format as wrong. `--no-event-times` stores turns undated (a baseline for measuring
+  dates) and `--scores-out` writes per-question results for pairing two runs.
+
 ### Changed
 
 - **Stored `event_time` values are always ISO 8601.** The HTTP API and MCP already required ISO,

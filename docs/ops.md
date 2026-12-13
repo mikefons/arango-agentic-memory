@@ -528,6 +528,18 @@ RERANKER_PROVIDER=local make benchmark DATASET=musique.json MODE=lite RERANK=--r
 Compare `recall-frac` / all-hops `Recall@k` against the un-reranked baseline on the same
 dataset (the reranker is CPU-heavy — expect higher latency; it's off the lite hot path).
 
+**Judged LoCoMo answers.** Token-F1 scores a right date written another way as wrong (context
+shows `2023-05-07`, LoCoMo's gold says `7 May 2023`). With a real generator
+(`GENERATION_PROVIDER=anthropic`), `--judge` also grades each answer with the LongMemEval judge
+and reports accuracy overall and per category. To measure what session dates are worth, run it
+twice, once with `--no-event-times` (turns stored undated), each with `--scores-out <file>.jsonl`
+to pair the two runs question by question:
+
+```
+python -m arango_memory.eval.benchmark locomo.json --rerank --judge --scores-out dated.jsonl
+python -m arango_memory.eval.benchmark locomo.json --rerank --judge --no-event-times --scores-out undated.jsonl
+```
+
 ### Running the LongMemEval benchmark (LME-1, §23)
 
 Where LoCoMo/MuSiQue score *retrieval* recall, LongMemEval scores **end-to-end answer

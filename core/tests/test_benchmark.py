@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -75,3 +76,68 @@ def test_cli_parser() -> None:
 def test_cli_parser_accepts_multihop_mode() -> None:
     args = _build_parser().parse_args(["data.json", "--mode", "multihop"])
     assert args.mode == "multihop"
+
+
+def _dated_sample() -> Sample:
+    return Sample(
+        sample_id="bench_judge",
+        sessions=[[Turn(speaker="User", text="Alice adopted a dog named Rex.",
+                        event_time="2023-05-07T13:00:00")]],
+        qa=[QA(question="When did Alice adopt Rex?", answer="7 May 2023",
+               gold_fact="adopted a dog named Rex", category="temporal")],
+    )
+
+
+def test_judge_scores_a_right_date_that_f1_misses(
+    db: StandardDatabase, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import arango_memory.eval.locomo as locomo
+    from arango_memory.generation import FakeGenerator
+
+    prompts: list[str] = []
+
+    def handler(prompt: str, system: str | None) -> str:
+        prompts.append(prompt)
+        if system and "grade" in system:
+            assert "2023-05-07 equals 7 May 2023" in system  # LoCoMo's temporal rule
+            return "CORRECT"
+        return "2023-05-07"
+
+    monkeypatch.setattr(locomo.settings, "generation_provider", "anthropic")
+    monkeypatch.setattr(locomo, "get_generator", lambda: FakeGenerator(handler=handler))
+    out = tmp_path / "scores.jsonl"
+    report = run_benchmark(db, [_dated_sample()], k=10, judge=True, scores_out=out)
+
+    assert report.mean_f1 < 0.5           # ISO vs "7 May 2023" share only "2023"
+    assert report.accuracy == 1.0         # …but the judge sees the same day
+    assert report.per_category["temporal"]["accuracy"] == 1.0
+    assert "[2023-05-07 (Sun) 13:00]" in prompts[0]  # the answerer saw the date
+    row = json.loads(out.read_text())
+    assert row["sample_id"] == "bench_judge" and row["correct"] is True
+    assert row["answer"] == "2023-05-07"
+
+
+def test_no_event_times_stores_turns_undated(
+    db: StandardDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import arango_memory.eval.locomo as locomo
+    from arango_memory.generation import FakeGenerator
+
+    prompts: list[str] = []
+    monkeypatch.setattr(locomo.settings, "generation_provider", "anthropic")
+    monkeypatch.setattr(locomo, "get_generator", lambda: FakeGenerator(
+        handler=lambda prompt, system: prompts.append(prompt) or "unknown"))
+    report = run_benchmark(db, [_dated_sample()], k=10, event_times=False)
+    assert report.accuracy is None        # not judged
+    assert "2023" not in prompts[0]
+
+
+def test_judge_needs_a_real_generator(db: StandardDatabase) -> None:
+    with pytest.raises(ValueError, match="real generator"):
+        run_benchmark(db, [_dated_sample()], k=10, judge=True)
+
+
+def test_cli_parser_run_flags() -> None:
+    args = _build_parser().parse_args(
+        ["data.json", "--judge", "--no-event-times", "--scores-out", "s.jsonl"])
+    assert args.judge and args.no_event_times and args.scores_out == Path("s.jsonl")
