@@ -21,6 +21,9 @@ repository.
   invalidates the observations that cite it. Not yet measured; see DESIGN §13.
 - **The LongMemEval harness can write observations.** `--observations` runs the pass per question
   after ingest, and `--observations-out` dumps each observation with its evidence for review.
+- **Observations read the user's own turns by role.** The user subject was chosen by first-person
+  wording, which let assistant replies in. Where a turn's role is recorded (`message_type`), it
+  now decides; the LongMemEval harness records each turn's speaker.
 
 ## [0.10.0] — 2026-12-13
 

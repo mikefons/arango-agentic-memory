@@ -690,8 +690,9 @@ aisle seats"), a dated list ("the user went to 3 concerts in 2023: …") and a c
 user moved from Boston to Denver in May 2023"). The pass is `lifecycle/observations.py`, run by
 Dream State when `OBSERVATIONS=true`:
 
-- **Subjects.** An agent's new memories are grouped by subject: `user` (first-person turns)
-  and each entity with at least `CONSOLIDATION_MENTION_THRESHOLD` mentions. One LLM call per
+- **Subjects.** An agent's new memories are grouped by subject: `user` (the user's own turns:
+  by the episode's recorded role, `user`/`human`, or by first-person wording where no role was
+  recorded) and each entity with at least `CONSOLIDATION_MENTION_THRESHOLD` mentions. One LLM call per
   subject and batch (`OBSERVATIONS_BATCH`, 30 memories). The prompt shows the subject's current
   observations nearest the new memories by embedding (`OBSERVATIONS_MAX_CURRENT`, 10) and
   the new memories, numbered and dated. It asks for every fact the user states about their own

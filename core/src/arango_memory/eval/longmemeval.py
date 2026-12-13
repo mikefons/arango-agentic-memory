@@ -297,7 +297,7 @@ def _ingest_sample(
     turns = [(s, t) for s, session in enumerate(sample.sessions) for t in session]
     items = [
         StoreItem(content=f"{turn.speaker}: {turn.text}", turn_index=i, session_id=f"s{s}",
-                  event_time=turn.event_time)
+                  event_time=turn.event_time, message_type=turn.speaker)
         for i, (s, turn) in enumerate(turns)
     ]
     if items:
