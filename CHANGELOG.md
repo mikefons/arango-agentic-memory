@@ -12,6 +12,8 @@ repository.
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-13
+
 ### Added
 
 - **The LoCoMo harness can judge answers.** `--judge` grades each generated answer with the
@@ -33,7 +35,9 @@ repository.
 
 - **LoCoMo runs now carry session dates.** The converter dropped `session_N_date_time`, so no
   LoCoMo memory had a date and "when did…" questions couldn't be answered from context. Each turn
-  now gets its session's date as `event_time`, and the LoCoMo harness stores it.
+  now gets its session's date as `event_time`, and the LoCoMo harness stores it. Over three paired
+  passes, judged accuracy rose from 0.331 to 0.470 overall and from 0.021 to 0.450 on temporal
+  questions (DESIGN.md, "LoCoMo: what session dates are worth").
 
 ## [0.9.0] — 2026-12-13
 
@@ -872,6 +876,7 @@ The core image is published for `linux/amd64` and `linux/arm64`.
 - **`core/.dockerignore`** keeps `.env`, benchmark data, and caches out of the Docker build context, so
   a future broad `COPY` can't bake secrets into a published image.
 
+[0.10.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.10.0
 [0.9.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.9.0
 [0.8.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.8.0
 [0.7.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.7.0
