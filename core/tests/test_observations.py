@@ -219,3 +219,21 @@ def test_dream_runs_observations_only_when_enabled(
     assert run_dream_state(db, tenant_id=t, generator=gen).observations == 0
     monkeypatch.setattr(settings, "observations", True)
     assert run_dream_state(db, tenant_id=t, generator=gen).observations == 1
+
+
+def test_shows_the_current_observations_nearest_the_new_memories(
+    db: StandardDatabase, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    t = "t_obs11"
+    _put(db, t, "my garden has roses", "2023-01-01")
+    texts = ["the user likes chess", "my bike needs a new chain", "the user owns a red kayak"]
+    gen, _ = _gen(lambda p: _reply(*({"text": x, "evidence": [1]} for x in texts)))
+    run_observations(db, tenant_id=t, generator=gen, mention_threshold=NO_ENTITIES)
+    assert len(_observations(db, t)) == 3
+
+    # Fake embeddings only match identical text: the new memory repeats one observation.
+    monkeypatch.setattr(settings, "observations_max_current", 1)
+    _put(db, t, "my bike needs a new chain", "2023-02-01")
+    gen, prompts = _gen(lambda p: _reply())
+    run_observations(db, tenant_id=t, generator=gen, mention_threshold=NO_ENTITIES)
+    assert "O1. my bike needs a new chain" in prompts[0] and "O2." not in prompts[0]

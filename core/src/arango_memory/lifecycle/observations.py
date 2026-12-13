@@ -45,15 +45,19 @@ USER_SUBJECT = "user"
 
 _SYSTEM = (
     "You maintain observations about a subject from an assistant's memory of its conversations "
-    "with a user. An observation is a durable statement that combines what the memories show: "
-    "a preference or habit, a list or count of things with their dates (\"the user went to 3 "
-    "concerts in 2023: A on 2023-03-01, B on …\"), or a change (\"the user moved from Boston to "
-    "Denver in May 2023\"). Use only what the memories state; give dates as YYYY-MM-DD where "
-    "known. Skip small talk, requests and one-off details that combine with nothing. To update a "
-    "current observation, write the full new version and set `replaces` to its label. Reply "
-    "with JSON only: {\"observations\": [{\"text\": \"…\", \"evidence\": [memory numbers], "
-    "\"replaces\": \"O1\" or null}]}. Every observation must cite the numbered memories it "
-    "rests on. Reply {\"observations\": []} if there is nothing to add or change."
+    "with a user. Later, questions will ask about the user's life across many conversations: "
+    "how many of something, what they still have to do, what changed, what they prefer. Record "
+    "every fact the user states about their own life, including passing remarks: possessions, "
+    "purchases, errands and pending tasks, events attended, people, plans, "
+    "routines, preferences and changes. Group related facts into one observation per kind, "
+    "each item with its date (\"things the user still has to collect: a repaired watch "
+    "(dropped off 2023-03-02), a library hold (ready 2023-03-09)\"). When a current "
+    "observation is about the same kind of thing, extend it: write the full new version and set "
+    "`replaces` to its label. Use only what the memories state; give dates as YYYY-MM-DD. What "
+    "the assistant said matters only where the user took it up. Reply with JSON only: "
+    "{\"observations\": [{\"text\": \"…\", \"evidence\": [memory numbers], \"replaces\": "
+    "\"O1\" or null}]}. Every observation must cite the numbered memories it rests on. Reply "
+    "{\"observations\": []} if there is nothing to add or change."
 )
 _MAX_TOKENS = 2048
 _MAX_CHARS = 1500  # per memory in the prompt; long turns would dominate a call
@@ -67,7 +71,7 @@ FOR m IN memories
      AND m.kind != "observation" AND m.observed_at == null
   SORT NOT_NULL(m.event_time, m.created_at), m.turn_index
   RETURN { key: m._key, text: m.text, agent_id: m.agent_id, event_time: m.event_time,
-           created_at: m.created_at }
+           created_at: m.created_at, embedding: m.embedding }
 """
 
 _SUBJECT_ENTITIES = """
@@ -77,15 +81,17 @@ FOR k IN @keys
     RETURN { memory: k, entity: e._key, name: e.name }
 """
 
+# All of a subject's current observations (bounded); `_relevant` picks the ones shown.
 _CURRENT = """
 FOR o IN memories
   FILTER o.tenant_id == @tenant_id AND o.agent_id == @agent_id AND o.kind == "observation"
      AND o.subject == @subject AND o.invalid_at == null
   SORT o.proof_count DESC, o.created_at DESC
-  LIMIT @limit
-  RETURN { key: o._key, text: o.text, evidence: o.evidence,
+  LIMIT @pool
+  RETURN { key: o._key, text: o.text, evidence: o.evidence, embedding: o.embedding,
            evidence_from: o.evidence_from, evidence_to: o.evidence_to }
 """
+_CURRENT_POOL = 1000
 
 _MARK_OBSERVED = """
 FOR k IN @keys
@@ -159,6 +165,29 @@ def _parse(reply: str, n_memories: int, n_current: int) -> list[_Item] | None:
         replaces = label if valid else None
         items.append(_Item(text.strip(), evidence, replaces))
     return items
+
+
+def _relevant(
+    current: list[dict[str, Any]], batch: list[dict[str, Any]], limit: int,
+) -> list[dict[str, Any]]:
+    """The `limit` current observations nearest to any memory in the batch (cosine), so the
+    model sees the ones it may need to refine. A subject collects many observations; showing
+    the best-attested ones instead left the matching one out and produced near-duplicates."""
+    if len(current) <= limit:
+        return current
+    import numpy as np
+
+    obs = [o for o in current if o.get("embedding")]
+    mems = [m["embedding"] for m in batch if m.get("embedding")]
+    if not obs or not mems:
+        return current[:limit]
+    a = np.asarray([o["embedding"] for o in obs], dtype=np.float32)
+    b = np.asarray(mems, dtype=np.float32)
+    a /= np.maximum(np.linalg.norm(a, axis=1, keepdims=True), 1e-12)
+    b /= np.maximum(np.linalg.norm(b, axis=1, keepdims=True), 1e-12)
+    best = (a @ b.T).max(axis=1)
+    order = np.argsort(-best, kind="stable")[:limit]
+    return [obs[int(i)] for i in order]
 
 
 def _obs_key(tenant_id: str, agent_id: str, subject: str, text: str) -> str:
@@ -271,9 +300,11 @@ def run_observations(
                 batch = members[start:start + size]
                 current_bind: dict[str, Any] = {
                     "tenant_id": tenant_id, "agent_id": agent_id, "subject": subject,
-                    "limit": settings.observations_max_current,
+                    "pool": _CURRENT_POOL,
                 }
-                current = list(cast(Cursor, db.aql.execute(_CURRENT, bind_vars=current_bind)))
+                current = _relevant(
+                    list(cast(Cursor, db.aql.execute(_CURRENT, bind_vars=current_bind))),
+                    batch, settings.observations_max_current)
                 result.calls += 1
                 reply = gen.complete(
                     _prompt(name, current, batch), system=_SYSTEM, max_tokens=_MAX_TOKENS)
