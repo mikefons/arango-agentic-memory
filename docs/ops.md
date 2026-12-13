@@ -533,7 +533,8 @@ shows `2023-05-07`, LoCoMo's gold says `7 May 2023`). With a real generator
 (`GENERATION_PROVIDER=anthropic`), `--judge` also grades each answer with the LongMemEval judge
 and reports accuracy overall and per category. To measure what session dates are worth, run it
 twice, once with `--no-event-times` (turns stored undated), each with `--scores-out <file>.jsonl`
-to pair the two runs question by question:
+to pair the two runs question by question (results of such a run: DESIGN.md, "LoCoMo: what
+session dates are worth"):
 
 ```
 python -m arango_memory.eval.benchmark locomo.json --rerank --judge --scores-out dated.jsonl

@@ -1164,6 +1164,34 @@ reranker (`rerank=true`, RQ-2b) lifts recall **+0.164 (+31%)** and **clears the 
   §23 target assumes local/cached embeddings. The core's own retrieval work is a fraction of
   the wall time. Rerank did not raise latency materially (CPU cross-encoder over the top-N).
 
+### LoCoMo: what session dates are worth (measured 2026-12-13)
+
+Since #424 the LoCoMo converter carries each session's date onto its turns as `event_time`, and the
+assembled context shows it (`- [2023-05-07 (Sun) 13:00] …`). Since #425 the harness grades answers
+with the LongMemEval LLM judge (`--judge`), because token-F1 scores `2023-05-07` against the gold
+`7 May 2023` as mostly wrong. Two arms, each in its own database (the store key ignores
+`event_time`): **dated**, and **undated** (`--no-event-times`). Same stack otherwise: lite + rerank,
+`openai` embeddings, `bge-reranker-base`, Claude Haiku 5.5 as answerer and judge. Three full passes
+per arm on all 10 conversations and **1,531 scored questions**. The table shows judged accuracy as
+the mean of the three passes. The paired columns count the questions where the dated arm was right
+more or less often than the undated arm across the passes; p is a two-sided sign test.
+
+| Category | n | **dated** | undated | dated better / worse | p |
+|---|---|---|---|---|---|
+| **All** | 1531 | **0.470** | 0.331 | 338 / 69 | 1e-43 |
+| temporal | 320 | **0.450** | 0.021 | 172 / 1 | 3e-50 |
+| single-hop | 841 | **0.589** | 0.509 | 133 / 52 | 2e-9 |
+| multi-hop | 281 | **0.250** | 0.221 | 29 / 11 | 0.006 |
+| open-domain | 89 | 0.124 | 0.120 | 4 / 5 | 1.0 |
+
+**Reading the run.**
+- **Without dates, "when" questions are nearly unanswerable** (2%). With them, 45% are right.
+- **Dates help beyond temporal questions.** Single-hop and multi-hop also gain, likely because a
+  date tells apart similar events from different sessions. Open-domain is flat.
+- **The passes agree.** Every category stays within about ±1.5 points across passes.
+- **Token-F1 understates the gain.** Temporal F1 is 0.291 against 0.450 judged accuracy, and overall
+  F1 is 0.431 dated vs 0.344 undated. The judge, not F1, is the decision metric for answers here.
+
 ### LongMemEval — end-to-end answer accuracy (LME-1)
 
 `benchmark.py` scores *retrieval* (Recall@k) on LoCoMo/MuSiQue. **LongMemEval** adds the axis
