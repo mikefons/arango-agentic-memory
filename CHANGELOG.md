@@ -12,6 +12,8 @@ repository.
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-13
+
 ### Changed
 
 - Retrieval recency is now bounded. Ranking scaled every memory by `exp(-λ · days since last
@@ -847,6 +849,7 @@ The core image is published for `linux/amd64` and `linux/arm64`.
 - **`core/.dockerignore`** keeps `.env`, benchmark data, and caches out of the Docker build context, so
   a future broad `COPY` can't bake secrets into a published image.
 
+[0.9.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.9.0
 [0.8.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.8.0
 [0.7.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.7.0
 [0.6.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.6.0
