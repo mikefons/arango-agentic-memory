@@ -19,6 +19,8 @@ repository.
   observation cites its evidence (`evidence` edges, `proof_count`), can be refined (the old
   version is kept but hidden), and is retrieved like any memory. Forgetting a memory
   invalidates the observations that cite it. Not yet measured; see DESIGN §13.
+- **The LongMemEval harness can write observations.** `--observations` runs the pass per question
+  after ingest, and `--observations-out` dumps each observation with its evidence for review.
 
 ## [0.10.0] — 2026-12-13
 

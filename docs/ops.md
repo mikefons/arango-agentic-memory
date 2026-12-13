@@ -600,6 +600,11 @@ disjoint dev/test splits, e.g. tune on `--types knowledge-update --limit 26` and
 To repeat only the answer step, use **`--answer-only`** with the same `ARANGO_DB`. It skips ingest
 and Dream and reuses what the earlier run stored, so repeated passes measure answerer and judge
 noise cheaply. Give each pass its own `--checkpoint`.
+**`--observations`** writes observations (DESIGN §13) for each question after ingest and Dream:
+one LLM call per subject and batch of new memories. Without `--extract` only the user subject
+has memories. **`--observations-out obs.jsonl`** dumps every observation with the text of its
+evidence, for spot checks. Ingest once with `--observations` and repeat answers with
+`--answer-only`, which can't be combined with it.
 For long runs pass **`--checkpoint scores.jsonl`**: each question's scores are appended as it
 finishes, and **`--resume`** (same `ARANGO_DB`) skips scored questions and purges + redoes any
 interrupted one — a DB outage an hour in costs one question, not the run. Keep checkpoints out
