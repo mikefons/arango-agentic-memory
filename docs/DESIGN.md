@@ -693,7 +693,9 @@ Dream State when `OBSERVATIONS=true`:
 - **Subjects.** An agent's new memories are grouped by subject: `user` (first-person turns)
   and each entity with at least `CONSOLIDATION_MENTION_THRESHOLD` mentions. One LLM call per
   subject and batch (`OBSERVATIONS_BATCH`, 30 memories). The prompt shows the subject's current
-  observations (`OBSERVATIONS_MAX_CURRENT`, 10) and the new memories, numbered and dated.
+  observations nearest the new memories by embedding (`OBSERVATIONS_MAX_CURRENT`, 10) and
+  the new memories, numbered and dated. It asks for every fact the user states about their own
+  life, passing remarks included, grouped into one observation per kind.
 - **Evidence.** The reply is JSON; every observation must cite memory numbers, and an item with
   no valid citation is dropped. The observation is a `memories` document with `type: semantic`,
   `kind: observation`, `subject`, `evidence` (keys), `proof_count`, `evidence_from` /
