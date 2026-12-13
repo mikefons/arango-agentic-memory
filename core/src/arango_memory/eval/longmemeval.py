@@ -46,6 +46,7 @@ from ..config import settings
 from ..generation import Generator, get_generator
 from ..ingest.store import StoreItem, store_many
 from ..lifecycle.dream import run_dream_state
+from ..lifecycle.observations import run_observations
 from ..retrieve.search import _event_sort_key, force_view_sync, retrieve
 from ..schema.collections import ensure_schema
 from ..security.forget import purge
@@ -320,6 +321,7 @@ def _process_sample(
     judge_answers: bool = True,
     dream: bool = False,
     answer_only: bool = False,
+    observations: bool = False,
 ) -> list[LongMemScore]:
     """Ingest one question's history ONCE, then retrieve (+ answer + judge) each QA under every
     rerank-scoring variant. Self-contained on the given `db` and the question's own tenant
@@ -331,12 +333,16 @@ def _process_sample(
     replay guard). The default `("",)` is the single legacy configuration.
 
     `dream=True` runs one Dream State pass after ingest (with `gen`), so entities carry the
-    summaries a `+entities` variant appends. `answer_only=True` skips both and reads the
-    question's tenant as an earlier run left it."""
+    summaries a `+entities` variant appends. `observations=True` then writes observations (with
+    `gen`; user subject only unless `extract` built entities). `answer_only=True` skips all of
+    these and reads the question's tenant as an earlier run left it."""
     if not answer_only:
         _ingest_sample(db, sample, agent_id, extract=extract)
         if dream:
             run_dream_state(db, tenant_id=sample.sample_id, generator=gen)
+        if observations:  # incremental: a no-op for anything Dream already observed
+            run_observations(db, tenant_id=sample.sample_id, generator=gen)
+            force_view_sync(db, sample.sample_id)
     out: list[LongMemScore] = []
     for qa in sample.qa:
         for variant in variants:
@@ -414,6 +420,7 @@ def run_longmemeval(
     progress: bool = False,
     dream: bool = False,
     answer_only: bool = False,
+    observations: bool = False,
 ) -> LongMemReport:
     """Ingest each question's history, answer from memory, judge accuracy; aggregate.
 
@@ -451,9 +458,10 @@ def run_longmemeval(
     call."""
     gen = generator or get_generator()
     jdg = judge or gen
-    if answer_only and (dream or extract or resume):
+    if answer_only and (dream or extract or resume or observations):
         raise ValueError("answer_only reuses an earlier ingest + Dream pass — it can't be "
-                         "combined with dream, extract or resume (which would re-ingest)")
+                         "combined with dream, extract, observations or resume (which would "
+                         "re-ingest)")
     if dream and not extract:
         raise ValueError("dream=True needs extract=True — Dream State summarizes graph entities")
     if answer_only:
@@ -505,7 +513,7 @@ def run_longmemeval(
             conn, sample, gen=gen, jdg=jdg, agent_id=agent_id, mode=mode, k=k,
             rerank=rerank, extract=extract, max_memory_tokens=max_memory_tokens,
             variants=variants, judge_answers=judge_answers,
-            dream=dream, answer_only=answer_only,
+            dream=dream, answer_only=answer_only, observations=observations,
         )
 
     def _done(done: int, sample: Sample, scores: list[LongMemScore]) -> None:
@@ -754,8 +762,36 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--answer-only", action="store_true",
                         help="reuse the ingest + Dream pass an earlier run left in ARANGO_DB: "
                              "only retrieve, answer and judge (repeat passes measure answerer "
-                             "noise). Not with --extract, --dream or --resume")
+                             "noise). Not with --extract, --dream, --observations or --resume")
+    parser.add_argument("--observations", action="store_true",
+                        help="write observations per question after ingest (and Dream): one "
+                             "LLM call per subject and batch of new memories. Without --extract "
+                             "only the user subject has memories")
+    parser.add_argument("--observations-out", default=None,
+                        help="JSONL file: every observation in the run's questions, with the "
+                             "text of its evidence, for spot checks")
     return parser
+
+
+_OBSERVATION_DUMP = """
+FOR o IN memories
+  FILTER o.tenant_id IN @ids AND o.kind == "observation"
+  SORT o.tenant_id, o.subject, o.created_at
+  RETURN { question_id: o.tenant_id, subject: o.subject_name, text: o.text,
+           current: o.invalid_at == null, proof_count: o.proof_count,
+           evidence_from: o.evidence_from, evidence_to: o.evidence_to,
+           evidence: (FOR k IN o.evidence LET m = DOCUMENT(memories, k)
+                      RETURN { event_time: m.event_time, text: m.text }) }
+"""
+
+
+def dump_observations(db: StandardDatabase, question_ids: Sequence[str], path: str | Path) -> int:
+    """Write the observations of these questions (current and replaced) to JSONL; the count."""
+    rows = list(cast(Cursor, db.aql.execute(
+        _OBSERVATION_DUMP, bind_vars={"ids": list(question_ids)})))
+    with Path(path).open("w") as f:
+        f.writelines(json.dumps(row) + "\n" for row in rows)
+    return len(rows)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -768,14 +804,19 @@ def main(argv: list[str] | None = None) -> int:
         [v.strip() for v in args.rerank_scoring.split(",") if v.strip()]
         if args.rerank_scoring else None
     )
+    samples = load_dataset(args.dataset)
     report = run_longmemeval(
-        db, load_dataset(args.dataset), mode=args.mode, k=args.k,
+        db, samples, mode=args.mode, k=args.k,
         max_memory_tokens=args.max_memory_tokens,
         rerank=args.rerank, extract=args.extract, min_accuracy=args.min_accuracy,
         concurrency=args.concurrency, rerank_scorings=scorings,
         judge_answers=not args.retrieval_only, checkpoint=args.checkpoint, resume=args.resume,
         progress=True, dream=args.dream, answer_only=args.answer_only,
+        observations=args.observations,
     )
+    if args.observations_out:
+        n = dump_observations(db, [s.sample_id for s in samples], args.observations_out)
+        print(f"observations: {n} written to {args.observations_out}", file=sys.stderr)
     print(_format(report, gated=args.min_accuracy is not None))
     return 0 if report.passed else 1
 

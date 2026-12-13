@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ from arango_memory.eval.longmemeval import (
     _mcnemar,
     _parse_variant,
     _Variant,
+    dump_observations,
     judge_correct,
     run_longmemeval,
 )
@@ -438,6 +440,35 @@ def test_dream_feeds_the_entities_variant(db: StandardDatabase,
     assert "Sam is the user's friend." in summaries
     with pytest.raises(ValueError, match="needs extract"):
         run_longmemeval(db, [_sam_sample("lme-dream-x")], generator=FakeGenerator(), dream=True)
+
+
+def test_observations_are_written_read_and_dumped(db: StandardDatabase, tmp_path: Path) -> None:
+    contexts: list[str] = []
+
+    def handler(prompt: str, system: str | None) -> str:
+        if prompt.startswith("Subject: the user"):
+            assert "I had pasta for lunch." in prompt
+            return json.dumps({"observations": [
+                {"text": "the user ate pasta in March 2023", "evidence": [1]}]})
+        if "pasta" in prompt:
+            contexts.append(prompt)  # the answerer's prompt carries the retrieved context
+        return "x"
+
+    sample = _sam_sample("lme-obs-sam")
+    sample.qa[0] = QA(question="What did the user eat for lunch?", answer="pasta",
+                      category="multi-session")
+    run_longmemeval(db, [sample], generator=FakeGenerator(handler=handler), k=10,
+                    observations=True)
+    assert any("the user ate pasta in March 2023" in c for c in contexts)
+
+    out = tmp_path / "obs.jsonl"
+    assert dump_observations(db, ["lme-obs-sam"], out) == 1
+    row = json.loads(out.read_text())
+    assert row["subject"] == "the user" and row["current"] and row["proof_count"] == 1
+    assert row["evidence"][0]["text"] == "user: I had pasta for lunch."
+    with pytest.raises(ValueError, match="answer_only"):
+        run_longmemeval(db, [sample], generator=FakeGenerator(), answer_only=True,
+                        observations=True)
 
 
 def test_supersession_variant_fixes_update_ordering(db: StandardDatabase,
