@@ -124,4 +124,4 @@ def test_store_memory_passes_event_time(api: TestClient) -> None:
     )
     tools.flush_memory(api, tenant_id="mcpt", agent_id="a")
     got = tools.search_memory(api, query="audit", tenant_id="mcpt", agent_id="a")
-    assert got["context"] == "- [2024-01-31] Audit closed"
+    assert got["context"] == "- [2024-01-31 (Wed)] Audit closed"

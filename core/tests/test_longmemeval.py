@@ -131,8 +131,8 @@ def test_convert_evidence_carries_has_answer_turns_with_dates() -> None:
     assert stats["evidence_turns"] == 2
     qa = load_dataset(_write_tmp(dataset))[0].qa[0]  # QA(**item) accepts the new field
     assert qa.evidence == [
-        {"text": "I live in Boston.", "event_time": "2023/01/10 (Tue) 09:00", "session_id": "old"},
-        {"text": "I just moved to Denver.", "event_time": "2023/06/02 (Fri) 18:30",
+        {"text": "I live in Boston.", "event_time": "2023-01-10T09:00:00", "session_id": "old"},
+        {"text": "I just moved to Denver.", "event_time": "2023-06-02T18:30:00",
          "session_id": "new"},
     ]
     # Off by default: LongMemEval stays answer-scored unless evidence is asked for.
@@ -241,7 +241,7 @@ def test_convert_injects_session_and_question_dates() -> None:
     turn = samples[0].sessions[0][0]
     # IN-4b/IN-5: session date is a *field*, not a text prefix (so it can't dilute retrieval).
     assert turn.text == "I moved to Munich."
-    assert turn.event_time == "2023/05/20 (Sat) 02:21"
+    assert turn.event_time == "2023-05-20T02:21:00"  # stored as ISO
     assert samples[0].qa[0].question.startswith("[Today's date is 2023/05/30 (Tue) 23:40.]")
 
 

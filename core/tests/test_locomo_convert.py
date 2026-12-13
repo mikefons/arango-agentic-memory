@@ -46,6 +46,9 @@ def test_convert_maps_sessions_and_evidence() -> None:
         "I adopted a dog named Biscuit.", "How old is he?",  # blank/media turn dropped
     ]
     assert sample["sessions"][1][0]["speaker"] == "Caroline"  # session_2 ordered after _1
+    # Each turn carries its session's date, as ISO.
+    assert {t["event_time"] for t in sample["sessions"][0]} == {"2023-05-08T13:00:00"}
+    assert sample["sessions"][1][0]["event_time"] == "2023-05-20T09:00:00"
 
     # gold_fact = the evidence turn's text; category int → name.
     pet_qa = next(q for q in sample["qa"] if "pet" in q["question"])

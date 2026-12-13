@@ -184,7 +184,8 @@ Persist one turn (episode + episodic memory + extracted entities/relations).
                                   //   memory is session-scoped (TTL) + SCM-capped, mints no entities
   "event_time": "2024-01-31",     // optional: when the content happened, if not now. ISO 8601
                                   //   date or date-time, else 422. Prefixed to the memory in
-                                  //   retrieved context. Not part of the idempotency key, so
+                                  //   retrieved context with its weekday: "[2024-01-31 (Wed)]".
+                                  //   Not part of the idempotency key, so
                                   //   repeating a turn keeps the first value; give two equal
                                   //   texts different session_id or turn_index to keep both.
   "sync": false,                  // optional (MA-1): true → commit inline + make the write

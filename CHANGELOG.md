@@ -12,6 +12,22 @@ repository.
 
 ## [Unreleased]
 
+### Changed
+
+- **Stored `event_time` values are always ISO 8601.** The HTTP API and MCP already required ISO,
+  but the Python `store()` / `store_many()` accepted any string. They now convert the
+  LongMemEval (`2023/05/20 (Sat) 02:21`) and LoCoMo (`1:56 pm on 8 May, 2023`) formats to ISO
+  and raise `ValueError` for anything else. Schema migration 2 rewrites existing non-ISO values;
+  values it can't read are left as they are.
+- **Retrieved context shows a memory's date with its weekday**: `[2024-01-31 (Wed)]`, or
+  `[2023-05-20 (Sat) 02:21]` with a time, instead of the raw stored string.
+
+### Fixed
+
+- **LoCoMo runs now carry session dates.** The converter dropped `session_N_date_time`, so no
+  LoCoMo memory had a date and "when did…" questions couldn't be answered from context. Each turn
+  now gets its session's date as `event_time`, and the LoCoMo harness stores it.
+
 ## [0.9.0] — 2026-12-13
 
 ### Changed

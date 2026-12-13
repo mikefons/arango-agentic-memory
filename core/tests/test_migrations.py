@@ -54,3 +54,21 @@ def test_ensure_schema_creates_meta_at_baseline(db: StandardDatabase) -> None:
     # The `db` fixture already ran ensure_schema, which runs migrations.
     assert db.has_collection(META_COLLECTION)
     assert _applied_version(db) == max((m.version for m in MIGRATIONS), default=0)
+
+
+def test_event_time_migration_rewrites_old_formats_as_iso(db: StandardDatabase) -> None:
+    from arango_memory.schema.migrations import _normalize_event_times
+
+    mems = db.collection("memories")
+    rows = {"mig_lme": "2023/05/20 (Sat) 02:21", "mig_iso": "2024-01-31",
+            "mig_junk": "someday", "mig_none": None}
+    for key, when in rows.items():
+        mems.insert({"_key": key, "tenant_id": "t_mig", "event_time": when,
+                     "idempotency_key": key}, overwrite=True)
+
+    _normalize_event_times(db)
+
+    assert mems.get("mig_lme")["event_time"] == "2023-05-20T02:21:00"
+    assert mems.get("mig_iso")["event_time"] == "2024-01-31"
+    assert mems.get("mig_junk")["event_time"] == "someday"  # unreadable: left as is
+    assert mems.get("mig_none")["event_time"] is None

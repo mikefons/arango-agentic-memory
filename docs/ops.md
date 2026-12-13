@@ -555,8 +555,8 @@ record (IN-1) plus, with `--extract`, the **batched graph pass** (IN-2). The old
 `store()` loop (and its ~O(n²) entity-resolution BX-2 wall) is gone, so **`--extract` is now
 affordable** — pass it to run with the **graph ON**, which measures the *product* (entity
 supersession for `knowledge-update`, cross-session links for `multi-session`), not just the
-BM25+vector substrate. Session dates ride as an **`event_time` field** surfaced in the retrieved
-context (IN-4), never folded into the matched text (an earlier text-prefix version lifted
+BM25+vector substrate. Session dates ride as an **`event_time` field** (stored as ISO; the
+LongMemEval and LoCoMo converters both carry them) surfaced in the retrieved context (IN-4), never folded into the matched text (an earlier text-prefix version lifted
 `temporal-reasoning` but cost `single-session-user` recall). Each chat is stored as its own session
 with a turn position, so a `+neighbors` variant can inject the turn before and after each hit. `--limit`/`--stratified` still
 recommended for a first pass (each question still embeds its whole history); keep

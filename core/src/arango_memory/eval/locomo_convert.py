@@ -24,6 +24,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from ..models import normalize_event_time
+
 #: LoCoMo integer categories → names (snap-research/locomo).
 CATEGORY_NAMES = {
     1: "multi-hop",
@@ -33,6 +35,15 @@ CATEGORY_NAMES = {
     5: "adversarial",
 }
 _SESSION_KEY = re.compile(r"^session_(\d+)$")  # excludes session_N_date_time
+
+
+def _session_time(conversation: dict[str, Any], key: str) -> str | None:
+    """A session's `session_N_date_time` (`1:56 pm on 8 May, 2023`) as ISO, or None."""
+    raw = conversation.get(f"{key}_date_time")
+    try:
+        return normalize_event_time(str(raw)) if raw else None
+    except ValueError:
+        return None
 
 
 def _ordered_sessions(conversation: dict[str, Any]) -> list[tuple[str, list[dict[str, Any]]]]:
@@ -52,13 +63,19 @@ def _convert_sample(raw: dict[str, Any]) -> tuple[dict[str, Any], int]:
     sessions_out: list[list[dict[str, str]]] = []
     dia_text: dict[str, str] = {}  # dia_id → turn text, for evidence resolution
 
-    for _key, turns in _ordered_sessions(conversation):
+    for key, turns in _ordered_sessions(conversation):
+        # The session's date rides on each turn as `event_time` (as in LongMemEval): retrieved
+        # context shows it, so "when" questions and "yesterday"-style turns can be dated.
+        when = _session_time(conversation, key)
         session_out: list[dict[str, str]] = []
         for turn in turns:
             text = str(turn.get("text", "")).strip()
             if not text:
                 continue  # skip media-only/blank turns
-            session_out.append({"speaker": str(turn.get("speaker", "")), "text": text})
+            turn_out = {"speaker": str(turn.get("speaker", "")), "text": text}
+            if when:
+                turn_out["event_time"] = when
+            session_out.append(turn_out)
             if dia_id := turn.get("dia_id"):
                 dia_text[str(dia_id)] = text
         if session_out:
