@@ -11,7 +11,7 @@ import hashlib
 import math
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import partial
 from typing import Any, cast
@@ -23,7 +23,7 @@ from ..config import settings
 from ..embedding import Embedder, get_embedder
 from ..embedding_cache import embed_batch_cached
 from ..generation import Generator, get_generator
-from ..models import idempotency_key, utcnow_iso
+from ..models import idempotency_key, normalize_event_time, utcnow_iso
 from ..repeats import new_op
 from ..security.redact import redact, redact_regex
 from ..telemetry import StageTimer, metrics, span
@@ -143,6 +143,8 @@ def store_many(
     """
     if not items:
         return []
+    items = [replace(i, event_time=normalize_event_time(i.event_time))
+             for i in items]
     emb = embedder or get_embedder()
     timer = StageTimer("write_many")  # /health write_many.<stage>: where a batch's time goes
     now = utcnow_iso()
@@ -435,6 +437,7 @@ def _store_impl(
     """
     if pin and memory_type == "working":
         raise ValueError("working memory can't be pinned")
+    event_time = normalize_event_time(event_time)
     emb = embedder or get_embedder()
     timer = StageTimer("write")  # where a store's time goes → /health write.<stage>
     # Redact PII before anything is persisted or hashed (§17). Everything below operates

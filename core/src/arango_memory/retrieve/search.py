@@ -30,7 +30,7 @@ from ..embedding import Embedder, get_embedder
 from ..embedding_cache import embed_cached
 from ..generation import Generator, get_generator
 from ..lifecycle.decay import recency_boost, reset_access
-from ..models import utcnow_iso
+from ..models import display_event_time, utcnow_iso
 from ..schema.collections import (
     SEARCH_VIEW,
     forget_vector_state,
@@ -375,7 +375,7 @@ def _assemble_line(cand: _Candidate) -> str:
     """One injected context line — `- [event_time] text` when the memory carries a provenance
     time (IN-4), else `- text`. The time lives in a field, so it never affected retrieval. A
     stale statement (GX-2) is marked with when it was superseded."""
-    when = f"[{cand.event_time}] " if cand.event_time else ""
+    when = f"[{display_event_time(cand.event_time)}] " if cand.event_time else ""
     stale = f"(superseded {cand.valid_to}) " if cand.stale else ""
     return f"- {when}{stale}{cand.text}"
 

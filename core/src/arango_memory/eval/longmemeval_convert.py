@@ -38,6 +38,16 @@ import json
 from pathlib import Path
 from typing import Any
 
+from ..models import normalize_event_time
+
+
+def _iso(date: Any) -> str:
+    """A `haystack_dates` entry (`2023/05/20 (Sat) 02:21`) as ISO; "" if it doesn't parse."""
+    try:
+        return normalize_event_time(str(date)) or ""
+    except ValueError:
+        return ""
+
 
 def _evidence(item: dict[str, Any]) -> list[dict[str, str]]:
     """The `has_answer` turns (RQ-3), each with its session's date + id. Texts are stripped the
@@ -51,7 +61,7 @@ def _evidence(item: dict[str, Any]) -> list[dict[str, str]]:
             if turn.get("has_answer") and text:
                 out.append({
                     "text": text,
-                    "event_time": str(dates[i]).strip() if i < len(dates) else "",
+                    "event_time": _iso(dates[i]) if i < len(dates) else "",
                     "session_id": str(ids[i]) if i < len(ids) else str(i),
                 })
     return out
@@ -69,7 +79,7 @@ def _convert_item(item: dict[str, Any], *, evidence: bool = False) -> dict[str, 
     dates = item.get("haystack_dates") or []
     sessions_out: list[list[dict[str, str]]] = []
     for i, session in enumerate(item.get("haystack_sessions", [])):
-        date = str(dates[i]).strip() if i < len(dates) else ""
+        date = _iso(dates[i]) if i < len(dates) else ""
         session_out: list[dict[str, str]] = []
         for turn in session:
             text = str(turn.get("content", "")).strip()

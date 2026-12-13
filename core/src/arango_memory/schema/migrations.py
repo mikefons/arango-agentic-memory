@@ -19,6 +19,8 @@ from typing import Any, cast
 
 from arango.database import StandardDatabase
 
+from ..models import normalize_event_time
+
 META_COLLECTION = "meta"
 _VERSION_KEY = "schema_version"
 
@@ -58,9 +60,38 @@ def _backfill_edge_tenant_id(db: StandardDatabase) -> None:
                 break
 
 
+# Memories whose `event_time` isn't ISO (written by the Python `store()` before it normalized,
+# e.g. LongMemEval's `2023/05/20 (Sat) 02:21`). ISO starts YYYY-MM-DD.
+_NON_ISO_EVENT_TIMES = """
+FOR m IN memories
+  FILTER m.event_time != null AND NOT REGEX_TEST(m.event_time, "^[0-9]{4}-[0-9]{2}-[0-9]{2}")
+  RETURN { k: m._key, t: m.event_time }
+"""
+
+
+def _normalize_event_times(db: StandardDatabase) -> None:
+    """Rewrite stored `event_time` values in ISO 8601. One that can't be parsed is left as is:
+    retrieval still shows it, it just doesn't sort or filter by time."""
+    rows = cast(Any, db.aql.execute(_NON_ISO_EVENT_TIMES, batch_size=_BACKFILL_BATCH))
+    batch: list[dict[str, str]] = []
+    memories = db.collection("memories")
+    for row in rows:
+        try:
+            iso = normalize_event_time(row["t"])
+        except ValueError:
+            continue
+        batch.append({"_key": row["k"], "event_time": cast(str, iso)})
+        if len(batch) >= _BACKFILL_BATCH:
+            memories.update_many(batch, silent=True)
+            batch = []
+    if batch:
+        memories.update_many(batch, silent=True)
+
+
 # Ordered registry (baseline = idempotent ensure_schema; deltas below).
 MIGRATIONS: list[Migration] = [
     Migration(1, "edge_tenant_id", _backfill_edge_tenant_id),
+    Migration(2, "event_time_iso", _normalize_event_times),
 ]
 
 

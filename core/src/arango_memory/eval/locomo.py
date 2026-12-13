@@ -183,6 +183,7 @@ def run_eval(
                 tenant_id=sample.sample_id,
                 agent_id=agent_id,
                 turn_index=turn_index,
+                event_time=turn.event_time,
             )
             turn_index += 1
 
