@@ -209,6 +209,31 @@ def test_retrieval_serves_observations_with_their_date(db: StandardDatabase) -> 
     assert re.search(r"- \[2023-03-01 \(Wed\)\] the user went to a jazz concert", result.context)
 
 
+def test_observations_take_extra_slots_not_memory_slots(db: StandardDatabase) -> None:
+    t = "t_obs_slots"
+    keys = [_put(db, t, f"my jazz concert number {i} with friends", f"2023-03-0{i}")
+            for i in range(1, 4)]
+    gen, _ = _gen(lambda p: _reply(
+        {"text": "the user goes to jazz concerts", "evidence": [1, 2]},
+        {"text": "the user sees jazz concerts with friends", "evidence": [3]}))
+    run_observations(db, tenant_id=t, generator=gen, mention_threshold=NO_ENTITIES)
+    force_view_sync(db, t)
+
+    def read(slots: int | None) -> list[str]:
+        return [h.key for h in retrieve(db, query="jazz concert friends", tenant_id=t,
+                                        agent_id="a", k=2, observation_slots=slots,
+                                        record_access=False).hits]
+
+    default = read(None)  # settings.observation_slots = 3, but only 2 observations exist
+    assert len(default) == 4 and set(default[:2]) <= set(keys)
+    assert all(k.startswith("obs-") for k in default[2:])
+    assert read(1)[:2] == default[:2] and len(read(1)) == 3
+    assert read(0) == default[:2]  # 0 leaves observations out of reads
+    reranked = retrieve(db, query="jazz concert friends", tenant_id=t, agent_id="a", k=2,
+                        rerank=True, record_access=False).hits
+    assert [h.key.startswith("obs-") for h in reranked] == [False, False, True, True]
+
+
 def test_dream_runs_observations_only_when_enabled(
     db: StandardDatabase, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

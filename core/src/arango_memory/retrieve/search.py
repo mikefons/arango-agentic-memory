@@ -74,7 +74,7 @@ FOR doc IN {SEARCH_VIEW}
   SORT BM25(doc) * ({_DECAY}) DESC
   LIMIT @pool
   RETURN {{ key: doc._key, text: doc.text, score: BM25(doc), agent_id: doc.agent_id,
-            type: doc.type, event_time: doc.event_time, pinned: doc.pinned,
+            type: doc.type, kind: doc.kind, event_time: doc.event_time, pinned: doc.pinned,
             strength: doc.strength, accessed_at: doc.accessed_at, created_at: doc.created_at }}
 """
 
@@ -108,7 +108,7 @@ FOR doc IN memories
   SORT score DESC
   LIMIT @pool
   RETURN { key: doc._key, text: doc.text, score: score, agent_id: doc.agent_id,
-           type: doc.type, event_time: doc.event_time, pinned: doc.pinned,
+           type: doc.type, kind: doc.kind, event_time: doc.event_time, pinned: doc.pinned,
            strength: doc.strength, accessed_at: doc.accessed_at, created_at: doc.created_at }
 """
 
@@ -167,7 +167,7 @@ FOR start IN @seed_ids
         // enters the traversal's memory footprint.
         LET doc = DOCUMENT("memories", key)
         RETURN { key: key, score: score, agent_id: doc.agent_id,
-                 text: doc.text, type: doc.type, pinned: doc.pinned,
+                 text: doc.text, type: doc.type, kind: doc.kind, pinned: doc.pinned,
                  event_time: doc.event_time, created_at: doc.created_at,
                  strength: strength, accessed_at: accessed_at }
 """
@@ -210,7 +210,7 @@ FOR si IN 0..(LENGTH(@seed_ids) - 1)
       LET doc = DOCUMENT("memories", key)
       LET best = FIRST(FOR v IN via SORT v.c DESC LIMIT 1 RETURN v)
       RETURN { key: key, score: score, agent_id: doc.agent_id,
-               text: doc.text, type: doc.type, pinned: doc.pinned,
+               text: doc.text, type: doc.type, kind: doc.kind, pinned: doc.pinned,
                event_time: doc.event_time, created_at: doc.created_at,
                strength: strength, accessed_at: accessed_at,
                // GW-3: the strongest (seed, entity) that reached it, for bridge-context rerank
@@ -346,6 +346,7 @@ class _Candidate:
     offset: int = 0                   # …and its position relative to that hit
     # GW-3: for a graph row, the entity and the seed hit that reached it ("[via X: seed]")
     bridge: str | None = None
+    kind: str = ""  # "observation" for a consolidated belief (it takes an observation slot)
 
 
 def _candidate(row: dict[str, Any]) -> _Candidate:
@@ -364,6 +365,7 @@ def _candidate(row: dict[str, Any]) -> _Candidate:
         valid_to=row.get("valid_to"),
         bridge=(f"[via {row['bridge']}: {row.get('seed_text') or ''}]"
                 if row.get("bridge") else None),
+        kind=row.get("kind") or "",
     )
 
 
@@ -650,6 +652,7 @@ def retrieve(
     neighbor_turns: int | None = None,
     access_sink: AccessSink | None = None,
     arm_runner: ArmRunner | None = None,
+    observation_slots: int | None = None,
 ) -> RetrieveResult:
     """Instrumented retrieval (DESIGN.md §18): span + metrics + §15 degradation.
 
@@ -668,8 +671,10 @@ def retrieve(
     each hit, in its session, from whatever budget the hits left. `access_sink` receives the
     surfaced keys instead of the access refresh being written here, so a server can write it
     after responding. `arm_runner` runs the BM25 and vector arms at once when the vector arm
-    is on. Any failure degrades to an empty (memory-less) result and a `degraded` event, so a
-    memory fault never breaks the turn.
+    is on. `observation_slots=None` uses `settings.observation_slots`: the most observations
+    added on top of the k memories; they never take a memory's place. Any failure degrades to
+    an empty (memory-less) result and a `degraded` event, so a memory fault never breaks the
+    turn.
     """
     if as_of and _event_sort_key(as_of) is None:  # a caller error, not a memory fault
         raise ValueError(f"unparseable as_of {as_of!r}; use an ISO date or date-time")
@@ -705,6 +710,7 @@ def retrieve(
                 neighbor_turns=neighbor_turns,
                 access_sink=access_sink,
                 arm_runner=arm_runner,
+                observation_slots=observation_slots,
             )
     except Exception as exc:  # noqa: BLE001 — §15: memory failures never break the turn
         metrics.emit("degraded", op="retrieve", reason=type(exc).__name__)
@@ -1115,6 +1121,7 @@ def _retrieve_impl(
     access_sink: AccessSink | None = None,
     arm_runner: ArmRunner | None = None,
     timer: StageTimer | None = None,
+    observation_slots: int | None = None,
 ) -> RetrieveResult:
     """BM25 (+ vector when trained) → RRF → (rerank) → MMR → tiered token-budget assembly.
 
@@ -1207,7 +1214,15 @@ def _retrieve_impl(
     if as_of_key is not None:
         fused = _as_of_filter(fused, as_of_key)
 
-    if not fused:
+    # Observations get their own slots on top of the k memories. Competing for the same slots,
+    # they took ~7 of 20 on multi-session questions and pushed out the turns they summarise.
+    slots = settings.observation_slots if observation_slots is None else observation_slots
+    observed = [c for c in fused if c.kind == "observation"]
+    fused = [c for c in fused if c.kind != "observation"]
+    if not slots:
+        observed = []
+
+    if not fused and not observed:
         return RetrieveResult()
 
     # Cross-encoder rerank (RQ-2b): re-score the top-N fused candidates by joint relevance
@@ -1222,6 +1237,14 @@ def _retrieve_impl(
                 time_weight=(settings.rerank_time_weight if rerank_time_weight is None
                              else rerank_time_weight),
             )
+            if observed:
+                observed = _rerank(
+                    observed, query, reranker=reranker, top_n=settings.rerank_top_n,
+                    scoring=rerank_scoring or settings.rerank_scoring,
+                    time_weight=(settings.rerank_time_weight if rerank_time_weight is None
+                                 else rerank_time_weight),
+                )
+    observed = observed[:slots]
 
     if settings.mmr_lambda < 1.0:
         with t.stage("mmr_embeddings"):
@@ -1250,7 +1273,7 @@ def _retrieve_impl(
         )
     with t.stage("assemble"):
         context, tokens, nearby = _assemble_tiered(
-            selected, max_memory_tokens - entity_tokens, nearby
+            [*selected, *observed], max_memory_tokens - entity_tokens, nearby
         )
     if entities:
         context = f"{context}\n\n{entities}" if context else entities
@@ -1258,7 +1281,7 @@ def _retrieve_impl(
 
     # Spaced repetition (§11): refresh the memories actually surfaced (Δt → 0).
     if record_access:
-        keys = [c.key for c in selected]
+        keys = [c.key for c in [*selected, *observed]]
         if access_sink is not None:
             access_sink(keys)
         else:
@@ -1268,7 +1291,7 @@ def _retrieve_impl(
     hits = [
         MemoryHit(text=c.text, score=round(c.fused_score, 6),
                   source="+".join(sorted(c.signals)), agent_id=c.agent_id, key=c.key)
-        for c in [*selected, *nearby]  # injected neighbours follow the k hits
+        for c in [*selected, *observed, *nearby]  # observations, then neighbours, follow the k hits
     ]
     return RetrieveResult(context=context, hits=hits, tokens_injected=tokens)
 

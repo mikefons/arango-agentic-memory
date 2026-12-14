@@ -705,9 +705,12 @@ Dream State when `OBSERVATIONS=true`:
 - **Refinement.** An item may replace a current observation (`replaces: "O2"`). The new one
   inherits the old one's evidence; the old one gets `invalid_at` and `superseded_by`, so it
   stays as history but leaves every read.
-- **Reads.** Observations are ordinary memories to retrieval: the BM25 and vector arms find
-  them, the reranker scores them, and they take the semantic tier's share of the context. The
-  context line shows the evidence date like any memory.
+- **Reads.** The BM25 and vector arms find observations like any memory, but they don't compete
+  for the k memory slots: `retrieve` sets them aside after fusion, reranks them on their own, and
+  adds the best `OBSERVATION_SLOTS` (3; 0 leaves them out of reads) on top of the k memories.
+  Competing for the same slots, they took about 7 of 20 on LongMemEval multi-session questions
+  and pushed out the turns they summarise (evidence recall 0.90 → 0.78). The context line shows
+  the evidence date like any memory.
 - **Isolation and erasure.** An observation belongs to one agent and cites only that agent's
   memories, so whoever can read it can read its evidence. Forgetting a memory
   (`forget_memories`) invalidates the observations that cite it; forgetting or purging an

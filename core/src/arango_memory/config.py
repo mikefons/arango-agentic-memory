@@ -187,6 +187,8 @@ class Settings(BaseSettings):
     observations_max_current: int = Field(default=10, ge=1)
     # Most observations one pass writes per tenant: a bad prompt or model can't flood the store.
     observations_max_per_run: int = Field(default=500, ge=1)
+    # Most observations a read adds on top of its k memories (0 leaves them out of reads).
+    observation_slots: int = Field(default=3, ge=0, le=20)
     # Ontology evolution (DESIGN.md §13, v2 research): propose typed relationships
     # from recurring associated_with clusters, human-in-loop. Off by default.
     ontology_evolution: bool = False
