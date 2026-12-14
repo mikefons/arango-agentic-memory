@@ -198,7 +198,10 @@ def test_observation_text_is_redacted(db: StandardDatabase) -> None:
     assert "sam@example.com" not in obs["text"]
 
 
-def test_retrieval_serves_observations_with_their_date(db: StandardDatabase) -> None:
+def test_retrieval_serves_observations_with_their_date(
+    db: StandardDatabase, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "observation_floor_rank", 0)  # the floor is tested alone
     t = "t_obs9"
     _put(db, t, "my first concert this year was jazz", "2023-03-01")
     gen, _ = _gen(lambda p: _reply(
@@ -209,7 +212,10 @@ def test_retrieval_serves_observations_with_their_date(db: StandardDatabase) -> 
     assert re.search(r"- \[2023-03-01 \(Wed\)\] the user went to a jazz concert", result.context)
 
 
-def test_observations_take_extra_slots_not_memory_slots(db: StandardDatabase) -> None:
+def test_observations_take_extra_slots_not_memory_slots(
+    db: StandardDatabase, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "observation_floor_rank", 0)  # the floor is tested alone
     t = "t_obs_slots"
     keys = [_put(db, t, f"my jazz concert number {i} with friends", f"2023-03-0{i}")
             for i in range(1, 4)]
@@ -277,3 +283,17 @@ def test_user_subject_follows_the_recorded_role(db: StandardDatabase) -> None:
     [prompt] = prompts
     assert "what sauce goes with pasta" in prompt and "my kayak is red" in prompt
     assert "light tomato sauce" not in prompt and "weather" not in prompt
+
+
+def test_observation_floor_keeps_only_those_scoring_like_the_top_memories() -> None:
+    from arango_memory.retrieve.search import _Candidate, _observation_floor
+
+    def cand(key: str, score: float) -> _Candidate:
+        return _Candidate(key=key, text=key, embedding=[], type="semantic", fused_score=score)
+
+    memories = [cand(f"m{i}", s) for i, s in enumerate([0.9, 0.5, 0.3, 0.1])]
+    observed = [cand("broad", 0.2), cand("close", 0.6), cand("tie", 0.3)]
+    assert [c.key for c in _observation_floor(memories, observed, 3)] == ["close", "tie"]
+    assert [c.key for c in _observation_floor(memories, observed, 9)] == ["broad", "close", "tie"]
+    assert _observation_floor(memories, observed, 0) == observed
+    assert _observation_floor([], observed, 3) == observed

@@ -1093,6 +1093,19 @@ def _rerank(
     return head + tail
 
 
+def _observation_floor(
+    selected: Sequence[_Candidate], observed: list[_Candidate], rank: int,
+) -> list[_Candidate]:
+    """Keep the observations that score at least as well as the `rank`-th best memory (0 = keep
+    all). A broad summary ("the user's hobbies are …") is loosely near most open questions, so
+    without a floor it fills its slot and pulls off-topic interests into the answer."""
+    if not rank or not observed or not selected:
+        return observed
+    scores = sorted((c.fused_score for c in selected), reverse=True)
+    floor = scores[min(rank, len(scores)) - 1]
+    return [c for c in observed if c.fused_score >= floor]
+
+
 def _retrieve_impl(
     db: StandardDatabase,
     *,
@@ -1256,6 +1269,7 @@ def _retrieve_impl(
         with t.stage("supersession"):
             selected = _supersession(db, selected, k, tenant_id=tenant_id,
                                      agent_ids=agent_ids, as_of=as_of_key)
+    observed = _observation_floor(selected, observed, settings.observation_floor_rank)
     # Entity summaries take up to the semantic tier's share of
     # the budget first; the memories fill the rest, so the total stays within max_memory_tokens.
     entities, entity_tokens = "", 0

@@ -202,6 +202,8 @@ each linked to its evidence; one LLM call per subject with new memories. See DES
 `OBSERVATIONS_BATCH` (30 — new memories per call), `OBSERVATIONS_MAX_CURRENT` (10 — current
 observations shown for refinement), `OBSERVATIONS_MAX_PER_RUN` (500 — writes per tenant per pass),
 `OBSERVATION_SLOTS` (3 — observations a read adds on top of its k memories; 0 leaves them out),
+`OBSERVATION_FLOOR_RANK` (5 — an observation takes a slot only if it scores at least as well as
+that-ranked memory of the read; 0 = no floor),
 `CORROBORATION_BASE` (0.5), `ONTOLOGY_EVOLUTION` (`false`),
 `ONTOLOGY_MIN_SUPPORT` (3); working memory: `WORKING_SESSION_TTL_SECONDS` (3600),
 `WORKING_CAPACITY` (7), `PIN_CAPACITY` (100 pinned memories per tenant and agent; pinning

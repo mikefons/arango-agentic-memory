@@ -29,6 +29,9 @@ repository.
 - **Observations no longer take memory slots in a read.** They competed with the k memories and
   pushed out the turns they summarise; a read now adds up to `OBSERVATION_SLOTS` (3) observations
   on top of its k memories, reranked on their own. Set it to 0 to leave observations out of reads.
+- **Observations need to be relevant to take a slot.** An observation is added only if it scores
+  at least as well as the read's `OBSERVATION_FLOOR_RANK`-th best memory (5; 0 = no floor), so a
+  broad profile summary no longer pulls off-topic interests into an answer.
 
 ## [0.10.0] — 2026-12-13
 
