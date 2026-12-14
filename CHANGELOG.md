@@ -33,6 +33,12 @@ repository.
   at least as well as the read's `OBSERVATION_FLOOR_RANK`-th best memory (5; 0 = no floor), so a
   broad profile summary no longer pulls off-topic interests into an answer.
 
+### Fixed
+
+- **A bulk store no longer fails on the OpenAI embeddings rate limit.** A large `store_many`
+  could reach the tokens-per-minute limit, and the client gave up after 2 retries. It now
+  retries up to 8 times, waiting as long as the API asks.
+
 ## [0.10.0] — 2026-12-13
 
 ### Added
