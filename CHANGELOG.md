@@ -27,6 +27,12 @@ repository.
   wording, which let assistant replies in. Where a turn's role is recorded (`message_type`), it
   now decides; the LongMemEval harness records each turn's speaker.
 
+### Fixed
+
+- **A bulk store no longer fails on the OpenAI embeddings rate limit.** A large `store_many`
+  could reach the tokens-per-minute limit, and the client gave up after 2 retries. It now
+  retries up to 8 times, waiting as long as the API asks.
+
 ## [0.10.0] — 2026-12-13
 
 ### Added

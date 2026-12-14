@@ -93,6 +93,9 @@ def _truncate_to_token_limit(texts: Sequence[str]) -> list[str]:
     return out
 
 
+_OPENAI_MAX_RETRIES = 8
+
+
 class OpenAIEmbedder:
     """Real embeddings via the OpenAI API (default `text-embedding-3-small`)."""
 
@@ -101,7 +104,10 @@ class OpenAIEmbedder:
     def __init__(self, api_key: str, model: str = "text-embedding-3-small") -> None:
         from openai import OpenAI
 
-        self._client = OpenAI(api_key=api_key)
+        # A bulk store sends batches of ~100k tokens, so a 1M tokens-per-minute limit is easy to
+        # reach; the default 2 retries give up before the window resets. The client honours the
+        # API's retry-after, so more retries just wait the limit out.
+        self._client = OpenAI(api_key=api_key, max_retries=_OPENAI_MAX_RETRIES)
         self.model = model
         self.version = model
         self.dimensions = self._DIMENSIONS.get(model, 1536)

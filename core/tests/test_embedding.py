@@ -95,3 +95,8 @@ def test_get_embedder_fake_from_config() -> None:
 def test_get_embedder_openai_requires_key() -> None:
     with pytest.raises(RuntimeError, match="OPENAI_API_KEY"):
         get_embedder(Settings(embedding_provider="openai", openai_api_key=None))
+
+
+def test_openai_embedder_waits_out_rate_limits() -> None:
+    emb = OpenAIEmbedder(api_key="sk-test")
+    assert emb._client.max_retries >= 8
