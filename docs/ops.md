@@ -603,8 +603,19 @@ noise cheaply. Give each pass its own `--checkpoint`.
 **`--observations`** writes observations (DESIGN §13) for each question after ingest and Dream:
 one LLM call per subject and batch of new memories. Without `--extract` only the user subject
 has memories. **`--observations-out obs.jsonl`** dumps every observation with the text of its
-evidence, for spot checks. Ingest once with `--observations` and repeat answers with
-`--answer-only`, which can't be combined with it.
+evidence, for spot checks. To compare with and without observations on one ingest, load once,
+answer, then add observations to the same `ARANGO_DB` and answer again:
+
+```
+python -m arango_memory.eval.longmemeval q.json --rerank --checkpoint base_p1.jsonl
+python -m arango_memory.eval.longmemeval q.json --rerank --answer-only --checkpoint base_p2.jsonl
+python -m arango_memory.eval.longmemeval q.json --rerank --answer-only --observations \
+  --observations-out obs.jsonl --checkpoint obs_p1.jsonl
+python -m arango_memory.eval.longmemeval q.json --rerank --answer-only --checkpoint obs_p2.jsonl
+```
+
+`--answer-only --observations` writes observations for memories not yet observed, then answers;
+later `--answer-only` passes read them like any memory. Run every baseline pass before it.
 For long runs pass **`--checkpoint scores.jsonl`**: each question's scores are appended as it
 finishes, and **`--resume`** (same `ARANGO_DB`) skips scored questions and purges + redoes any
 interrupted one — a DB outage an hour in costs one question, not the run. Keep checkpoints out

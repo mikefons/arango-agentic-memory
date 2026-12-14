@@ -334,15 +334,17 @@ def _process_sample(
 
     `dream=True` runs one Dream State pass after ingest (with `gen`), so entities carry the
     summaries a `+entities` variant appends. `observations=True` then writes observations (with
-    `gen`; user subject only unless `extract` built entities). `answer_only=True` skips all of
-    these and reads the question's tenant as an earlier run left it."""
+    `gen`; user subject only unless `extract` built entities). `answer_only=True` skips ingest
+    and Dream and reads the question's tenant as an earlier run left it; with `observations` it
+    first adds observations to that tenant, so a baseline and an observations arm share one
+    ingest."""
     if not answer_only:
         _ingest_sample(db, sample, agent_id, extract=extract)
         if dream:
             run_dream_state(db, tenant_id=sample.sample_id, generator=gen)
-        if observations:  # incremental: a no-op for anything Dream already observed
-            run_observations(db, tenant_id=sample.sample_id, generator=gen)
-            force_view_sync(db, sample.sample_id)
+    if observations:  # incremental: a no-op for anything already observed
+        run_observations(db, tenant_id=sample.sample_id, generator=gen)
+        force_view_sync(db, sample.sample_id)
     out: list[LongMemScore] = []
     for qa in sample.qa:
         for variant in variants:
@@ -458,10 +460,9 @@ def run_longmemeval(
     call."""
     gen = generator or get_generator()
     jdg = judge or gen
-    if answer_only and (dream or extract or resume or observations):
+    if answer_only and (dream or extract or resume):
         raise ValueError("answer_only reuses an earlier ingest + Dream pass — it can't be "
-                         "combined with dream, extract, observations or resume (which would "
-                         "re-ingest)")
+                         "combined with dream, extract or resume (which would re-ingest)")
     if dream and not extract:
         raise ValueError("dream=True needs extract=True — Dream State summarizes graph entities")
     if answer_only:
@@ -762,7 +763,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--answer-only", action="store_true",
                         help="reuse the ingest + Dream pass an earlier run left in ARANGO_DB: "
                              "only retrieve, answer and judge (repeat passes measure answerer "
-                             "noise). Not with --extract, --dream, --observations or --resume")
+                             "noise). Not with --extract, --dream or --resume. With "
+                             "--observations it first adds observations to that ingest")
     parser.add_argument("--observations", action="store_true",
                         help="write observations per question after ingest (and Dream): one "
                              "LLM call per subject and batch of new memories. Without --extract "

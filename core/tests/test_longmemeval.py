@@ -468,9 +468,26 @@ def test_observations_are_written_read_and_dumped(db: StandardDatabase, tmp_path
     row = json.loads(out.read_text())
     assert row["subject"] == "the user" and row["current"] and row["proof_count"] == 1
     assert row["evidence"][0]["text"] == "user: I had pasta for lunch."
-    with pytest.raises(ValueError, match="answer_only"):
-        run_longmemeval(db, [sample], generator=FakeGenerator(), answer_only=True,
-                        observations=True)
+
+
+def test_answer_only_adds_observations_to_an_earlier_ingest(db: StandardDatabase) -> None:
+    # Load once: a baseline pass, then observations on the same ingest for the second arm.
+    def observe(prompt: str, system: str | None) -> str:
+        if prompt.startswith("Subject: the user"):
+            [line] = [x for x in prompt.splitlines() if "I had pasta for lunch." in x]
+            return json.dumps({"observations": [
+                {"text": "the user ate pasta", "evidence": [int(line.split(".", 1)[0])]}]})
+        return "x"
+
+    sample = _sam_sample("lme-obs-once")
+    run_longmemeval(db, [sample], generator=FakeGenerator(), judge_answers=False)
+    count = "FOR m IN memories FILTER m.tenant_id == @t COLLECT k = m.kind WITH COUNT INTO n " \
+            "RETURN [k, n]"
+    before = dict(db.aql.execute(count, bind_vars={"t": "lme-obs-once"}))
+    run_longmemeval(db, [sample], generator=FakeGenerator(handler=observe), answer_only=True,
+                    observations=True, judge_answers=False)
+    after = dict(db.aql.execute(count, bind_vars={"t": "lme-obs-once"}))
+    assert after == {**before, "observation": 1}  # nothing re-ingested
 
 
 def test_supersession_variant_fixes_update_ordering(db: StandardDatabase,
