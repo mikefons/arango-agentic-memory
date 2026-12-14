@@ -26,6 +26,9 @@ repository.
 - **Observations read the user's own turns by role.** The user subject was chosen by first-person
   wording, which let assistant replies in. Where a turn's role is recorded (`message_type`), it
   now decides; the LongMemEval harness records each turn's speaker.
+- **Observations no longer take memory slots in a read.** They competed with the k memories and
+  pushed out the turns they summarise; a read now adds up to `OBSERVATION_SLOTS` (3) observations
+  on top of its k memories, reranked on their own. Set it to 0 to leave observations out of reads.
 
 ## [0.10.0] — 2026-12-13
 

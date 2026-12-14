@@ -201,6 +201,7 @@ share an entity or a number with the new memory),
 each linked to its evidence; one LLM call per subject with new memories. See DESIGN §13),
 `OBSERVATIONS_BATCH` (30 — new memories per call), `OBSERVATIONS_MAX_CURRENT` (10 — current
 observations shown for refinement), `OBSERVATIONS_MAX_PER_RUN` (500 — writes per tenant per pass),
+`OBSERVATION_SLOTS` (3 — observations a read adds on top of its k memories; 0 leaves them out),
 `CORROBORATION_BASE` (0.5), `ONTOLOGY_EVOLUTION` (`false`),
 `ONTOLOGY_MIN_SUPPORT` (3); working memory: `WORKING_SESSION_TTL_SECONDS` (3600),
 `WORKING_CAPACITY` (7), `PIN_CAPACITY` (100 pinned memories per tenant and agent; pinning
