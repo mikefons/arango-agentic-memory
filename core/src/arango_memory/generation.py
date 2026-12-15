@@ -59,8 +59,9 @@ _THINKING_OFF: dict[str, dict[str, str]] = {"claude-sonnet-5-5": {"type": "betwe
 
 class AnthropicGenerator:
     """Real completions via the Anthropic API (default `claude-haiku-5-5`). `thinking=False`
-    turns thinking off in the form the model accepts (see `settings.background_thinking`); a refusal or a reply with
-    no text returns "", which every caller already treats as "no opinion"."""
+    turns thinking off in the form the model accepts (see `settings.background_thinking`); a
+    refusal or a reply with no text returns "", which every caller already treats as "no
+    opinion"."""
 
     def __init__(
         self, api_key: str, model: str = "claude-haiku-5-5", *, thinking: bool = False
