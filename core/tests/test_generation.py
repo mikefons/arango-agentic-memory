@@ -64,3 +64,21 @@ def test_anthropic_thinking_on_omits_the_param_and_reads_text_blocks_only() -> N
     gen, stub = _stubbed(True, blocks)
     assert gen.complete("q") == "ok"
     assert "thinking" not in stub.calls[0]
+
+
+def test_get_generator_overrides_model_and_thinking() -> None:
+    cfg = Settings(generation_provider="anthropic", anthropic_api_key="test-not-a-key",
+                   background_thinking=True)
+    gen = get_generator(cfg, model="claude-sonnet-5-5", thinking=False)
+    assert isinstance(gen, AnthropicGenerator)
+    assert gen.model == "claude-sonnet-5-5" and gen._thinking is False
+    default = get_generator(cfg)
+    assert isinstance(default, AnthropicGenerator)
+    assert default.model == "claude-haiku-5-5" and default._thinking is True
+
+
+def test_thinking_off_uses_the_form_each_model_accepts() -> None:
+    gen, stub = _stubbed(False, [SimpleNamespace(type="text", text="ok")])
+    gen.model = "claude-sonnet-5-5"
+    gen.complete("q")
+    assert stub.calls[0]["thinking"] == {"type": "between_tools"}

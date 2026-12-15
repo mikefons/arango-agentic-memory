@@ -12,6 +12,7 @@ from arango_memory.config import settings
 from arango_memory.eval.locomo import QA, Sample, Turn, load_dataset
 from arango_memory.eval.longmemeval import (
     _build_parser,
+    _eval_generators,
     _evidence_metrics,
     _mcnemar,
     _parse_variant,
@@ -21,7 +22,7 @@ from arango_memory.eval.longmemeval import (
     run_longmemeval,
 )
 from arango_memory.eval.longmemeval_convert import _stratified_sample, convert
-from arango_memory.generation import FakeGenerator
+from arango_memory.generation import AnthropicGenerator, FakeGenerator
 from arango_memory.retrieve.search import retrieve
 from arango_memory.security.redact import redact
 
@@ -308,6 +309,22 @@ def test_cli_parser() -> None:
     assert args.rerank is True and args.min_accuracy == 0.5
     defaults = _build_parser().parse_args(["d.json"])
     assert (defaults.k, defaults.max_memory_tokens) == (20, 8000)
+
+
+def test_eval_generators_keep_the_judge_apart(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "generation_provider", "anthropic")
+    monkeypatch.setattr(settings, "anthropic_api_key", "test-not-a-key")
+    monkeypatch.setattr(settings, "background_thinking", True)
+    args = _build_parser().parse_args(
+        ["d.json", "--answer-model", "claude-sonnet-5-5", "--answer-thinking"])
+    answerer, judge = _eval_generators(args)
+    assert isinstance(answerer, AnthropicGenerator) and isinstance(judge, AnthropicGenerator)
+    assert (answerer.model, answerer._thinking) == ("claude-sonnet-5-5", True)
+    assert (judge.model, judge._thinking) == ("claude-haiku-5-5", False)  # thinking never on
+    plain, judge = _eval_generators(_build_parser().parse_args(
+        ["d.json", "--judge-model", "claude-sonnet-5-5"]))
+    assert plain is None and isinstance(judge, AnthropicGenerator)
+    assert (judge.model, judge._thinking) == ("claude-sonnet-5-5", False)
 
 
 # ── end-to-end aggregation (DB) ───────────────────────────
@@ -628,3 +645,24 @@ def test_answer_only_refuses_a_missing_ingest_and_reingesting_flags(
             run_longmemeval(db, [missing], generator=FakeGenerator(), answer_only=True,
                             **{flag: True})
     assert _build_parser().parse_args(["d.json", "--answer-only"]).answer_only is True
+
+
+def test_answerer_answers_and_judge_grades(db: StandardDatabase) -> None:
+    samples = load_dataset(_SMOKE)
+    budgets: list[int] = []
+
+    class Answerer(FakeGenerator):
+        def complete(self, prompt: str, *, system: str | None = None,
+                     max_tokens: int = 512) -> str:
+            budgets.append(max_tokens)
+            return "answer from the answerer"
+
+    def grade(prompt: str, system: str | None) -> str:
+        assert "Model answer:" in prompt  # the judge is only ever asked to grade
+        return "CORRECT" if "answer from the answerer" in prompt else "INCORRECT"
+
+    report = run_longmemeval(
+        db, samples, generator=FakeGenerator(), judge=FakeGenerator(handler=grade),
+        answerer=Answerer(), answer_max_tokens=8000, k=10,
+    )
+    assert report.accuracy == 1.0 and budgets == [8000] * report.n_questions

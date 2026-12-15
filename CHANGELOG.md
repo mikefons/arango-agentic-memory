@@ -32,6 +32,10 @@ repository.
 - **Observations need to be relevant to take a slot.** An observation is added only if it scores
   at least as well as the read's `OBSERVATION_FLOOR_RANK`-th best memory (5; 0 = no floor), so a
   broad profile summary no longer pulls off-topic interests into an answer.
+- **The LongMemEval harness sets the answering model apart from the judge.** `--answer-model` and
+  `--answer-thinking` change only who answers; `--judge-model` picks the grader, which always runs
+  with thinking off. Before, `BACKGROUND_THINKING=true` turned thinking on for the judge too.
+  Turning thinking off also works on Claude Sonnet 5.5, which rejects `disabled`.
 
 ### Fixed
 

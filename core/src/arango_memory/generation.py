@@ -52,9 +52,14 @@ class FakeGenerator:
         return self._handler(prompt, system) if self._handler else ""
 
 
+# How each model turns thinking off. Claude Sonnet 5.5 rejects `disabled` (400) and takes
+# `between_tools` instead; Haiku 5.5 and earlier models take `disabled`.
+_THINKING_OFF: dict[str, dict[str, str]] = {"claude-sonnet-5-5": {"type": "between_tools"}}
+
+
 class AnthropicGenerator:
     """Real completions via the Anthropic API (default `claude-haiku-5-5`). `thinking=False`
-    sends `thinking: disabled` (see `settings.background_thinking`); a refusal or a reply with
+    turns thinking off in the form the model accepts (see `settings.background_thinking`); a refusal or a reply with
     no text returns "", which every caller already treats as "no opinion"."""
 
     def __init__(
@@ -72,7 +77,8 @@ class AnthropicGenerator:
             if system
             else []
         )
-        extra: dict[str, Any] = {} if self._thinking else {"thinking": {"type": "disabled"}}
+        extra: dict[str, Any] = {} if self._thinking else {
+            "thinking": _THINKING_OFF.get(self.model, {"type": "disabled"})}
         resp = self._client.messages.create(
             model=self.model,
             max_tokens=max_tokens,
@@ -86,8 +92,12 @@ class AnthropicGenerator:
         return out
 
 
-def get_generator(config: Settings | None = None) -> Generator:
-    """Build the configured generator. Selecting Anthropic without a key is an error."""
+def get_generator(
+    config: Settings | None = None, *, model: str | None = None, thinking: bool | None = None,
+) -> Generator:
+    """Build the configured generator. `model` / `thinking` override `background_model` /
+    `background_thinking` for this one (e.g. an eval's answerer vs its judge). Selecting
+    Anthropic without a key is an error."""
     cfg = config or settings
     if cfg.generation_provider == "fake":
         return FakeGenerator()
@@ -97,5 +107,7 @@ def get_generator(config: Settings | None = None) -> Generator:
             "set the key or use generation_provider='fake'."
         )
     return AnthropicGenerator(
-        api_key=cfg.anthropic_api_key, model=cfg.background_model, thinking=cfg.background_thinking
+        api_key=cfg.anthropic_api_key,
+        model=model or cfg.background_model,
+        thinking=cfg.background_thinking if thinking is None else thinking,
     )
