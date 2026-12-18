@@ -41,6 +41,7 @@ from ..schema.collections import (
 )
 from ..telemetry import StageTimer, metrics, span
 from ..telemetry.logging import logger
+from .dates import date_window
 from .decompose import decompose
 from .enrich import QueryCache, hyde, should_skip_retrieval
 from .rerank import Reranker, get_reranker
@@ -106,6 +107,23 @@ FOR doc IN memories
   // settings.n_probe so more of the trained index is searched. Higher = better recall, slower.
   LET score = APPROX_NEAR_COSINE(doc.embedding, @qvec, {nProbe: @nprobe})
   SORT score DESC
+  LIMIT @pool
+  RETURN { key: doc._key, text: doc.text, score: score, agent_id: doc.agent_id,
+           type: doc.type, kind: doc.kind, event_time: doc.event_time, pinned: doc.pinned,
+           strength: doc.strength, accessed_at: doc.accessed_at, created_at: doc.created_at }
+"""
+
+# Date arm: the memories dated inside the span a question names ("four weeks ago"), ranked by
+# closeness to the query, or listed by date without a query vector (the reranker then orders
+# them). Exact cosine over one tenant's window, so it needs no trained index.
+_DATE_QUERY = """
+FOR doc IN memories
+  FILTER doc.tenant_id == @tenant_id
+     AND doc.agent_id IN @agent_ids
+     AND doc.invalid_at == null
+     AND doc.event_time >= @start AND doc.event_time < @end
+  LET score = LENGTH(@qvec) > 0 ? COSINE_SIMILARITY(doc.embedding, @qvec) : 0
+  SORT score DESC, doc.event_time DESC
   LIMIT @pool
   RETURN { key: doc._key, text: doc.text, score: score, agent_id: doc.agent_id,
            type: doc.type, kind: doc.kind, event_time: doc.event_time, pinned: doc.pinned,
@@ -347,6 +365,7 @@ class _Candidate:
     # GW-3: for a graph row, the entity and the seed hit that reached it ("[via X: seed]")
     bridge: str | None = None
     kind: str = ""  # "observation" for a consolidated belief (it takes an observation slot)
+    date_rank: int = 0  # 1-based rank in the date arm (0 = the date arm didn't return it)
 
 
 def _candidate(row: dict[str, Any]) -> _Candidate:
@@ -453,6 +472,7 @@ def _arm_weight(name: str, graph_weight: float | None = None) -> float:
         "bm25": settings.rrf_bm25_weight,
         "graph": settings.rrf_graph_weight if graph_weight is None else graph_weight,
         "vector": settings.rrf_vector_weight,
+        "date": settings.rrf_date_weight,
     }.get(name, 1.0)
 
 
@@ -470,6 +490,8 @@ def _rrf_fuse(
             if cand is None:
                 cand = by_key[key] = _candidate(row)
             cand.signals.add(name)
+            if name == "date":
+                cand.date_rank = rank
             cand.fused_score += weight / (_RRF_K + rank)
     return sorted(by_key.values(), key=lambda c: c.fused_score, reverse=True)
 
@@ -653,6 +675,7 @@ def retrieve(
     access_sink: AccessSink | None = None,
     arm_runner: ArmRunner | None = None,
     observation_slots: int | None = None,
+    query_time: str | None = None,
 ) -> RetrieveResult:
     """Instrumented retrieval (DESIGN.md §18): span + metrics + §15 degradation.
 
@@ -672,12 +695,17 @@ def retrieve(
     surfaced keys instead of the access refresh being written here, so a server can write it
     after responding. `arm_runner` runs the BM25 and vector arms at once when the vector arm
     is on. `observation_slots=None` uses `settings.observation_slots`: the most observations
-    added on top of the k memories; they never take a memory's place. Any failure degrades to
+    added on top of the k memories; they never take a memory's place. With
+    `settings.date_window` on, a query that names a span ("four weeks ago") also searches the
+    memories dated in it, counted back from `query_time` (ISO; now when omitted). Any failure
+    degrades to
     an empty (memory-less) result and a `degraded` event, so a memory fault never breaks the
     turn.
     """
     if as_of and _event_sort_key(as_of) is None:  # a caller error, not a memory fault
         raise ValueError(f"unparseable as_of {as_of!r}; use an ISO date or date-time")
+    if query_time and _event_sort_key(query_time) is None:
+        raise ValueError(f"unparseable query_time {query_time!r}; use an ISO date or date-time")
     pool = candidate_pool if candidate_pool is not None else settings.candidate_pool
     started = time.perf_counter()
     timer = StageTimer("retrieve")  # /health retrieve.<stage>: where a read's time goes
@@ -711,6 +739,7 @@ def retrieve(
                 access_sink=access_sink,
                 arm_runner=arm_runner,
                 observation_slots=observation_slots,
+                query_time=query_time,
             )
     except Exception as exc:  # noqa: BLE001 — §15: memory failures never break the turn
         metrics.emit("degraded", op="retrieve", reason=type(exc).__name__)
@@ -773,8 +802,10 @@ def _gather_fused(
     timer: StageTimer | None = None,
     graph_weight: float | None = None,
     graph_scoring: str = "structural",
+    window: tuple[str, str] | None = None,
 ) -> list[_Candidate]:
-    """One query's arms (BM25 + vector + graph) → RRF fusion → recency boost.
+    """One query's arms (BM25 + vector + graph, + date when `window` is set) → RRF fusion →
+    recency boost.
 
     The per-query core of retrieval, sorted by the recency-decayed fused score.
     Multihop (RQ-1) calls this once per sub-query and fuses the results a second time.
@@ -838,6 +869,15 @@ def _gather_fused(
             ranked_lists.append(graph_rows)
             names.append("graph")
 
+    # After the graph seeds are drawn, so the date arm doesn't change what the graph expands.
+    if window is not None:
+        with t.stage("date"):
+            start, end = window
+            qvec = query_vec if use_vector else []
+            date_rows = _run(db, _DATE_QUERY, {**scope, "start": start, "end": end, "qvec": qvec})
+        if date_rows:
+            ranked_lists.append(date_rows)
+            names.append("date")
     with t.stage("fuse"):
         fused = _rrf_fuse(ranked_lists, names, graph_weight)
 
@@ -1135,6 +1175,7 @@ def _retrieve_impl(
     arm_runner: ArmRunner | None = None,
     timer: StageTimer | None = None,
     observation_slots: int | None = None,
+    query_time: str | None = None,
 ) -> RetrieveResult:
     """BM25 (+ vector when trained) → RRF → (rerank) → MMR → tiered token-budget assembly.
 
@@ -1159,6 +1200,10 @@ def _retrieve_impl(
     # Unset: rarity on reranked reads (where graph rerank slots and bridge context use it),
     # structural otherwise (§23 rev 112).
     graph_scoring = settings.graph_scoring or ("rarity" if use_rerank else "structural")
+    span_days = None
+    if settings.date_window:
+        ref = _event_sort_key(query_time or now)
+        span_days = date_window(query, ref) if ref is not None else None
 
     def gather(q: str, vec: list[float], ready: bool | None = None) -> list[_Candidate]:
         """Run the per-query arm gather with this call's shared scope bound."""
@@ -1179,6 +1224,7 @@ def _retrieve_impl(
             timer=t,
             graph_weight=graph_weight,
             graph_scoring=graph_scoring,
+            window=span_days,
         )
 
     if mode == "multihop":
@@ -1270,6 +1316,13 @@ def _retrieve_impl(
             selected = _supersession(db, selected, k, tenant_id=tenant_id,
                                      agent_ids=agent_ids, as_of=as_of_key)
     observed = _observation_floor(selected, observed, settings.observation_floor_rank)
+    # The best memories from inside the named span join on top of the k hits. The reranker scores
+    # wording alone, so the turn a question finds only by its date ("what did I buy four weeks
+    # ago?") lands just below the cut (rank 21–23 of k=20 on LongMemEval).
+    if settings.date_window_slots:
+        chosen = {c.key for c in selected}
+        dated = [c for c in fused if c.date_rank and c.key not in chosen]
+        selected = [*selected, *dated[:settings.date_window_slots]]
     # Entity summaries take up to the semantic tier's share of
     # the budget first; the memories fill the rest, so the total stays within max_memory_tokens.
     entities, entity_tokens = "", 0

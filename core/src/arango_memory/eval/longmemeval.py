@@ -30,6 +30,7 @@ import argparse
 import dataclasses
 import json
 import math
+import re
 import sys
 import threading
 from collections.abc import Callable, Sequence
@@ -73,6 +74,17 @@ _ANSWER_SYSTEM = (
     "a missing fact.\n"
     "End with a final line starting `Answer:`."
 )
+# The converter prefixes each question with the date it was asked; relative dates count from it.
+_QUESTION_DATE = re.compile(r"^\[Today's date is ([^\]]+?)\.?\]")
+
+
+def _question_date(question: str) -> str | None:
+    """The ISO date-time a converted question was asked, or None when it carries no date."""
+    m = _QUESTION_DATE.match(question)
+    key = _event_sort_key(m.group(1)) if m else None
+    return key.isoformat() if key else None
+
+
 _ANSWER_MAX_TOKENS = 1200  # room for the listed excerpts and the reasoning before the answer
 
 # Judge rules follow the official LongMemEval grader (`src/evaluation/evaluate_qa.py`), which
@@ -359,6 +371,7 @@ def _process_sample(
                 # Variants compare scorings on identical state: a read-only probe, so one
                 # variant's spaced-repetition refresh can't shift the decay the next one sees.
                 record_access=not variant,
+                query_time=_question_date(qa.question),
             )
             ev = (
                 _evidence_metrics(
