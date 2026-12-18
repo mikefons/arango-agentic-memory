@@ -58,6 +58,7 @@ def test_window_brings_in_a_memory_that_shares_no_words(
                           agent_id="a", k=5, rerank=False, query_time="2023-04-22T08:01:00")
         return [h.text for h in result.hits]
 
+    monkeypatch.setattr(settings, "date_window", False)
     assert not any("road bike" in x for x in texts())
     monkeypatch.setattr(settings, "date_window", True)
     assert any("road bike" in x for x in texts())

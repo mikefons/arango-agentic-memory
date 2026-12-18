@@ -12,6 +12,14 @@ repository.
 
 ## [Unreleased]
 
+### Changed
+
+- **The date window is on by default.** A read whose query names a span ("four weeks ago",
+  "last Saturday") now also searches the memories dated in it; set `DATE_WINDOW=false` for the
+  old behaviour. It makes no model calls and leaves other queries unchanged. On the 21
+  LongMemEval questions that name a span, answer accuracy rose from 0.667 to 0.746 with Haiku
+  (three passes) and from 0.667 to 0.857 with Sonnet 5.5 (one pass).
+
 ## [0.11.0] — 2026-12-18
 
 ### Added

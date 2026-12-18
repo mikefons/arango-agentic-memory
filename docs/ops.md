@@ -204,7 +204,7 @@ observations shown for refinement), `OBSERVATIONS_MAX_PER_RUN` (500 — writes p
 `OBSERVATION_SLOTS` (3 — observations a read adds on top of its k memories; 0 leaves them out),
 `OBSERVATION_FLOOR_RANK` (5 — an observation takes a slot only if it scores at least as well as
 that-ranked memory of the read; 0 = no floor),
-`DATE_WINDOW` (`false` — a read whose query names a span, such as "four weeks ago" or "last
+`DATE_WINDOW` (`true` — a read whose query names a span, such as "four weeks ago" or "last
 Saturday", also searches the memories dated in that span, counted back from the call's
 `query_time` or now), `RRF_DATE_WEIGHT` (1.0 — that arm's fusion weight), `DATE_WINDOW_SLOTS` (3
 — the best memories from the span added on top of the k hits when they missed the cut),
