@@ -662,6 +662,17 @@
             "title": "Neighbor Turns",
             "type": "integer"
           },
+          "query_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query Time"
+          },
           "rerank": {
             "title": "Rerank",
             "type": "boolean"

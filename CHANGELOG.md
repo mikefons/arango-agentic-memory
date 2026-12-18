@@ -12,6 +12,13 @@ repository.
 
 ## [Unreleased]
 
+### Added
+
+- **`query_time` on `POST /v1/retrieve`.** `opts.query_time` (ISO date or date-time) sets the
+  time a span like "four weeks ago" is counted back from when `DATE_WINDOW=true`, so API and
+  TypeScript-client callers can replay past conversations the way `retrieve()` already could.
+  Now when omitted; an unparseable value is a 422, like `as_of`.
+
 ## [0.11.0] — 2026-12-18
 
 ### Added
