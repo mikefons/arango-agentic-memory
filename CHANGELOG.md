@@ -12,6 +12,8 @@ repository.
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-12-18
+
 ### Added
 
 - **Date window (experimental, off by default).** With `DATE_WINDOW=true`, a read whose query
@@ -913,6 +915,7 @@ The core image is published for `linux/amd64` and `linux/arm64`.
 - **`core/.dockerignore`** keeps `.env`, benchmark data, and caches out of the Docker build context, so
   a future broad `COPY` can't bake secrets into a published image.
 
+[0.11.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.11.0
 [0.10.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.10.0
 [0.9.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.9.0
 [0.8.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.8.0
