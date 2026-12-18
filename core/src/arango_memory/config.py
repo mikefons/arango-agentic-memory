@@ -193,8 +193,9 @@ class Settings(BaseSettings):
     # the read (0 = no floor).
     observation_floor_rank: int = Field(default=5, ge=0, le=100)
     # A read whose query names a span ("four weeks ago", "last Saturday") also searches the
-    # memories dated in it, fused as one more arm at `rrf_date_weight`. Off until measured.
-    date_window: bool = False
+    # memories dated in it, fused as one more arm at `rrf_date_weight`. No model calls; a query
+    # that names no span reads as before.
+    date_window: bool = True
     rrf_date_weight: float = Field(default=1.0, ge=0.0, le=1.0)
     # The date arm's best memories added on top of the k hits when they didn't make it on rank.
     date_window_slots: int = Field(default=3, ge=0, le=20)
