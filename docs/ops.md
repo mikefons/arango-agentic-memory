@@ -100,7 +100,7 @@ need no API keys.
 | Var | Default | Real option |
 |---|---|---|
 | `EMBEDDING_PROVIDER` (+ `OPENAI_API_KEY`, `EMBEDDING_MODEL`) | `fake` | `openai` |
-| `GENERATION_PROVIDER` (+ `ANTHROPIC_API_KEY`, `BACKGROUND_MODEL`, `BACKGROUND_THINKING`) | `fake` | `anthropic` (`claude-haiku-5-5`; `BACKGROUND_THINKING=false` sends `thinking: disabled` for these short calls — set `true` for a model that rejects it, e.g. Opus 5.5 / Sonnet 5.5) |
+| `GENERATION_PROVIDER` (+ `ANTHROPIC_API_KEY`, `BACKGROUND_MODEL`, `BACKGROUND_THINKING`) | `fake` | `anthropic` (`claude-haiku-5-5`; `BACKGROUND_THINKING=false` turns thinking off for these short calls in the form the model accepts — set `true` for a model that can't turn it off, e.g. Opus 5.5) |
 | `EXTRACTION_PROVIDER` | `fake` | `spacy` \| `gliner` \| `haiku` \| `layered`. The core image includes `spacy` and its small English model; elsewhere install the `extraction-spacy` extra (`make spacy-model` for the model). `gliner` and `layered` need the `extraction` extra, which the image doesn't have. `spacy` drops quantities and times (dates, money, percentages, counts) a short fixed list of business shorthand (ARR, NRR, LOI, CFO, CRM, IP, Q&A, FY/quarter labels and the like) and the document words "Management" and "Letter of Intent" when they are the whole name, with or without an article. It trims a possessive ending, trailing shorthand ("Acme CFO" → "Acme") and an unclosed bracket ("Acme (Series" → "Acme"), splits a name at CEO, CFO, COO or CTO when two or more words follow ("Acme CFO Jane Doe" → "Acme" and the person "Jane Doe"; a company named that way, such as "Acme COO Advisory Group", is split too), splits a comma list whose parts are each two words or more, and reads a spaced dash or slash as a sentence break |
 | `EXTRACTION_CONCURRENCY` | `8` | threads for per-memory extraction in the batched graph pass (IN-7) — **LLM extraction only** (`haiku`, or `layered` with its Haiku tier); raise it there, it's the wall. CPU-bound extractors (`fake`/`spacy`/`gliner`) ignore it and run sequentially: threads just contend for the GIL (spaCy, one 413-turn question: 2m14s at 8 vs 42s at 1). A custom extractor is threaded unless it sets `io_bound = False` |
 | `MEMORY_MODE` | `lite` | `full` (adds HyDE + adaptive gate + prospective indexing) |
@@ -591,7 +591,10 @@ Each question becomes its own tenant (its evidence + distractor sessions as the 
 report is **Accuracy** overall + per `question_type`, plus a **correct-decline rate** over the
 abstention (`_abs`) questions. `--min-accuracy X` makes the run exit nonzero below a gate.
 Note the accuracy partly reflects the answerer/judge model, so record which model was used and
-read it alongside the LoCoMo/MuSiQue retrieval-recall numbers (which isolate the memory layer).
+read it alongside the LoCoMo/MuSiQue retrieval-recall numbers (which isolate the memory layer). How
+much the answering model moves the score is measured in DESIGN.md ("LongMemEval: the answering
+model sets the ceiling"): about 0.84 answered by Haiku 5.5 and 0.91 by Sonnet 5.5, from the same
+memories.
 
 **Comparing rerank scorings (RQ-3).** `--rerank-scoring replace,rrf,event_time:0.2` evaluates
 each variant against **one** ingest per question (read-only retrieval probes, so variants see

@@ -2194,6 +2194,42 @@ cross-encoder's pilot gain did not hold out. Pair scoring lifts hop-2 passages a
 alike: taking the better of the two scores pushed direct hits out (−45 / +15); averaging them was
 neutral (+14 / −10). Defaults unchanged.
 
+### LongMemEval: the answering model sets the ceiling (measured December 2026)
+
+A memory layer retrieves; the caller's model answers. To see which part limits the score, the same
+ingest and the same retrieval (`--mode lite --rerank`, k 20, no observations, no date window) were
+answered by different models, all graded by the same Haiku 5.5 judge with thinking off
+(`--answer-model`, `--answer-thinking`, `--judge-model`). Each question type was measured on its
+own sample: 148 questions for the first four types, all 189 temporal-reasoning and
+single-session-assistant questions for the other two.
+
+| question type | n | evidence recall | Haiku 5.5 (3 passes) | Haiku 5.5 + thinking (2 passes) | Sonnet 5.5 + thinking (1 pass) |
+|---|---|---|---|---|---|
+| multi-session | 60 | 0.86 | 0.683 | 0.717 | **0.867** |
+| single-session-preference | 28 | 0.79 | 0.774 | 0.821 | **0.964** |
+| knowledge-update | 30 | 1.00 | 0.978 | 0.950 | 0.933 |
+| single-session-user | 30 | 1.00 | 0.956 | 0.967 | 0.967 |
+| temporal-reasoning | 133 | 0.93 | 0.827 | not run | **0.880** |
+| single-session-assistant | 56 | 0.95 | 0.958 | not run | 0.964 |
+
+- **The answering model is the main limit.** Retrieval was identical in every column, and most
+  evidence was already in the context. Sonnet 5.5 beat Haiku on the first four types by 35
+  questions to 5, and on the other two by 18 to 4 (both p < 0.01, sign test). The gain is largest
+  where the answer has to be put together: counting items across sessions (multi-session) and
+  tailoring a suggestion to what the user said (preference).
+- **Thinking and self-review don't close the gap for Haiku.** Haiku with thinking (0.845, 0.824 on the
+  first four types) stayed inside the spread of plain Haiku's passes (0.770–0.851). Having Haiku check its own draft against the
+  context before answering was tried on 18 questions Sonnet got right and Haiku missed: 0.352
+  with the review, 0.352 without. The review repeated the same counting mistakes.
+- **Whole benchmark, estimated.** Weighting each type by its share of LongMemEval-S gives about
+  **0.84 answered by Haiku 5.5** and **0.91 answered by Sonnet 5.5**. Multi-session is the least
+  certain part: 60 of its 133 questions were measured.
+
+**What to do with it.** Report LongMemEval accuracy with the answering model named, and compare
+memory changes with the answering model held fixed. In use, a stronger answering model is the
+largest single lever on answer quality, larger than any retrieval change measured here; the memory
+layer's job is to put the evidence in the context, which it does for most questions.
+
 ### Recall vs corpus size — the fusion-holds curve (RCV-1)
 
 The project's thesis as a chart: on an **open corpus that grows**, graph+vector+BM25 fusion
