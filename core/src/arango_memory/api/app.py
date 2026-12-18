@@ -18,7 +18,7 @@ import anyio
 from arango.database import StandardDatabase
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 from .. import __version__
 from ..client import ArangoMemoryClient
@@ -228,14 +228,16 @@ class RetrieveOptions(BaseModel):
     supersession: bool = settings.fact_supersession
     # GX-2: point-in-time view — only memories that existed by this ISO date/date-time
     as_of: str | None = None
+    # DATE_WINDOW: count spans like "four weeks ago" back from this ISO time (now if omitted)
+    query_time: str | None = None
     # also inject the turns within this many positions of each hit, in its session
     neighbor_turns: int = Field(default=settings.retrieve_neighbor_turns, ge=0, le=5)
 
-    @field_validator("as_of")
+    @field_validator("as_of", "query_time")
     @classmethod
-    def _as_of_parses(cls, v: str | None) -> str | None:
+    def _is_iso_time(cls, v: str | None, info: ValidationInfo) -> str | None:
         if v is not None and memory_time_key(v, None) is None:
-            raise ValueError("as_of must be an ISO date or date-time")
+            raise ValueError(f"{info.field_name} must be an ISO date or date-time")
         return v
 
 
@@ -1085,6 +1087,7 @@ def retrieve_endpoint(
         entity_summaries=req.opts.entity_summaries,
         supersession=req.opts.supersession,
         as_of=req.opts.as_of,
+        query_time=req.opts.query_time,
         neighbor_turns=req.opts.neighbor_turns,
         access_sink=_after_response(background, db),
         arm_runner=request.app.state.arms,
