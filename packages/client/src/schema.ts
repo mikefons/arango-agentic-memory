@@ -718,6 +718,8 @@ export interface components {
             n_probe?: number;
             /** Neighbor Turns */
             neighbor_turns?: number;
+            /** Query Time */
+            query_time?: string | null;
             /** Rerank */
             rerank?: boolean;
             /** Supersession */

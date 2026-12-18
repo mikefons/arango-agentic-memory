@@ -6,6 +6,7 @@ from datetime import datetime
 
 import pytest
 from arango.database import StandardDatabase
+from fastapi.testclient import TestClient
 
 from arango_memory.config import settings
 from arango_memory.eval.longmemeval import _question_date
@@ -67,6 +68,39 @@ def test_window_brings_in_a_memory_that_shares_no_words(
 def test_bad_query_time_is_a_caller_error(db: StandardDatabase) -> None:
     with pytest.raises(ValueError, match="query_time"):
         retrieve(db, query="x", tenant_id="t_dw2", agent_id="a", query_time="last tuesday")
+
+
+def test_api_counts_back_from_query_time(
+    db: StandardDatabase, api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    t = "t_dw4"
+    for day in range(1, 21):
+        store(db, content=f"I want to buy more house plants, idea number {day}",
+              tenant_id=t, agent_id="a", event_time=f"2023-04-{day:02d}T09:00:00")
+    store(db, content="Picked up a carbon road bike from the shop downtown",
+          tenant_id=t, agent_id="a", event_time="2023-03-25T09:00:00")
+    force_view_sync(db, t)
+    monkeypatch.setattr(settings, "date_window", True)
+
+    def texts(**opts: object) -> list[str]:
+        r = api.post("/v1/retrieve", json={
+            "query": "What did I buy four weeks ago?", "ctx": {"tenant_id": t, "agent_id": "a"},
+            "opts": {"k": 5, "rerank": False, **opts},
+        })
+        assert r.status_code == 200, r.text
+        return [h["text"] for h in r.json()["hits"]]
+
+    assert not any("road bike" in x for x in texts())  # counted from now: a 2023 date is out
+    assert any("road bike" in x for x in texts(query_time="2023-04-22T08:01:00"))
+
+
+def test_bad_query_time_is_a_422(api: TestClient) -> None:
+    r = api.post("/v1/retrieve", json={
+        "query": "x", "ctx": {"tenant_id": "t_dw5", "agent_id": "a"},
+        "opts": {"query_time": "last tuesday"},
+    })
+    assert r.status_code == 422
+    assert "query_time" in r.text
 
 
 def test_date_slots_add_window_memories_that_lost_on_rank(
