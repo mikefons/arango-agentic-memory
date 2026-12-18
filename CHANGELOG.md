@@ -12,12 +12,14 @@ repository.
 
 ## [Unreleased]
 
+## [0.11.1] — 2026-12-18
+
 ### Added
 
 - **`query_time` on `POST /v1/retrieve`.** `opts.query_time` (ISO date or date-time) sets the
   time a span like "four weeks ago" is counted back from when the date window is on, so API and
   TypeScript-client callers can replay past conversations the way `retrieve()` already could.
-  Now when omitted; an unparseable value is a 422, like `as_of`.
+  Defaults to now; an unparseable value is a 422, like `as_of`.
 
 ### Changed
 
@@ -26,6 +28,13 @@ repository.
   old behaviour. It makes no model calls and leaves other queries unchanged. On the 21
   LongMemEval questions that name a span, answer accuracy rose from 0.667 to 0.746 with Haiku
   (three passes) and from 0.667 to 0.857 with Sonnet 5.5 (one pass).
+
+### Documentation
+
+- **The answering model sets the LongMemEval ceiling** (DESIGN.md). From the same memories,
+  Haiku 5.5 answers about 0.84 of the benchmark and Sonnet 5.5 about 0.91; report scores with
+  the answering model named. `BACKGROUND_THINKING` in ops.md is corrected: Sonnet 5.5 no longer
+  needs `true`.
 
 ## [0.11.0] — 2026-12-18
 
@@ -930,6 +939,7 @@ The core image is published for `linux/amd64` and `linux/arm64`.
 - **`core/.dockerignore`** keeps `.env`, benchmark data, and caches out of the Docker build context, so
   a future broad `COPY` can't bake secrets into a published image.
 
+[0.11.1]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.11.1
 [0.11.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.11.0
 [0.10.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.10.0
 [0.9.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.9.0
