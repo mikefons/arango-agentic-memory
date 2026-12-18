@@ -607,6 +607,17 @@ disjoint dev/test splits, e.g. tune on `--types knowledge-update --limit 26` and
 To repeat only the answer step, use **`--answer-only`** with the same `ARANGO_DB`. It skips ingest
 and Dream and reuses what the earlier run stored, so repeated passes measure answerer and judge
 noise cheaply. Give each pass its own `--checkpoint`.
+The answering model and the judge are set apart: **`--answer-model`** picks the model that answers
+and **`--answer-thinking`** lets it think (with an 8,000-token answer budget, since thinking counts
+against it), while **`--judge-model`** picks the grader, which always runs with thinking off. Both
+default to `BACKGROUND_MODEL`, so an answerer experiment on one ingest never changes the grading:
+
+```
+python -m arango_memory.eval.longmemeval q.json --rerank --answer-only --answer-thinking \
+  --checkpoint think_p1.jsonl
+python -m arango_memory.eval.longmemeval q.json --rerank --answer-only \
+  --answer-model claude-sonnet-5-5 --checkpoint sonnet_p1.jsonl
+```
 **`--observations`** writes observations (DESIGN §13) for each question after ingest and Dream:
 one LLM call per subject and batch of new memories. Without `--extract` only the user subject
 has memories. **`--observations-out obs.jsonl`** dumps every observation with the text of its

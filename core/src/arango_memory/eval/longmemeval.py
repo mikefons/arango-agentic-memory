@@ -86,6 +86,8 @@ def _question_date(question: str) -> str | None:
 
 
 _ANSWER_MAX_TOKENS = 1200  # room for the listed excerpts and the reasoning before the answer
+# With thinking on, thinking tokens count against max_tokens too; 1,200 would cut off `Answer:`.
+_ANSWER_THINKING_MAX_TOKENS = 8000
 
 # Judge rules follow the official LongMemEval grader (`src/evaluation/evaluate_qa.py`), which
 # grades per question type; only the reply format differs (one word, parsed by token).
@@ -128,12 +130,12 @@ _ABSTAIN_JUDGE_SYSTEM = (
 )
 
 
-def generate_answer(question: str, context: str, *, generator: Generator) -> str:
+def generate_answer(
+    question: str, context: str, *, generator: Generator, max_tokens: int = _ANSWER_MAX_TOKENS,
+) -> str:
     """The answer step: respond to the question from the retrieved memory context."""
     prompt = f"Memory context:\n{context or '(none)'}\n\nQuestion: {question}"
-    return generator.complete(
-        prompt, system=_ANSWER_SYSTEM, max_tokens=_ANSWER_MAX_TOKENS
-    ).strip()
+    return generator.complete(prompt, system=_ANSWER_SYSTEM, max_tokens=max_tokens).strip()
 
 
 def judge_correct(
@@ -323,6 +325,8 @@ def _process_sample(
     *,
     gen: Generator,
     jdg: Generator,
+    ans: Generator | None = None,
+    answer_max_tokens: int = _ANSWER_MAX_TOKENS,
     agent_id: str,
     mode: str,
     k: int,
@@ -383,7 +387,8 @@ def _process_sample(
             answer, correct, answer_error = "", False, False
             if judge_answers:
                 try:
-                    answer = generate_answer(qa.question, retrieved.context, generator=gen)
+                    answer = generate_answer(qa.question, retrieved.context,
+                                             generator=ans or gen, max_tokens=answer_max_tokens)
                 except Exception as exc:  # noqa: BLE001 — one transient LLM fault (a 5xx that
                     # outlived the SDK's retries) must not kill an hour-long run whose scores are
                     # only written at the end. Scored incorrect, counted, and dropped from the
@@ -419,6 +424,8 @@ def run_longmemeval(
     *,
     generator: Generator | None = None,
     judge: Generator | None = None,
+    answerer: Generator | None = None,
+    answer_max_tokens: int = _ANSWER_MAX_TOKENS,
     agent_id: str = "assistant",
     mode: str = "lite",
     k: int = 20,
@@ -470,7 +477,11 @@ def run_longmemeval(
     (ingest + Dream State) and only retrieves, answers and judges. Ingest and Dream are ~95% of a
     run's cost, so repeated answer passes over one ingest measure the answerer/judge noise floor
     for a few cents. Every question's tenant must already exist; this is checked before any LLM
-    call."""
+    call.
+
+    `generator` runs ingest-side LLM work (Dream State, observations) and, unless `answerer` is
+    given, the answers; `judge` (default: `generator`) grades them. `answer_max_tokens` bounds
+    each answer (raise it when the answerer thinks: thinking tokens count against it)."""
     gen = generator or get_generator()
     jdg = judge or gen
     if answer_only and (dream or extract or resume):
@@ -524,7 +535,8 @@ def run_longmemeval(
         if resume:  # clear any partial ingest left by an interrupted run (see docstring)
             purge(conn, tenant_id=sample.sample_id)
         return _process_sample(
-            conn, sample, gen=gen, jdg=jdg, agent_id=agent_id, mode=mode, k=k,
+            conn, sample, gen=gen, jdg=jdg, ans=answerer, answer_max_tokens=answer_max_tokens,
+            agent_id=agent_id, mode=mode, k=k,
             rerank=rerank, extract=extract, max_memory_tokens=max_memory_tokens,
             variants=variants, judge_answers=judge_answers,
             dream=dream, answer_only=answer_only, observations=observations,
@@ -778,6 +790,15 @@ def _build_parser() -> argparse.ArgumentParser:
                              "only retrieve, answer and judge (repeat passes measure answerer "
                              "noise). Not with --extract, --dream or --resume. With "
                              "--observations it first adds observations to that ingest")
+    parser.add_argument("--answer-model", default=None,
+                        help="model that answers (default BACKGROUND_MODEL); the judge is set "
+                             "apart by --judge-model, so changing the answerer never changes it")
+    parser.add_argument("--answer-thinking", action="store_true",
+                        help="let the answerer think, with an 8,000-token answer budget so the "
+                             "thinking can't cut off `Answer:`")
+    parser.add_argument("--judge-model", default=None,
+                        help="model that grades answers (default BACKGROUND_MODEL), always with "
+                             "thinking off")
     parser.add_argument("--observations", action="store_true",
                         help="write observations per question after ingest (and Dream): one "
                              "LLM call per subject and batch of new memories. Without --extract "
@@ -809,6 +830,16 @@ def dump_observations(db: StandardDatabase, question_ids: Sequence[str], path: s
     return len(rows)
 
 
+def _eval_generators(args: argparse.Namespace) -> tuple[Generator | None, Generator]:
+    """The answerer (None: the background generator answers) and the judge. The judge never
+    thinks and ignores the answer flags, so an answerer experiment can't move the grading."""
+    answerer = (
+        get_generator(model=args.answer_model, thinking=args.answer_thinking)
+        if args.answer_model or args.answer_thinking else None
+    )
+    return answerer, get_generator(model=args.judge_model, thinking=False)
+
+
 def main(argv: list[str] | None = None) -> int:
     # Surface real degradation reasons during the run (MA-8).
     configure_logging()
@@ -820,6 +851,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.rerank_scoring else None
     )
     samples = load_dataset(args.dataset)
+    answerer, judge = _eval_generators(args)
     report = run_longmemeval(
         db, samples, mode=args.mode, k=args.k,
         max_memory_tokens=args.max_memory_tokens,
@@ -827,7 +859,9 @@ def main(argv: list[str] | None = None) -> int:
         concurrency=args.concurrency, rerank_scorings=scorings,
         judge_answers=not args.retrieval_only, checkpoint=args.checkpoint, resume=args.resume,
         progress=True, dream=args.dream, answer_only=args.answer_only,
-        observations=args.observations,
+        observations=args.observations, answerer=answerer, judge=judge,
+        answer_max_tokens=(_ANSWER_THINKING_MAX_TOKENS if args.answer_thinking
+                           else _ANSWER_MAX_TOKENS),
     )
     if args.observations_out:
         n = dump_observations(db, [s.sample_id for s in samples], args.observations_out)
