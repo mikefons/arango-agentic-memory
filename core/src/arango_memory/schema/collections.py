@@ -145,6 +145,8 @@ def _ensure_scope_indexes(db: StandardDatabase) -> None:
         ("memories", "idx_mem_scope", ["tenant_id", "agent_id", "invalid_at"]),
         # Neighbour expansion reads the turns next to a hit in its session.
         ("memories", "idx_mem_turn", ["tenant_id", "agent_id", "session_id", "turn_index"]),
+        # The date arm reads one tenant's memories inside a span of days.
+        ("memories", "idx_mem_event_time", ["tenant_id", "agent_id", "event_time"]),
         # Dream / community / salience / ontology / entity API / forget scan entities.
         ("entities", "idx_entity_scope", ["tenant_id", "invalid_at"]),
         # LangChain history reads a session's episodes in order.

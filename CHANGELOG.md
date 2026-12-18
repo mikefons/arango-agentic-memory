@@ -14,6 +14,12 @@ repository.
 
 ### Added
 
+- **Date window (experimental, off by default).** With `DATE_WINDOW=true`, a read whose query
+  names a span ("what did I buy four weeks ago?", "last Saturday") also searches the memories
+  dated in it, and up to `DATE_WINDOW_SLOTS` of them join on top of the k hits. `retrieve()`
+  takes `query_time` to count the span from (now when omitted); the LongMemEval harness passes
+  each question's date. On the 21 LongMemEval temporal questions that name a span, evidence
+  recall rose from 0.70 to 0.89 (4 better, none worse); other questions are unchanged.
 - **Observations (experimental, off by default).** With `OBSERVATIONS=true`, Dream State writes
   beliefs drawn from several memories of one agent: a preference, a dated list, a change. Each
   observation cites its evidence (`evidence` edges, `proof_count`), can be refined (the old

@@ -192,6 +192,12 @@ class Settings(BaseSettings):
     # An observation takes a slot only if it scores at least as well as this-ranked memory of
     # the read (0 = no floor).
     observation_floor_rank: int = Field(default=5, ge=0, le=100)
+    # A read whose query names a span ("four weeks ago", "last Saturday") also searches the
+    # memories dated in it, fused as one more arm at `rrf_date_weight`. Off until measured.
+    date_window: bool = False
+    rrf_date_weight: float = Field(default=1.0, ge=0.0, le=1.0)
+    # The date arm's best memories added on top of the k hits when they didn't make it on rank.
+    date_window_slots: int = Field(default=3, ge=0, le=20)
     # Ontology evolution (DESIGN.md §13, v2 research): propose typed relationships
     # from recurring associated_with clusters, human-in-loop. Off by default.
     ontology_evolution: bool = False
