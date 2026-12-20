@@ -15,6 +15,7 @@ from typing import Any, Literal, cast
 
 from arango.cursor import Cursor
 from arango.database import StandardDatabase
+from arango.exceptions import AQLQueryExecuteError
 
 from .config import Settings, settings
 from .embedding import Embedder
@@ -26,6 +27,7 @@ from .schema.collections import (
     EDGE_COLLECTIONS,
     GRAPH_NAME,
     SEARCH_VIEW,
+    STALE_VECTOR_ENTRY,
     WRITE_QUEUE_COLLECTION,
     has_vector_index,
     vector_training_threshold,
@@ -101,9 +103,43 @@ def _model_label(embedder: Embedder) -> str:
     return f"{embedder.model} (version {embedder.version})"
 
 
+# Every index entry read back once: all IVF cells probed, no limit short of the whole index.
+_PROBE_ALL = """
+FOR doc IN memories
+  SORT APPROX_NEAR_COSINE(doc.embedding, @qvec, {nProbe: @lists}) DESC
+  LIMIT @n
+  // LENGTH(doc) reads each document back, which is what fails on a stale entry.
+  COLLECT AGGREGATE n = SUM(LENGTH(doc) > 0 ? 1 : 0)
+  RETURN n
+"""
+
+
+def find_stale_vector_entry(db: StandardDatabase) -> str | None:
+    """The server's message if the vector index holds an entry for a document revision that no
+    longer exists, else None. Reads every entry, so its cost grows with the corpus."""
+    indexes = cast(list[dict[str, Any]], db.collection("memories").indexes())
+    params = next(i for i in indexes if i.get("type") == "vector")["params"]
+    bind: dict[str, Any] = {
+        "qvec": [1.0] * int(params["dimension"]), "lists": int(params["nLists"]),
+        "n": cast(int, db.collection("memories").count()) + 1,
+    }
+    try:
+        list(cast(Cursor, db.aql.execute(_PROBE_ALL, bind_vars=bind)))
+    except AQLQueryExecuteError as exc:
+        if STALE_VECTOR_ENTRY in str(exc):
+            return str(exc)
+        raise
+    return None
+
+
 def check_vector_index(db: StandardDatabase, cfg: Settings) -> Check:
     """Whether the vector arm can run, or retrieval is keyword + graph only."""
     if has_vector_index(db):
+        stale = find_stale_vector_entry(db)
+        if stale:
+            return Check("vector index", "fail", f"holds an entry for a missing document: {stale}",
+                         "run `arango-memory-ops vector-rebuild`; until then the vector arm "
+                         "falls back to an exact scan")
         return Check("vector index", "ok", "trained")
     count = cast(int, db.collection("memories").count())
     need = vector_training_threshold(cfg.vector_n_lists, cfg.vector_train_factor)
