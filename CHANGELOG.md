@@ -12,6 +12,20 @@ repository.
 
 ## [Unreleased]
 
+## [0.11.2] — 2026-12-20
+
+### Fixed
+
+- **A stale vector-index entry no longer empties retrieval.** ArangoDB's vector index can keep an
+  entry for a memory revision that no longer exists; every vector search whose nearest neighbours
+  include it then fails with `failed to materialize document`. That failure used to make
+  `retrieve` return no memories at all. The vector arm now falls back to an exact cosine scan of
+  the tenant's memories, emits a `degraded` event (`op=vector`, `reason=stale_vector_entry`) and
+  logs a hint to run `arango-memory-ops vector-rebuild`.
+- **`ops doctor` detects a stale vector-index entry.** The vector index check now reads back every
+  entry and fails with a `vector-rebuild` hint when one points at a missing document. The probe's
+  cost grows with the corpus (about 10 s at 117k memories, 28 s at 247k).
+
 ## [0.11.1] — 2026-12-18
 
 ### Added
@@ -939,6 +953,7 @@ The core image is published for `linux/amd64` and `linux/arm64`.
 - **`core/.dockerignore`** keeps `.env`, benchmark data, and caches out of the Docker build context, so
   a future broad `COPY` can't bake secrets into a published image.
 
+[0.11.2]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.11.2
 [0.11.1]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.11.1
 [0.11.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.11.0
 [0.10.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.10.0
