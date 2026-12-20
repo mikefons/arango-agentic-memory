@@ -295,6 +295,10 @@ def vector_index_ready(
         return ready
 
 
+# ArangoDB's message when the vector index returns a document id it cannot read back.
+STALE_VECTOR_ENTRY = "failed to materialize document"
+
+
 def _build_if_warm(
     db: StandardDatabase, *, dimensions: int, n_lists: int, train_factor: int,
     collection: str,

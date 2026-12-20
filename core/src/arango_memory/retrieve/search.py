@@ -33,6 +33,7 @@ from ..lifecycle.decay import recency_boost, reset_access
 from ..models import display_event_time, utcnow_iso
 from ..schema.collections import (
     SEARCH_VIEW,
+    STALE_VECTOR_ENTRY,
     forget_vector_state,
     has_vector_index,
     vector_index_ready,
@@ -106,6 +107,22 @@ FOR doc IN memories
   // recall badly once the index trains (RCV-1 found ~30% vs the exact pre-train scan); pass
   // settings.n_probe so more of the trained index is searched. Higher = better recall, slower.
   LET score = APPROX_NEAR_COSINE(doc.embedding, @qvec, {nProbe: @nprobe})
+  SORT score DESC
+  LIMIT @pool
+  RETURN { key: doc._key, text: doc.text, score: score, agent_id: doc.agent_id,
+           type: doc.type, kind: doc.kind, event_time: doc.event_time, pinned: doc.pinned,
+           strength: doc.strength, accessed_at: doc.accessed_at, created_at: doc.created_at }
+"""
+
+# The vector arm without the index: exact cosine over one tenant. Used only when the index
+# holds an entry for a document revision that no longer exists (see `_vector_arm`).
+_VECTOR_EXACT_QUERY = """
+FOR doc IN memories
+  FILTER doc.tenant_id == @tenant_id
+     AND doc.agent_id IN @agent_ids
+     AND doc.invalid_at == null
+     AND doc.embedding != null
+  LET score = COSINE_SIMILARITY(doc.embedding, @qvec)
   SORT score DESC
   LIMIT @pool
   RETURN { key: doc._key, text: doc.text, score: score, agent_id: doc.agent_id,
@@ -774,10 +791,24 @@ def _vector_arm(
     db: StandardDatabase, bind_vars: dict[str, Any]
 ) -> list[dict[str, Any]] | None:
     """The vector arm's rows, or None if the index turns out to be gone: another process can
-    drop it while this one still has it cached as ready. Any other failure propagates."""
+    drop it while this one still has it cached as ready.
+
+    An index that holds an entry for a document revision that no longer exists fails every
+    query whose nearest neighbours include it; that fault outlives the query, so this falls
+    back to an exact scan of the tenant rather than losing the whole retrieve. Any other
+    failure propagates."""
     try:
         return _run(db, _VECTOR_QUERY, bind_vars)
-    except AQLQueryExecuteError:
+    except AQLQueryExecuteError as exc:
+        if STALE_VECTOR_ENTRY in str(exc):
+            metrics.emit("degraded", op="vector", reason="stale_vector_entry")
+            logger.warning(
+                "vector index has a stale entry; exact scan used. "
+                "Run `arango-memory-ops vector-rebuild`",
+                extra={"detail": str(exc)},
+            )
+            exact = {k: v for k, v in bind_vars.items() if k != "nprobe"}
+            return _run(db, _VECTOR_EXACT_QUERY, exact)
         forget_vector_state(db)
         if has_vector_index(db):
             raise

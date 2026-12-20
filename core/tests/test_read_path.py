@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from arango.collection import StandardCollection
 from arango.database import StandardDatabase
-from arango.exceptions import IndexCreateError
+from arango.exceptions import AQLQueryExecuteError, IndexCreateError
 from arango.request import Request
 from arango.response import Response
 
@@ -26,6 +26,7 @@ from arango_memory.schema.collections import (
     vector_index_ready,
     vector_index_state,
 )
+from arango_memory.telemetry import metrics
 
 _N_LISTS = 16
 _CTX = {"tenant_id": "t_read", "agent_id": "a"}
@@ -227,3 +228,57 @@ def test_reranked_read_lifts_the_graph_arm_weight(
     retrieve(db, query="Alice subject", rerank=False, **_CTX)
     retrieve(db, query="Alice subject", rerank=True, **_CTX)
     assert seen == [None, None, 0.7]  # unset, or unreranked → rrf_graph_weight
+
+
+def _stale_entry_error() -> AQLQueryExecuteError:
+    response = Response("post", "/_api/cursor", {}, 404, "Not Found", "")
+    response.error_code = 1202
+    response.error_message = (
+        "AQL: failed to materialize document _mm8fqfK--A (1885031438482407426) for "
+        "collection memories: NotFound:  [node #11: EnumerateNearVectorNode]")
+    return AQLQueryExecuteError(response, Request("post", "/_api/cursor"))
+
+
+def test_stale_vector_entry_falls_back_to_an_exact_scan(
+    db: StandardDatabase,
+    wait_for_searchable: Callable[..., RetrieveResult],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An index entry for a revision that no longer exists fails every ANN query near it.
+    The vector arm then scans the tenant exactly instead of failing the whole retrieve."""
+    _seed(db, wait_for_searchable, 40)
+    _build_index(db)
+    real = search._run
+
+    def poisoned(handle: StandardDatabase, query: str, bind_vars: dict[str, Any]) -> Any:
+        if query is search._VECTOR_QUERY:
+            raise _stale_entry_error()
+        return real(handle, query, bind_vars)
+
+    monkeypatch.setattr(search, "_run", poisoned)
+    seen: list[dict[str, Any]] = []
+    metrics.on("degraded", lambda **p: seen.append(p))
+    try:
+        result = retrieve(db, query="Alice subject 7", **_CTX)
+    finally:
+        metrics.clear()
+
+    assert any("vector" in h.source for h in result.hits)
+    assert {"op": "vector", "reason": "stale_vector_entry"} in seen
+    assert not any(p.get("op") == "retrieve" for p in seen)
+    assert vector_index_state(db) == "trained"  # the index is kept, not forgotten
+
+
+def test_exact_scan_matches_the_ann_arm_on_a_healthy_index(
+    db: StandardDatabase, wait_for_searchable: Callable[..., RetrieveResult]
+) -> None:
+    _seed(db, wait_for_searchable, 40)
+    _build_index(db)
+    qvec = FakeEmbedder(dimensions=settings.embedding_dimensions).embed("Alice subject 7")
+    binds = {"qvec": qvec, "agent_ids": ["a"], "tenant_id": _CTX["tenant_id"], "pool": 5}
+
+    ann = search._run(db, search._VECTOR_QUERY, {**binds, "nprobe": _N_LISTS})
+    exact = search._run(db, search._VECTOR_EXACT_QUERY, binds)
+
+    assert exact[0]["key"] == ann[0]["key"]
+    assert [round(r["score"], 4) for r in exact] == [round(r["score"], 4) for r in ann]

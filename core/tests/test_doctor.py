@@ -10,11 +10,12 @@ from arango.database import StandardDatabase
 
 from arango_memory import doctor
 from arango_memory.config import Settings
-from arango_memory.doctor import Check, run_checks
+from arango_memory.doctor import Check, check_vector_index, find_stale_vector_entry, run_checks
 from arango_memory.embedding import FakeEmbedder
 from arango_memory.ingest.store import store
 from arango_memory.models import utcnow_iso
 from arango_memory.ops import _build_parser
+from arango_memory.schema.collections import ensure_vector_index
 from arango_memory.schema.migrations import META_COLLECTION
 
 
@@ -115,6 +116,32 @@ def test_orphan_entities_and_dangling_edges_warn(
     db.collection("mentions").insert({"_from": "memories/gone", "_to": "entities/gone"})
     graph = _by_name(run_checks(db, embedder=_embedder(settings), cfg=settings))["graph"]
     assert graph.status == "warn" and "1 dangling" in graph.detail
+
+
+def _trained_index(db: StandardDatabase, settings: Settings) -> None:
+    for i in range(40):
+        store(db, content=f"memory {i} about subject {i}", tenant_id="doc_vec", agent_id="a",
+              turn_index=i)
+    assert ensure_vector_index(db, dimensions=settings.embedding_dimensions, n_lists=4)
+
+
+def test_trained_index_with_every_entry_readable_is_ok(
+    db: StandardDatabase, settings: Settings
+) -> None:
+    _trained_index(db, settings)
+    assert find_stale_vector_entry(db) is None
+    assert check_vector_index(db, settings).status == "ok"
+
+
+def test_stale_vector_entry_fails(
+    db: StandardDatabase, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _trained_index(db, settings)
+    message = "AQL: failed to materialize document _mm8fqfK--A for collection memories"
+    monkeypatch.setattr(doctor, "find_stale_vector_entry", lambda _db: message)
+    check = check_vector_index(db, settings)
+    assert check.status == "fail"
+    assert "_mm8fqfK--A" in check.detail and "vector-rebuild" in check.hint
 
 
 def test_a_failing_check_does_not_hide_the_others(
