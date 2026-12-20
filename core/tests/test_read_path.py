@@ -280,5 +280,7 @@ def test_exact_scan_matches_the_ann_arm_on_a_healthy_index(
     ann = search._run(db, search._VECTOR_QUERY, {**binds, "nprobe": _N_LISTS})
     exact = search._run(db, search._VECTOR_EXACT_QUERY, binds)
 
-    assert exact[0]["key"] == ann[0]["key"]
+    # Fake embeddings tie, so compare scores; among ties either arm may list any key first.
     assert [round(r["score"], 4) for r in exact] == [round(r["score"], 4) for r in ann]
+    top = round(ann[0]["score"], 4)
+    assert exact[0]["key"] in {r["key"] for r in ann if round(r["score"], 4) == top}
