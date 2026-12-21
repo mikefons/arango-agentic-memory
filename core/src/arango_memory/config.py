@@ -256,13 +256,12 @@ class Settings(BaseSettings):
     # answer accuracy 0.418 → 0.440) but costs conversation memory a little (LongMemEval
     # evidence recall 0.941 → 0.920), so it is opt-in (DESIGN §23 rev 110).
     rrf_graph_weight_rerank: float | None = Field(default=None, ge=0.0, le=1.0)
-    # RRF weight of the vector arm relative to BM25 (1.0). The vector arm ranks by
-    # proximity to the *query* embedding — topical similarity, which is only relevance
-    # when the query resembles the answer. On question→statement corpora it can rank noise
-    # and displace correct lexical hits: on LoCoMo, recall fell as the arm gained influence
-    # (0.44 barely probing → 0.14 with an exact search). Full mode's HyDE is the intended
-    # fix (it embeds a hypothetical answer, so proximity *is* relevance) — lower this only
-    # if your corpus shows the arm hurting with HyDE off.
+    # RRF weight of the vector arm relative to BM25 (1.0). The vector arm ranks by proximity
+    # to the *query* embedding, which is only relevance when the query resembles the answer.
+    # At equal weight it helps LoCoMo (1531 questions, OpenAI embeddings, no reranker):
+    # recall@10 0.582 without the arm → 0.685 with an exact scan. An early pipeline measured
+    # the opposite (0.44 → 0.14); that no longer holds. Lower it only if your corpus shows
+    # the arm hurting.
     rrf_vector_weight: float = Field(default=1.0, ge=0.0, le=1.0)
     # RRF weight of the BM25 arm — the reference relevance ranker, so 1.0 by default. Rarely
     # changed in production; exposed so a benchmark can isolate a single arm (e.g. set it to 0
@@ -274,8 +273,13 @@ class Settings(BaseSettings):
     # Defer index creation until the corpus is `n_lists × factor` documents, so the
     # IVF centroids train on enough points. Building at exactly `n_lists` docs yields
     # one point per centroid — badly under-trained (MA-8). Below the tier, retrieval
-    # stays BM25-only (§7, §15).
+    # scans exactly instead (`vector_exact_max_memories`).
     vector_train_factor: int = Field(default=40, ge=1)
+    # While there is no vector index, search by meaning with an exact scan of the memories a read
+    # may see (its tenant and agents), up to this many; past it, keyword and graph search only.
+    # 1536-dim: ~25 ms at 4,700 memories once in memory, ~1.5 s for the first read. 0 = never scan.
+    # Never used with the keyless `fake` embedder, whose vectors carry no meaning.
+    vector_exact_max_memories: int = Field(default=5000, ge=0)
     # Entity resolution (SC-1b, DESIGN §7): once a tenant accrues many entities, matching a
     # new entity against *all* of them per write is O(N) → O(N²) ingestion. A Faiss IVF index
     # on `entities.embedding` lets resolution query the top-k nearest instead. Deferred until

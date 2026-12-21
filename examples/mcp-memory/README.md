@@ -111,7 +111,7 @@ so the example can't rot.
 
 - **Robust to a cold vector index.** On a fresh core the vector index reports `deferred` in
   `/health` — the IVF index only trains once a tenant has many vectors, far more than these three,
-  so retrieval is **BM25-only** until it warms. The recall queries each share an anchor word with
+  so until it warms retrieval is BM25 plus, with real embeddings, an exact scan. The recall queries each share an anchor word with
   their target memory (`allergic`, `Mira`, `Munich`), so BM25 alone surfaces the right memory even
   cold; real `openai` embeddings then add semantic matching on top. (The CI smoke test likewise uses
   keyword-overlapping queries so it's deterministic under the keyless `FakeEmbedder`.)
