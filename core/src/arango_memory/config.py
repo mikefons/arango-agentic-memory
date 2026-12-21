@@ -256,13 +256,12 @@ class Settings(BaseSettings):
     # answer accuracy 0.418 → 0.440) but costs conversation memory a little (LongMemEval
     # evidence recall 0.941 → 0.920), so it is opt-in (DESIGN §23 rev 110).
     rrf_graph_weight_rerank: float | None = Field(default=None, ge=0.0, le=1.0)
-    # RRF weight of the vector arm relative to BM25 (1.0). The vector arm ranks by
-    # proximity to the *query* embedding — topical similarity, which is only relevance
-    # when the query resembles the answer. On question→statement corpora it can rank noise
-    # and displace correct lexical hits: on LoCoMo, recall fell as the arm gained influence
-    # (0.44 barely probing → 0.14 with an exact search). Full mode's HyDE is the intended
-    # fix (it embeds a hypothetical answer, so proximity *is* relevance) — lower this only
-    # if your corpus shows the arm hurting with HyDE off.
+    # RRF weight of the vector arm relative to BM25 (1.0). The vector arm ranks by proximity
+    # to the *query* embedding, which is only relevance when the query resembles the answer.
+    # At equal weight it helps LoCoMo (1531 questions, OpenAI embeddings, no reranker):
+    # recall@10 0.582 without the arm → 0.685 with an exact scan. An early pipeline measured
+    # the opposite (0.44 → 0.14); that no longer holds. Lower it only if your corpus shows
+    # the arm hurting.
     rrf_vector_weight: float = Field(default=1.0, ge=0.0, le=1.0)
     # RRF weight of the BM25 arm — the reference relevance ranker, so 1.0 by default. Rarely
     # changed in production; exposed so a benchmark can isolate a single arm (e.g. set it to 0
