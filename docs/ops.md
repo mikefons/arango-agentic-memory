@@ -72,7 +72,8 @@ Try them on your own data before relying on them.
 | Ontology evolution | `ONTOLOGY_EVOLUTION` |
 | Alternative rerank scorings | `RERANK_SCORING=rrf` or `event_time` |
 
-Measurements, where there are any, are in [DESIGN §23](DESIGN.md).
+Measurements, where there are any, are in [DESIGN §23](DESIGN.md). Observations, for example, had no
+significant effect on LongMemEval answers.
 
 ---
 
@@ -198,7 +199,8 @@ an exact scan of the agent's memories per new memory, and more memories find can
 expect more LLM comparisons per Dream pass; `anchored` keeps only the similarity candidates that
 share an entity or a number with the new memory),
 `OBSERVATIONS` (`false` — Dream State writes beliefs drawn from several memories of one agent,
-each linked to its evidence; one LLM call per subject with new memories. See DESIGN §13),
+each linked to its evidence; one LLM call per subject and batch of new memories. No significant
+accuracy gain measured. See DESIGN §13 and §23),
 `OBSERVATIONS_BATCH` (30 — new memories per call), `OBSERVATIONS_MAX_CURRENT` (10 — current
 observations shown for refinement), `OBSERVATIONS_MAX_PER_RUN` (500 — writes per tenant per pass),
 `OBSERVATION_SLOTS` (3 — observations a read adds on top of its k memories; 0 leaves them out),
@@ -630,13 +632,16 @@ answer, then add observations to the same `ARANGO_DB` and answer again:
 ```
 python -m arango_memory.eval.longmemeval q.json --rerank --checkpoint base_p1.jsonl
 python -m arango_memory.eval.longmemeval q.json --rerank --answer-only --checkpoint base_p2.jsonl
+python -m arango_memory.eval.longmemeval q.json --rerank --answer-only --checkpoint base_p3.jsonl
 python -m arango_memory.eval.longmemeval q.json --rerank --answer-only --observations \
   --observations-out obs.jsonl --checkpoint obs_p1.jsonl
 python -m arango_memory.eval.longmemeval q.json --rerank --answer-only --checkpoint obs_p2.jsonl
 ```
 
 `--answer-only --observations` writes observations for memories not yet observed, then answers;
-later `--answer-only` passes read them like any memory. Run every baseline pass before it.
+later `--answer-only` passes read them like any memory. Run every baseline pass before it, and
+compare only `--answer-only` passes: the pass that ingests found less evidence and scored lower in
+both samples measured (DESIGN §23), so leave `base_p1` out of the baseline.
 For long runs pass **`--checkpoint scores.jsonl`**: each question's scores are appended as it
 finishes, and **`--resume`** (same `ARANGO_DB`) skips scored questions and purges + redoes any
 interrupted one — a DB outage an hour in costs one question, not the run. Keep checkpoints out

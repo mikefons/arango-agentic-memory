@@ -681,7 +681,7 @@ Circuit breaker: if >50% of entities flagged for deprecation in one run,
   halt, alert, require manual review (poisoning safeguard).
 ```
 
-### Observations (opt-in, `OBSERVATIONS`, not yet measured)
+### Observations (opt-in, `OBSERVATIONS`; measured, no significant gain)
 
 Entity summaries are one sentence per entity and showed no reproducible gain (GX-1).
 Observations are a different unit: statements drawn from *several* memories that the answering
@@ -722,6 +722,8 @@ Dream State when `OBSERVATIONS=true`:
 - **Bounds.** `OBSERVATIONS_MAX_PER_RUN` (500) caps writes per tenant per pass; memories not
   processed because of the cap or an unreadable reply stay unobserved for the next pass.
   Incremental via `observed_at`.
+- **Measured.** No significant change in LongMemEval answer accuracy, so it stays off by default:
+  §23, "LongMemEval: observations".
 
 ---
 
@@ -2229,6 +2231,42 @@ single-session-assistant questions for the other two.
 memory changes with the answering model held fixed. In use, a stronger answering model is the
 largest single lever on answer quality, larger than any retrieval change measured here; the memory
 layer's job is to put the evidence in the context, which it does for most questions.
+
+### LongMemEval: observations (measured December 2026)
+
+Do observations (§13) help the answering model? Each question's history was loaded once and
+answered without observations, then observations were written to the same database and the
+questions answered again. Setup: `--mode lite --rerank`, k 20, no entity extraction (so only the
+`user` subject has observations), Claude Haiku 5.5 as writer, answerer and judge. Two samples: 148
+questions of four types, and 72 further multi-session questions. "Off" is the mean of two passes,
+"on" of three:
+
+| questions | n | off | on | change (95% interval) | better / worse | p |
+|---|---|---|---|---|---|---|
+| all | 220 | 0.836 | 0.852 | +0.015 (−0.016 to +0.048) | 22 / 24 | 0.38 |
+| multi-session | 132 | 0.777 | 0.813 | +0.037 (−0.010 to +0.086) | 18 / 15 | 0.16 |
+| single-session-preference | 28 | 0.839 | 0.798 | −0.042 (−0.119 to +0.036) | 3 / 6 | 0.39 |
+| knowledge-update | 30 | 0.983 | 0.989 | +0.006 (−0.033 to +0.050) | 1 / 1 | 1.00 |
+| single-session-user | 30 | 0.950 | 0.933 | −0.017 (−0.044 to 0.000) | 0 / 2 | 0.50 |
+
+Intervals are bootstrapped over questions; p is a paired sign-flip test on per-question means.
+
+- **No significant gain.** Multi-session, the type observations were built for, leans positive, but
+  the interval includes zero. The 72 questions not used to choose the read settings (3 slots, floor
+  rank 5) show the same: 0.833 → 0.870, p = 0.30.
+- **The pass that loads the data is not a fair baseline.** Three passes were run without
+  observations. The first, which answers each question right after loading it, is left out: in both
+  samples it found less evidence (multi-session evidence recall 0.86 vs 0.90, and 0.93 vs 0.96) and
+  scored lower (0.770 vs 0.838, and 0.764 vs 0.833). The cause was not established. No pass with
+  observations was run that way, so counting it flatters them: +0.038 on all questions (p = 0.02)
+  and +0.061 on multi-session (p = 0.02).
+- **They need their own slots.** Competing with memories for the k slots, observations scored no
+  better than none on the 148 questions and pushed out evidence (§13).
+- **Cost.** About 27 observations written per ~500-turn history, from one LLM call per 30 new
+  memories of a subject, all in the Dream State pass.
+
+Not measured: observations about entities (they need extraction), other answering models, and
+histories that grow over many Dream State passes. Decision: opt-in, off by default.
 
 ### Recall vs corpus size — the fusion-holds curve (RCV-1)
 
