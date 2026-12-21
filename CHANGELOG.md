@@ -16,10 +16,17 @@ repository.
 
 - **Search by meaning works from the first memory.** The vector index only trains at 2,560 memories,
   and until then `retrieve` matched keywords and graph links only, even with real embeddings. A read
-  now scans the memories of its tenant and agents exactly until the index exists, up to
-  `VECTOR_EXACT_MAX_MEMORIES` (5000; 0 restores the old behaviour). This also covers managed
+  now scans the memories of its tenant and agents exactly, up to `VECTOR_EXACT_MAX_MEMORIES` (5000;
+  0 restores the old behaviour). This also covers managed
   databases that can't build the index. The query is now embedded on those reads, so they make an
   embedding call they didn't before. The keyless `fake` embedder is unaffected.
+
+### Changed
+
+- **Small tenants no longer use the shared vector index.** It is approximate, and found only 57–84%
+  of the true nearest memories for tenants of 400 to 5,000 in a 37,000-memory store. Reads of up to
+  `VECTOR_EXACT_MAX_MEMORIES` now scan exactly even once the index is trained, which is also faster
+  at those sizes.
 
 ### Fixed
 

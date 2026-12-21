@@ -125,8 +125,8 @@ turn; a turn with E entities otherwise yields E(E−1)/2 pairs, both an ingestio
 noise. Typed relations are never dropped; only co-occurrence backfill is bounded. 32 leaves
 ordinary turns (≤8 entities) untouched),
 `VECTOR_N_LISTS` (64), `VECTOR_TRAIN_FACTOR` (40 — index trains at
-`n_lists × factor` docs), `VECTOR_EXACT_MAX_MEMORIES` (5000 — without an index, scan exactly up to
-this many memories per read; 0 = never),
+`n_lists × factor` docs), `VECTOR_EXACT_MAX_MEMORIES` (5000 — a read that may see at
+most this many memories scans them exactly instead of using the index; 0 = never),
 `ENTITY_VECTOR_N_LISTS` (32) / `ENTITY_VECTOR_TRAIN_FACTOR` (40) / `ENTITY_RESOLUTION_TOP_K`
 (10 — SC-1b: once a tenant accrues `n_lists × factor` entities, write-time resolution matches
 a new entity against the **top-k nearest** via a Faiss index on `entities` instead of
@@ -439,12 +439,23 @@ set `GENERATION_PROVIDER=anthropic` + `ANTHROPIC_API_KEY` or it no-ops on the fa
 ## Vector index (§7)
 
 A Faiss IVF index trains lazily once the corpus reaches **`VECTOR_N_LISTS × VECTOR_TRAIN_FACTOR`**
-docs (defaults 64 × 40 = 2 560). Until then a read scans the memories of its tenant and agents
-exactly, if there are at most **`VECTOR_EXACT_MAX_MEMORIES`** (5000; 0 = never scan); past that it
-is BM25 + graph. On 1,536-dimension embeddings the scan took ~25 ms at 4,700 memories, and ~1.5 s
-the first time, before they were in the database's memory. The keyless `fake` embedder never scans:
-its vectors carry no meaning. The
-factor exists because IVF trains one centroid per list — building at exactly `n_lists`
+docs (defaults 64 × 40 = 2 560). Only reads of large scopes use it: if a read's tenant and agents
+have at most **`VECTOR_EXACT_MAX_MEMORIES`** memories (5000; 0 = never scan), it scans them exactly,
+index or not. Past that it uses the index, or BM25 + graph while there is none. The keyless `fake`
+embedder never scans: its vectors carry no meaning.
+
+The index is approximate and shared by all tenants, so it serves small tenants worst. Measured on
+37,000 memories of 1,536 dimensions, one client, default `N_PROBE` 10:
+
+| Memories in scope | Scan | Index | True top 10 the index finds |
+|---|---|---|---|
+| 1,095 | 13 ms | 40 ms | 72% |
+| 2,606 | 25 ms | 49 ms | 72% |
+| 5,079 | 42 ms | 48 ms | 84% |
+| 10,375 | 81 ms | 58 ms | 85% |
+
+A first read of memories not yet in the database's memory is slower (up to ~1.5 s seen). The
+training factor exists because IVF trains one centroid per list — building at exactly `n_lists`
 docs gives ~one point per centroid, which returns garbage (the `n_lists ≪ corpus` rule).
 Keep `VECTOR_N_LISTS` well below your expected corpus.
 
@@ -894,7 +905,7 @@ and graph checks read every memory and entity: about 40 s on a 45,000-memory dat
 
 | Symptom | Cause / fix |
 |---|---|
-| Retrieval returns hits but **no vector results** | The Faiss IVF index trains only once the corpus reaches `VECTOR_N_LISTS × VECTOR_TRAIN_FACTOR` docs (default 64 × 40 = 2 560); below that a read scans exactly, but not with the keyless `fake` embedder (set `EMBEDDING_PROVIDER=openai`) or past `VECTOR_EXACT_MAX_MEMORIES` (5000) memories in scope. Check `GET /health` → `vector: deferred`, or `python -m arango_memory.ops vector-diag`. |
+| Retrieval returns hits but **no vector results** | The Faiss IVF index trains only once the corpus reaches `VECTOR_N_LISTS × VECTOR_TRAIN_FACTOR` docs (default 64 × 40 = 2 560); below that, only reads of at most `VECTOR_EXACT_MAX_MEMORIES` (5000) memories search by meaning, by exact scan, and never with the keyless `fake` embedder (set `EMBEDDING_PROVIDER=openai`). Check `GET /health` → `vector: deferred`, or `python -m arango_memory.ops vector-diag`. |
 | `ERR 1554/1555 vector index not ready` on rebuild | Corpus below the threshold. Wait for more data, or lower `VECTOR_N_LISTS` **and** `VECTOR_TRAIN_FACTOR` for small deployments — then `ops vector-rebuild` (a plain restart won't rebuild an existing index). |
 | Persistent **"retrieve degraded"** with no reason | Run `python -m arango_memory.ops vector-diag` — it prints the raw `AQLQueryExecuteError`. The CLIs now call `configure_logging()`, so `LOG_FORMAT=json` also surfaces the `detail` field. A common cause is an under-trained index built at the old `n_lists`-only threshold; `ops vector-rebuild`. |
 | arangod **crashes during index build** / `Connection refused` mid-run | `vm.max_map_count` too low for the Faiss mmap. `docker compose up` now raises it via the `sysctl-init` service; on a rootless/podman host set it manually: `sudo sysctl -w vm.max_map_count=1048576`. |

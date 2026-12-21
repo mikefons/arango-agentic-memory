@@ -148,8 +148,8 @@ DESIGN.md §15.
 ## Managed databases without the vector index
 
 Some managed ArangoDB services **cannot pass `--vector-index`**, so the Faiss vector arm
-is unavailable there. The core scans exactly instead while a read covers at most 5,000 memories
-(`VECTOR_EXACT_MAX_MEMORIES`), and past that uses **BM25 + graph** — the
+is unavailable there. Reads of at most 5,000 memories (`VECTOR_EXACT_MAX_MEMORIES`) don't need it:
+they scan exactly. Past that the core uses **BM25 + graph** — the
 consistency guarantees above are unchanged, and `GET /health` reports `vector: deferred`.
 For the full vector arm, self-host the Enterprise image (see [ops.md](ops.md) — the
 `docker compose` stack raises `vm.max_map_count` and trains the index once the corpus is

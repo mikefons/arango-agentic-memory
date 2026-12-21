@@ -337,6 +337,27 @@ def test_exact_scan_stops_at_its_limit(
     assert bool(result.hits) is found
 
 
+@pytest.mark.parametrize(
+    ("limit", "embedder", "mode"),
+    [(2, _MeaningEmbedder(), "exact"), (1, _MeaningEmbedder(), "index"),
+     (0, _MeaningEmbedder(), "index"),
+     (2, FakeEmbedder(settings.embedding_dimensions), "index")],
+    ids=["small-scope", "past-the-limit", "scan-disabled", "keyless"],
+)
+def test_a_trained_index_serves_only_scopes_past_the_limit(
+    db: StandardDatabase, monkeypatch: pytest.MonkeyPatch,
+    limit: int, embedder: FakeEmbedder, mode: str,
+) -> None:
+    _store_preferences(db, embedder)
+    monkeypatch.setattr(settings, "vector_exact_max_memories", limit)
+    monkeypatch.setattr(search, "_vector_ready", lambda *_args, **_kwargs: True)
+
+    assert search._vector_mode(
+        db, embedder=embedder, n_lists=None, tenant_id=_CTX["tenant_id"],
+        agent_ids=[_CTX["agent_id"]],
+    ) == mode
+
+
 def test_exact_scan_skips_embeddings_of_another_size(db: StandardDatabase) -> None:
     _store_preferences(db, _MeaningEmbedder(dimensions=8))
     emb = _MeaningEmbedder()
