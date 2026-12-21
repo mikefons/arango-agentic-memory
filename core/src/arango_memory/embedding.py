@@ -24,6 +24,9 @@ from typing import Any, Protocol, runtime_checkable
 
 from .config import Settings, settings
 
+# The keyless embedder's model name. Its vectors reflect shared words, not meaning.
+FAKE_MODEL = "fake-hash"
+
 
 @runtime_checkable
 class Embedder(Protocol):
@@ -43,7 +46,7 @@ class FakeEmbedder:
     """Deterministic signed-hashing vectorizer. Same text → same unit vector."""
 
     def __init__(self, dimensions: int = 256) -> None:
-        self.model = "fake-hash"
+        self.model = FAKE_MODEL
         self.version = "1"
         self.dimensions = dimensions
 

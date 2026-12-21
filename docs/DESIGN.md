@@ -329,7 +329,7 @@ A **single shared Faiss IVF index** per embedding field (`memories.embedding`, `
 
 ### Cold-start ramp
 
-Until the shared index is trained (corpus < `nLists` docs in a fresh deployment), retrieval **falls back to BM25-only** via ArangoSearch, which needs no training. The retrieval pipeline detects `vector_index.trainingState != "ready"` and degrades gracefully to keyword + graph expansion. Vector search activates automatically once training completes. This is the same degradation path used when the vector index is unavailable (§15).
+Until the shared index is trained (corpus < `nLists` docs in a fresh deployment), the vector arm **scans exactly**: cosine similarity against every memory of the caller's tenant and agents, up to `VECTOR_EXACT_MAX_MEMORIES` (5,000). Past that limit, or with the keyless `fake` embedder, whose vectors carry no meaning, retrieval is keyword + graph expansion only. The index takes over automatically once training completes. This is the same degradation path used when the vector index is unavailable (§15).
 
 ### nLists tiers
 
@@ -809,7 +809,7 @@ Both force a view commit via arangosearch's `waitForSync` query option, so they 
 | ArangoDB unreachable (read) | Retrieval returns empty context; agent runs memory-less; turn succeeds |
 | ArangoDB unreachable (write) | Write intent queued/dead-lettered; agent turn unaffected |
 | Embedder API error | Lite mode: degrade to BM25-only retrieval. Full mode: skip HyDE, fall back to query text |
-| Vector index not trained | BM25-only retrieval (§7) |
+| Vector index not trained | Exact scan of the caller's memories, up to a limit; then BM25 + graph (§7) |
 | Core service unreachable (adapter) | Middleware passes through to the model with no memory; logs + metric |
 
 Principle: **memory is an enhancement, never a dependency.** Every memory failure degrades to a working, memory-less turn.

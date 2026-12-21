@@ -284,3 +284,67 @@ def test_exact_scan_matches_the_ann_arm_on_a_healthy_index(
     assert [round(r["score"], 4) for r in exact] == [round(r["score"], 4) for r in ann]
     top = round(ann[0]["score"], 4)
     assert exact[0]["key"] in {r["key"] for r in ann if round(r["score"], 4) == top}
+
+
+class _MeaningEmbedder(FakeEmbedder):
+    """Texts about reaching someone share one direction; everything else shares another."""
+
+    def __init__(self, dimensions: int = settings.embedding_dimensions) -> None:
+        super().__init__(dimensions)
+        self.model = "meaning"
+
+    def embed(self, text: str) -> list[float]:
+        vec = [0.0] * self.dimensions
+        vec[0 if any(w in text.lower() for w in ("contact", "email")) else 1] = 1.0
+        return vec
+
+
+def _store_preferences(db: StandardDatabase, embedder: FakeEmbedder) -> None:
+    for i, text in enumerate(["Prefers email over phone.", "Lives in Lisbon."]):
+        store(db, content=text, turn_index=i, embedder=embedder, **_CTX)
+
+
+def test_a_small_store_is_searched_by_meaning_without_an_index(db: StandardDatabase) -> None:
+    emb = _MeaningEmbedder()
+    _store_preferences(db, emb)
+    assert vector_index_state(db) == "deferred"
+
+    result = retrieve(db, query="How to contact them?", embedder=emb, k=1, **_CTX)
+
+    assert [h.text for h in result.hits] == ["Prefers email over phone."]
+    assert "vector" in result.hits[0].source
+
+
+def test_exact_scan_stays_in_the_callers_scope(db: StandardDatabase) -> None:
+    emb = _MeaningEmbedder()
+    _store_preferences(db, emb)
+
+    for scope in ({"tenant_id": "other", "agent_id": "a"},
+                  {"tenant_id": _CTX["tenant_id"], "agent_id": "other"}):
+        assert not retrieve(db, query="How to contact them?", embedder=emb, **scope).hits
+
+
+@pytest.mark.parametrize(("limit", "found"), [(2, True), (1, False), (0, False)])
+def test_exact_scan_stops_at_its_limit(
+    db: StandardDatabase, monkeypatch: pytest.MonkeyPatch, limit: int, found: bool
+) -> None:
+    emb = _MeaningEmbedder()
+    _store_preferences(db, emb)
+    monkeypatch.setattr(settings, "vector_exact_max_memories", limit)
+
+    result = retrieve(db, query="How to contact them?", embedder=emb, **_CTX)
+
+    assert bool(result.hits) is found
+
+
+def test_exact_scan_skips_embeddings_of_another_size(db: StandardDatabase) -> None:
+    _store_preferences(db, _MeaningEmbedder(dimensions=8))
+    emb = _MeaningEmbedder()
+
+    assert not retrieve(db, query="How to contact them?", embedder=emb, **_CTX).hits
+
+
+def test_the_keyless_embedder_never_scans(db: StandardDatabase) -> None:
+    store(db, content="Prefers email over phone.", **_CTX)
+
+    assert not retrieve(db, query="How to contact them?", **_CTX).hits

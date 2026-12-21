@@ -1,10 +1,10 @@
 """Core retrieval (DESIGN.md §9) — Step 2a.
 
 Parallel BM25 + vector search → RRF fusion → MMR diversity → tiered token-budget
-assembly. Vector search activates only when the Faiss IVF index is trained
-(corpus ≥ n_lists); until then retrieval degrades to BM25-only (§7, §15).
+assembly. Vector search uses the Faiss IVF index once it is trained; until then it
+scans the memories in scope exactly, up to `vector_exact_max_memories` (§7, §15).
 Embeddings live on the documents regardless of index state, so MMR diversity
-still applies in the BM25-only path. HyDE / adaptive gate (full mode) land in
+always applies. HyDE / adaptive gate (full mode) land in
 Step 2b; graph expansion (needs entities/edges) lands in Step 3.
 """
 
@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import tiktoken
 from arango.cursor import Cursor
@@ -26,7 +26,7 @@ from arango.exceptions import AQLQueryExecuteError
 
 from ..client import ArmRunner
 from ..config import settings
-from ..embedding import Embedder, get_embedder
+from ..embedding import FAKE_MODEL, Embedder, get_embedder
 from ..embedding_cache import embed_cached
 from ..generation import Generator, get_generator
 from ..lifecycle.decay import recency_boost, reset_access
@@ -46,6 +46,8 @@ from .dates import date_window
 from .decompose import decompose
 from .enrich import QueryCache, hyde, should_skip_retrieval
 from .rerank import Reranker, get_reranker
+
+VectorMode = Literal["index", "exact", "off"]
 
 
 def _recency_aql(age_days: str) -> str:
@@ -114,8 +116,9 @@ FOR doc IN memories
            strength: doc.strength, accessed_at: doc.accessed_at, created_at: doc.created_at }
 """
 
-# The vector arm without the index: exact cosine over one tenant. Used only when the index
-# holds an entry for a document revision that no longer exists (see `_vector_arm`).
+# The vector arm without the index: exact cosine over one tenant. Used until the index is built
+# (see `_vector_mode`), and when the index holds an entry for a document revision that no longer
+# exists (see `_vector_arm`). An embedding of another size, or all zeros, has no cosine: skipped.
 _VECTOR_EXACT_QUERY = """
 FOR doc IN memories
   FILTER doc.tenant_id == @tenant_id
@@ -123,11 +126,24 @@ FOR doc IN memories
      AND doc.invalid_at == null
      AND doc.embedding != null
   LET score = COSINE_SIMILARITY(doc.embedding, @qvec)
+  FILTER score != null
   SORT score DESC
   LIMIT @pool
   RETURN { key: doc._key, text: doc.text, score: score, agent_id: doc.agent_id,
            type: doc.type, kind: doc.kind, event_time: doc.event_time, pinned: doc.pinned,
            strength: doc.strength, accessed_at: doc.accessed_at, created_at: doc.created_at }
+"""
+
+# Memories an exact scan would read, counted from the scope index and stopping past the limit.
+_SCOPE_COUNT_QUERY = """
+RETURN LENGTH(
+  FOR doc IN memories
+    FILTER doc.tenant_id == @tenant_id
+       AND doc.agent_id IN @agent_ids
+       AND doc.invalid_at == null
+    LIMIT @stop
+    RETURN 1
+)
 """
 
 # Date arm: the memories dated inside the span a question names ("four weeks ago"), ranked by
@@ -787,6 +803,27 @@ def _vector_ready(db: StandardDatabase, *, dimensions: int, n_lists: int | None)
     )
 
 
+def _vector_mode(
+    db: StandardDatabase, *, embedder: Embedder, n_lists: int | None,
+    tenant_id: str, agent_ids: list[str],
+) -> VectorMode:
+    """How this read searches by meaning: the index, or an exact scan while there is none.
+
+    The index waits for enough memories to train on, and some managed databases can't build one.
+    The scan's cost grows with the memories in scope, so past `vector_exact_max_memories` it is
+    off. So it is for the keyless embedder: nearest by shared words only repeats BM25, with noise.
+    """
+    if _vector_ready(db, dimensions=embedder.dimensions, n_lists=n_lists):
+        return "index"
+    limit = settings.vector_exact_max_memories
+    if not limit or embedder.model == FAKE_MODEL:
+        return "off"
+    binds: dict[str, Any] = {"tenant_id": tenant_id, "agent_ids": agent_ids, "stop": limit + 1}
+    in_scope = cast(int, next(iter(cast(Cursor, db.aql.execute(
+        _SCOPE_COUNT_QUERY, bind_vars=binds)))))
+    return "exact" if in_scope <= limit else "off"
+
+
 def _vector_arm(
     db: StandardDatabase, bind_vars: dict[str, Any]
 ) -> list[dict[str, Any]] | None:
@@ -825,10 +862,10 @@ def _gather_fused(
     candidate_pool: int,
     n_lists: int | None,
     graph_hops: int | None,
-    dimensions: int,
+    embedder: Embedder,
     decay_binds: dict[str, Any],
     now: str,
-    vector_ready: bool | None = None,
+    vector_mode: VectorMode | None = None,
     arm_runner: ArmRunner | None = None,
     timer: StageTimer | None = None,
     graph_weight: float | None = None,
@@ -844,13 +881,16 @@ def _gather_fused(
     t = timer if timer is not None else StageTimer("retrieve")
     scope = {"tenant_id": tenant_id, "agent_ids": agent_ids, "pool": candidate_pool}
     # Self-healing cold start (§7): once the corpus is warm, the first retrieval
-    # builds the index lazily; until then we run BM25-only. The one-time build
-    # cost moves to the durable write path in Step 3.
-    if vector_ready is None:
+    # builds the index lazily; until then the arm scans the scope exactly. The one-time
+    # build cost moves to the durable write path in Step 3.
+    if vector_mode is None:
         with t.stage("vector_check"):
-            vector_ready = _vector_ready(db, dimensions=dimensions, n_lists=n_lists)
+            vector_mode = _vector_mode(
+                db, embedder=embedder, n_lists=n_lists,
+                tenant_id=tenant_id, agent_ids=agent_ids,
+            )
     # query_vec empty → embedder degraded (or the arm was off when asked), BM25-only (§15)
-    use_vector = bool(vector_ready and query_vec)
+    use_vector = bool(vector_mode != "off" and query_vec)
 
     def bm25_arm(handle: StandardDatabase) -> list[tuple[str, list[dict[str, Any]]]]:
         with t.stage("bm25"):
@@ -858,6 +898,8 @@ def _gather_fused(
 
     def vector_arm(handle: StandardDatabase) -> list[tuple[str, list[dict[str, Any]]]]:
         with t.stage("vector"):
+            if vector_mode == "exact":
+                return [("vector", _run(handle, _VECTOR_EXACT_QUERY, {"qvec": query_vec, **scope}))]
             rows = _vector_arm(
                 handle, {"qvec": query_vec, "nprobe": settings.n_probe, **scope}
             )
@@ -1236,7 +1278,9 @@ def _retrieve_impl(
         ref = _event_sort_key(query_time or now)
         span_days = date_window(query, ref) if ref is not None else None
 
-    def gather(q: str, vec: list[float], ready: bool | None = None) -> list[_Candidate]:
+    def gather(
+        q: str, vec: list[float], vector_mode: VectorMode | None = None
+    ) -> list[_Candidate]:
         """Run the per-query arm gather with this call's shared scope bound."""
         return _gather_fused(
             db,
@@ -1247,10 +1291,10 @@ def _retrieve_impl(
             candidate_pool=candidate_pool,
             n_lists=n_lists,
             graph_hops=graph_hops,
-            dimensions=emb.dimensions,
+            embedder=emb,
             decay_binds=decay_binds,
             now=now,
-            vector_ready=ready,
+            vector_mode=vector_mode,
             arm_runner=arm_runner,
             timer=t,
             graph_weight=graph_weight,
@@ -1276,7 +1320,7 @@ def _retrieve_impl(
     else:
         # Full-mode enrichment (§9 stages 1–2). The query vector is computed once
         # here and reused for both vector search and MMR relevance.
-        ready: bool | None = None
+        vector_mode: VectorMode | None = None
         if mode == "full":
             gen = generator or get_generator()
             if should_skip_retrieval(query, generator=gen, cache=cache):
@@ -1293,12 +1337,15 @@ def _retrieve_impl(
             # Check the vector arm first: with it off nothing reads the
             # query embedding, so don't pay for the provider call.
             with t.stage("vector_check"):
-                ready = _vector_ready(db, dimensions=emb.dimensions, n_lists=n_lists)
+                vector_mode = _vector_mode(
+                    db, embedder=emb, n_lists=n_lists,
+                    tenant_id=tenant_id, agent_ids=agent_ids,
+                )
             query_vec = []
-            if ready:
+            if vector_mode != "off":
                 with t.stage("embed"):
                     query_vec = _embed_query(emb, query, tenant_id=tenant_id)
-        fused = gather(query, query_vec, ready)
+        fused = gather(query, query_vec, vector_mode)
 
     as_of_key = _event_sort_key(as_of) if as_of else None
     if as_of_key is not None:
@@ -1426,7 +1473,7 @@ def diagnose_pool(
         candidate_pool=candidate_pool,
         n_lists=n_lists,
         graph_hops=graph_hops,
-        dimensions=emb.dimensions,
+        embedder=emb,
         decay_binds=decay_binds,
         now=now,
     )
