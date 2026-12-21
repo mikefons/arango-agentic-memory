@@ -21,6 +21,13 @@ repository.
   databases that can't build the index. The query is now embedded on those reads, so they make an
   embedding call they didn't before. The keyless `fake` embedder is unaffected.
 
+### Fixed
+
+- **Docs: a fresh install works as written.** The README shows how to install the published packages
+  and that an API key alone leaves the keyless fakes on; `.env.example` lists `EMBEDDING_PROVIDER`
+  and `GENERATION_PROVIDER`. The LangChain and CrewAI examples create the collections first.
+  `@arango-memory/vercel` has a README on npm.
+
 ## [0.11.2] — 2026-12-20
 
 ### Fixed

@@ -15,7 +15,7 @@ two entry points, by crewai version:
 ```bash
 pip install "arango-memory[crewai]"
 ```
-Needs Python **3.10–3.13**: crewai declares `requires-python <3.14` (its chromadb dependency fails
+Needs Python **3.11–3.13**: crewai declares `requires-python <3.14` (its chromadb dependency fails
 to import on 3.14), so on Python 3.14 the extra installs no crewai.
 
 ## crewai ≥ 1.10 — unified memory
@@ -23,8 +23,10 @@ to import on 3.14), so on Python 3.14 the extra installs no crewai.
 from crewai import Crew
 from arango_memory.client import ArangoMemoryClient
 from arango_memory.crewai import arango_crewai_memory
+from arango_memory.schema.collections import ensure_schema
 
 db = ArangoMemoryClient().connect()
+ensure_schema(db)   # creates the collections; safe to repeat (the core service does it at startup)
 memory = arango_crewai_memory(db, tenant_id="acme", agent_id="research-crew")
 crew = Crew(agents=[...], tasks=[...], memory=memory)
 
