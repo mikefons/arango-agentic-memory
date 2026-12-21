@@ -107,29 +107,32 @@ All memory logic lives in the core. The TypeScript packages only call its HTTP A
 
 ## Benchmarks
 
-**LongMemEval-S, all 500 questions:** 0.842 answer accuracy, the mean of three passes (0.826, 0.852,
-0.848), with Claude Haiku 5.5 answering and judging.
+**LongMemEval-S, all 500 questions:** **0.900** answer accuracy with Claude Sonnet 5.5 answering
+(one pass), and 0.842 with the smaller Claude Haiku 5.5 (mean of three passes: 0.826, 0.852,
+0.848). Same memories and retrieval in both; Haiku 5.5 judges every answer.
 
-| question type | n | accuracy (mean of 3) |
-|---|---|---|
-| single-session-assistant | 56 | 0.982 |
-| single-session-user | 70 | 0.957 |
-| knowledge-update | 78 | 0.932 |
-| temporal-reasoning | 133 | 0.799 |
-| single-session-preference | 30 | 0.756 |
-| multi-session | 133 | 0.732 |
+| question type | n | Sonnet 5.5 | Haiku 5.5 (mean of 3) |
+|---|---|---|---|
+| single-session-assistant | 56 | 0.964 | 0.982 |
+| single-session-user | 70 | 0.943 | 0.957 |
+| knowledge-update | 78 | 0.910 | 0.932 |
+| temporal-reasoning | 133 | 0.880 | 0.799 |
+| single-session-preference | 30 | 0.900 | 0.756 |
+| multi-session | 133 | 0.865 | 0.732 |
+| **all** | 500 | **0.900** | **0.842** |
 
-Of the 30 questions that can't be answered from the history, 25–26 were correctly declined.
-Evidence recall in the top 20 was 0.94–0.96.
+Evidence recall in the top 20 was 0.94–0.96. Of the 30 questions that can't be answered from the
+history, Haiku correctly declined 25–26 and Sonnet 20.
 
 How it was run: version 0.11.1 with its defaults, plus a read of 20 memories in an 8,000-token
 context with the reranker on (the defaults are 10 memories, 1,500 tokens, reranker off). OpenAI
-`text-embedding-3-small`, `BAAI/bge-reranker-base`, no entity graph, no Dream State.
+`text-embedding-3-small`, `BAAI/bge-reranker-base`, no entity graph, no Dream State. Sonnet
+answered with thinking on, Haiku with it off.
 
-- **The answering model sets the ceiling.** On the same retrieval, Claude Sonnet 5.5 answered more
-  questions correctly than Haiku: an estimated 0.91 for the whole benchmark, measured per question
-  type on samples rather than a full run. Most misses are answers that have to count or order
-  things across sessions, from evidence that was already retrieved.
+- **The answering model sets the ceiling.** Sonnet's gain comes almost entirely from questions
+  that need the answer put together: counting or ordering things across sessions (multi-session,
+  temporal) and tailoring a suggestion (preference). It answered 70 questions better than Haiku's
+  average and 19 worse (sign test p < 0.001). Evidence was already retrieved for most of them.
 - **Comparing with other projects.** Published LongMemEval and LoCoMo scores use different answering
   models, judges, prompts and retrieval depths, and most are self-reported. Our judge follows the
   benchmark's per-question-type rules but is not the GPT-4o it specifies. Compare like with like.

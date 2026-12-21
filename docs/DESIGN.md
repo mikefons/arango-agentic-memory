@@ -2202,23 +2202,30 @@ The whole of LongMemEval-S on version 0.11.1 defaults (date window on, no observ
 `--mode lite --rerank`, k 20 and an 8,000-token budget. OpenAI `text-embedding-3-small`,
 `BAAI/bge-reranker-base`, no entity extraction, no Dream State, Claude Haiku 5.5 answering and
 judging. One ingest; pass 1 answered each question right after loading it, passes 2 and 3 answered
-from the finished store (`--answer-only`).
+from the finished store (`--answer-only`). A fourth answer-only pass had Claude Sonnet 5.5 answer, with
+thinking on (`--answer-model claude-sonnet-5-5 --answer-thinking`), still judged by Haiku 5.5. It
+ran on 0.12.0 code with `VECTOR_EXACT_MAX_MEMORIES=0`, so its retrieval matches the Haiku passes.
 
-| question type | n | pass 1 | pass 2 | pass 3 | mean |
-|---|---|---|---|---|---|
-| **all** | 500 | 0.826 | 0.852 | 0.848 | **0.842** |
-| single-session-assistant | 56 | 0.982 | 0.982 | 0.982 | 0.982 |
-| single-session-user | 70 | 0.943 | 0.957 | 0.971 | 0.957 |
-| knowledge-update | 78 | 0.923 | 0.936 | 0.936 | 0.932 |
-| temporal-reasoning | 133 | 0.789 | 0.797 | 0.812 | 0.799 |
-| single-session-preference | 30 | 0.733 | 0.833 | 0.700 | 0.756 |
-| multi-session | 133 | 0.699 | 0.752 | 0.744 | 0.732 |
+| question type | n | Haiku pass 1 | pass 2 | pass 3 | Haiku mean | Sonnet 5.5 |
+|---|---|---|---|---|---|---|
+| **all** | 500 | 0.826 | 0.852 | 0.848 | **0.842** | **0.900** |
+| single-session-assistant | 56 | 0.982 | 0.982 | 0.982 | 0.982 | 0.964 |
+| single-session-user | 70 | 0.943 | 0.957 | 0.971 | 0.957 | 0.943 |
+| knowledge-update | 78 | 0.923 | 0.936 | 0.936 | 0.932 | 0.910 |
+| temporal-reasoning | 133 | 0.789 | 0.797 | 0.812 | 0.799 | 0.880 |
+| single-session-preference | 30 | 0.733 | 0.833 | 0.700 | 0.756 | 0.900 |
+| multi-session | 133 | 0.699 | 0.752 | 0.744 | 0.732 | 0.865 |
 
-- **Unanswerable questions:** 25, 25 and 26 of 30 correctly declined.
-- **Evidence recall in the top 20:** 0.941 in pass 1 and 0.962 in passes 2 and 3 (479 labelled
+- **Sonnet vs Haiku.** Sonnet answered 70 questions better than Haiku's three-pass mean and 19
+  worse (sign test p < 0.001); against each Haiku pass alone, +54 / −17, +38 / −14 and +39 / −13.
+  The gain is in multi-session, temporal-reasoning and preference questions. It lands close
+  to the per-type estimate of about 0.91 below.
+- **Unanswerable questions:** Haiku correctly declined 25, 25 and 26 of 30; Sonnet 20. Sonnet more
+  often answers when the history doesn't support an answer.
+- **Evidence recall in the top 20:** 0.941 in Haiku pass 1 and 0.962 in every later pass (479 labelled
   questions). As in the observations runs below, the pass that answers while loading finds less
   evidence and scores lower; the cause has not been established.
-- **Where it misses.** Of the 51 questions wrong in every pass, about half had the evidence in the
+- **Where it misses.** Of the 51 questions wrong in every Haiku pass, about half had the evidence in the
   context and slipped on a count or a date; most of the rest had evidence ranked 21–100, mainly on
   questions that count or order things across sessions. Reading 40 memories instead of 20 raised
   context recall from 0.960 to 0.974 and fully covered 5 of the 51.
