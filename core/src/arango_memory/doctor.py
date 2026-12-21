@@ -133,7 +133,7 @@ def find_stale_vector_entry(db: StandardDatabase) -> str | None:
 
 
 def check_vector_index(db: StandardDatabase, cfg: Settings) -> Check:
-    """Whether the vector arm can run, or retrieval is keyword + graph only."""
+    """Whether the vector arm has its index, or scans exactly without one."""
     if has_vector_index(db):
         stale = find_stale_vector_entry(db)
         if stale:
@@ -144,8 +144,12 @@ def check_vector_index(db: StandardDatabase, cfg: Settings) -> Check:
     count = cast(int, db.collection("memories").count())
     need = vector_training_threshold(cfg.vector_n_lists, cfg.vector_train_factor)
     if count < need:
-        return Check("vector index", "ok", f"deferred until {need} memories ({count} now); "
-                     "retrieval uses keyword and graph search until then")
+        limit = cfg.vector_exact_max_memories
+        scans = limit and cfg.embedding_provider != "fake"
+        until = (f"until then reads of up to {limit} memories use an exact scan" if scans
+                 else "retrieval uses keyword and graph search until then")
+        return Check("vector index", "ok",
+                     f"deferred until {need} memories ({count} now); {until}")
     return Check("vector index", "warn", f"missing with {count} memories (threshold {need})",
                  "run `arango-memory-ops vector-diag` for the reason, then `vector-rebuild`")
 

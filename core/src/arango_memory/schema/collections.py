@@ -201,7 +201,7 @@ def forget_vector_state(db: StandardDatabase, collection: str = "memories") -> N
 
 def vector_index_state(db: StandardDatabase) -> str:
     """The vector arm's state for /health (MA-8): 'trained' if the Faiss index exists,
-    else 'deferred' (corpus below the training threshold → BM25-only for now). Served from
+    else 'deferred' (no index yet: reads scan exactly, up to a limit). Served from
     the cache when it has an answer, and never waits on an index build."""
     key = (db.name, "memories")
     ready = _cached_vector_state(key)
@@ -245,7 +245,7 @@ def ensure_vector_index(
     Deferred until the collection reaches `vector_training_threshold(n_lists, train_factor)`
     documents, so the IVF centroids train on enough points (DESIGN.md §7, MA-8). Returns
     True if the index exists (or was just created), False if creation was deferred — in
-    which case the caller falls back (retrieval → BM25; entity resolution → full scan, SC-1b).
+    which case the caller falls back (retrieval → exact scan; entity resolution → full scan, SC-1b).
 
     This always asks the database; request paths use the cached `vector_index_ready`.
     """

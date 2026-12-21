@@ -125,7 +125,8 @@ turn; a turn with E entities otherwise yields E(E−1)/2 pairs, both an ingestio
 noise. Typed relations are never dropped; only co-occurrence backfill is bounded. 32 leaves
 ordinary turns (≤8 entities) untouched),
 `VECTOR_N_LISTS` (64), `VECTOR_TRAIN_FACTOR` (40 — index trains at
-`n_lists × factor` docs),
+`n_lists × factor` docs), `VECTOR_EXACT_MAX_MEMORIES` (5000 — without an index, scan exactly up to
+this many memories per read; 0 = never),
 `ENTITY_VECTOR_N_LISTS` (32) / `ENTITY_VECTOR_TRAIN_FACTOR` (40) / `ENTITY_RESOLUTION_TOP_K`
 (10 — SC-1b: once a tenant accrues `n_lists × factor` entities, write-time resolution matches
 a new entity against the **top-k nearest** via a Faiss index on `entities` instead of
@@ -438,7 +439,11 @@ set `GENERATION_PROVIDER=anthropic` + `ANTHROPIC_API_KEY` or it no-ops on the fa
 ## Vector index (§7)
 
 A Faiss IVF index trains lazily once the corpus reaches **`VECTOR_N_LISTS × VECTOR_TRAIN_FACTOR`**
-docs (defaults 64 × 40 = 2 560), and the read path self-heals to BM25 until then. The
+docs (defaults 64 × 40 = 2 560). Until then a read scans the memories of its tenant and agents
+exactly, if there are at most **`VECTOR_EXACT_MAX_MEMORIES`** (5000; 0 = never scan); past that it
+is BM25 + graph. On 1,536-dimension embeddings the scan took ~25 ms at 4,700 memories, and ~1.5 s
+the first time, before they were in the database's memory. The keyless `fake` embedder never scans:
+its vectors carry no meaning. The
 factor exists because IVF trains one centroid per list — building at exactly `n_lists`
 docs gives ~one point per centroid, which returns garbage (the `n_lists ≪ corpus` rule).
 Keep `VECTOR_N_LISTS` well below your expected corpus.
@@ -475,7 +480,7 @@ dataset (`core/converted.json`, gitignored — build it with `locomo_convert`).
 3. `make benchmark DATASET=converted.json MODE=lite` (from `core/`).
 4. **If it degrades:** `python -m arango_memory.ops vector-diag` prints the raw AQL error +
    corpus/threshold/index-state. With defaults the vector index trains at 2 560 docs, so a
-   small run may legitimately stay BM25-only (`vector: deferred`) — lower `VECTOR_N_LISTS`
+   small run may legitimately have no index (`vector: deferred`) — lower `VECTOR_N_LISTS`
    **and** `VECTOR_TRAIN_FACTOR` together for a small-corpus vector run.
 
 **Multi-hop mode (RQ-1).** `MODE=multihop` decomposes each question into sub-lookups for
@@ -668,7 +673,7 @@ artifact; the plot just draws it.
 
 **Interpreting the curve (rev 92).** Two caveats the first real run exposed: (1) below the IVF
 training threshold (`vector_n_lists × vector_train_factor`, default 2,560 docs) the vector index is
-deferred, so all three arms read as BM25 — the size-degradation signal only exists past that point;
+deferred, so all three arms read as BM25 (measured before the exact scan covered small stores) — the size-degradation signal only exists past that point;
 (2) a 3,075-doc single-tenant corpus is **not** large enough to show pure-vector ANN decay — properly
 probed, the vector arm leads there. The thesis chart needs a much larger corpus (10k–100k+); the
 smaller sweep is a plumbing/tuning check, not a result to quote. See DESIGN §23 (RCV-1).
@@ -714,7 +719,7 @@ the `store_p50` column should stay roughly flat instead of climbing.
   orchestrator's readiness probe here; `/health` stays liveness-only). Public.
 - **`GET /health`** — liveness + DB reachability + vector-arm state + process-global
   latency (`{status, arango, vector, mode, latency_ms}`). `vector` is `trained` /
-  `deferred` (corpus below the training threshold → BM25-only) / `unknown` (DB
+  `deferred` (no index yet → exact scan, see [Vector index](#vector-index-7)) / `unknown` (DB
   unreachable). `write_worker` is `running` while the background write worker's thread is alive and
   `stopped` if it is not (queued writes then pile up undrained until a restart; the response
   stays `200`). `failed_writes` is the number of dead-lettered writes waiting for
@@ -889,7 +894,7 @@ and graph checks read every memory and entity: about 40 s on a 45,000-memory dat
 
 | Symptom | Cause / fix |
 |---|---|
-| Retrieval returns hits but **no vector results** | The Faiss IVF index trains only once the corpus reaches `VECTOR_N_LISTS × VECTOR_TRAIN_FACTOR` docs (default 64 × 40 = 2 560); below that the read path is **BM25-only** by design and self-heals. Check `GET /health` → `vector: deferred`, or `python -m arango_memory.ops vector-diag`. |
+| Retrieval returns hits but **no vector results** | The Faiss IVF index trains only once the corpus reaches `VECTOR_N_LISTS × VECTOR_TRAIN_FACTOR` docs (default 64 × 40 = 2 560); below that a read scans exactly, but not with the keyless `fake` embedder (set `EMBEDDING_PROVIDER=openai`) or past `VECTOR_EXACT_MAX_MEMORIES` (5000) memories in scope. Check `GET /health` → `vector: deferred`, or `python -m arango_memory.ops vector-diag`. |
 | `ERR 1554/1555 vector index not ready` on rebuild | Corpus below the threshold. Wait for more data, or lower `VECTOR_N_LISTS` **and** `VECTOR_TRAIN_FACTOR` for small deployments — then `ops vector-rebuild` (a plain restart won't rebuild an existing index). |
 | Persistent **"retrieve degraded"** with no reason | Run `python -m arango_memory.ops vector-diag` — it prints the raw `AQLQueryExecuteError`. The CLIs now call `configure_logging()`, so `LOG_FORMAT=json` also surfaces the `detail` field. A common cause is an under-trained index built at the old `n_lists`-only threshold; `ops vector-rebuild`. |
 | arangod **crashes during index build** / `Connection refused` mid-run | `vm.max_map_count` too low for the Faiss mmap. `docker compose up` now raises it via the `sysctl-init` service; on a rootless/podman host set it manually: `sudo sysctl -w vm.max_map_count=1048576`. |
