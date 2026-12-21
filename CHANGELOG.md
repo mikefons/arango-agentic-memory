@@ -12,6 +12,8 @@ repository.
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-12-21
+
 ### Added
 
 - **Search by meaning works from the first memory.** The vector index only trains at 2,560 memories,
@@ -976,6 +978,7 @@ The core image is published for `linux/amd64` and `linux/arm64`.
 - **`core/.dockerignore`** keeps `.env`, benchmark data, and caches out of the Docker build context, so
   a future broad `COPY` can't bake secrets into a published image.
 
+[0.12.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.12.0
 [0.11.2]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.11.2
 [0.11.1]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.11.1
 [0.11.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.11.0
