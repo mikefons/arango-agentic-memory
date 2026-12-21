@@ -11,12 +11,16 @@ pip install "arango-memory[langchain]"   # adds langchain-core + langgraph
 
 ## Primitives
 ```python
+from langchain_core.messages import HumanMessage
+
 from arango_memory.client import ArangoMemoryClient
 from arango_memory.langchain import (
     ArangoMemoryRetriever, ArangoChatMessageHistory, ArangoMemoryNode,
 )
+from arango_memory.schema.collections import ensure_schema
 
 db = ArangoMemoryClient().connect()
+ensure_schema(db)   # creates the collections; safe to repeat (the core service does it at startup)
 
 # 1) Retriever — relevant memory as LangChain Documents (+ assemble_context()).
 retriever = ArangoMemoryRetriever(db=db, tenant_id="acme", agent_id="a", k=10, mode="lite")

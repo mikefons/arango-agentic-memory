@@ -5,7 +5,20 @@ intelligence: schema management, ingestion, retrieval, consolidation, and decay.
 Exposes a language-agnostic API consumed in-process (Python adapters) and over
 HTTP (the Vercel TS adapter).
 
-See [`../docs/DESIGN.md`](../docs/DESIGN.md) for the authoritative spec.
+See [`docs/DESIGN.md`](https://github.com/mikefons/arango-agentic-memory/blob/main/docs/DESIGN.md) for the authoritative spec.
+
+## Install and run
+
+```bash
+pip install arango-memory
+export ARANGO_URL=http://localhost:8529 ARANGO_PASSWORD=...   # ArangoDB 3.12
+python -m arango_memory.check                                 # store → retrieve probe
+uvicorn arango_memory.api.app:app --port 8080                 # the HTTP service
+```
+
+The defaults are keyless and match words, not meaning. For real embeddings set
+`EMBEDDING_PROVIDER=openai` and `OPENAI_API_KEY`; the key alone does nothing. All settings:
+[ops.md](https://github.com/mikefons/arango-agentic-memory/blob/main/docs/ops.md).
 
 ## Layout
 

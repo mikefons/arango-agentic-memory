@@ -20,6 +20,9 @@ await memory.store({ content: 'Prefers email over phone.', ctx, sync: true });
 const { context } = await memory.retrieve({ query: 'How to contact them?', ctx });
 ```
 
+This finds the memory by meaning, so the core needs real embeddings (`EMBEDDING_PROVIDER=openai`
+and `OPENAI_API_KEY`). With its keyless default it matches words only: ask for "email or phone".
+
 - One method per route. Request and response fields are the API's own names; see
   [the API reference](https://github.com/mikefons/arango-agentic-memory/blob/main/docs/api.md).
 - Failures throw `ArangoMemoryError` (`reason`: `http`, `timeout`, `aborted`, `network`).

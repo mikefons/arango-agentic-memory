@@ -105,18 +105,47 @@ Method, per-type tables and negative results: [DESIGN §23](docs/DESIGN.md) (rev
   text *before* entities are extracted, so they also stay out of the entity graph. Organization
   names are kept. Details: [ops.md](docs/ops.md#security-ops-17).
 
+## Install
+
+```bash
+pip install arango-memory              # the core: HTTP service, in-process Python API, ops CLI
+npm install @arango-memory/client      # typed TypeScript client for the core's HTTP API
+npm install @arango-memory/vercel ai   # Vercel AI SDK middleware
+```
+
+The core needs Python 3.11+ and an ArangoDB 3.12 it can reach (the quick start below runs one). Point
+it there with `ARANGO_URL` and `ARANGO_PASSWORD`, then start it:
+
+```bash
+uvicorn arango_memory.api.app:app --port 8080
+```
+
+Extras: `langchain`, `crewai`, `mcp`, `rerank`, `redis` (for example `pip install "arango-memory[mcp]"`).
+Guides: [Vercel](docs/adapters/vercel.md) · [LangChain](docs/adapters/langchain.md) ·
+[CrewAI](docs/adapters/crewai.md) · [MCP](docs/adapters/mcp.md).
+
 ## Quick start (local dev)
 
 ```bash
-cp .env.example .env          # OPENAI_API_KEY, ANTHROPIC_API_KEY, ARANGO_LICENSE_KEY
+cp .env.example .env          # runs as is; see below for real models
 docker compose up -d          # ArangoDB (Enterprise) + Python core sidecar
 # core API: http://localhost:8080  ·  ArangoDB UI: http://localhost:8529
 ```
 
 > Uses the ArangoDB **Enterprise** image (`arangodb/enterprise:3.12.9.1`) for
 > vector-index auto-training. Set `ARANGO_LICENSE_KEY` in `.env`; it runs in
-> evaluation mode without one. Defaults are keyless: extraction/generation use
-> deterministic fakes unless you configure `openai`/`anthropic` providers.
+> evaluation mode without one.
+
+**Real models.** The defaults are keyless: embeddings, extraction and generation are deterministic
+fakes, so search matches words, not meaning. An API key alone changes nothing; set the provider too:
+
+```bash
+EMBEDDING_PROVIDER=openai        # with OPENAI_API_KEY: search by meaning
+GENERATION_PROVIDER=anthropic    # with ANTHROPIC_API_KEY: full mode and Dream State
+```
+
+Choose the embedder before storing data you want to keep: changing it later means re-embedding
+([how](docs/ops.md)).
 
 ### Secret-scanning hook (one-time per clone)
 

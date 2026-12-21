@@ -7,10 +7,11 @@ calls** as procedural memory. A core fault degrades to a working turn
 (DESIGN.md §15/§20) and is reported to your callbacks. Talks to the core over HTTP (`/v1`).
 
 ## Install
-```jsonc
-// package.json — consumed via a workspace file: dep in this monorepo
-{ "dependencies": { "@arango-memory/vercel": "file:../../packages/vercel", "ai": "^7.0.0" } }
+```bash
+npm install @arango-memory/vercel ai
 ```
+The example apps in this repository use the local copy instead:
+`"@arango-memory/vercel": "file:../../packages/vercel"`.
 
 Requires AI SDK 7 and Node 22 or later. For AI SDK 5, use `@arango-memory/vercel@0.2.0` from npm.
 
