@@ -1,111 +1,28 @@
 # ArangoDB Agentic Memory
 
-Persistent, relational memory for AI agents — built on ArangoDB (graph + vector + full-text in one engine), with a Python core and a thin Vercel AI SDK adapter.
+Persistent, shared memory for AI agents, built on ArangoDB: graph, vector and full-text search in
+one engine. A Python core does the memory work; thin TypeScript, LangChain, CrewAI and MCP adapters
+connect agents to it.
 
-**Why it matters for multi-agent systems.** Agents forget between turns, and a *team* of agents has no shared ground truth — each reasons from its own context window, so they can't build on each other's work, reconcile contradictions, or hand off cleanly. This is the shared, persistent memory that makes a team of agents smarter than any one of them.
+**Why it matters for multi-agent systems.** Agents forget between turns, and a *team* of agents has
+no shared ground truth. Each reasons from its own context window, so they can't build on each
+other's work, reconcile contradictions or hand off cleanly. This is the shared, persistent memory
+that lets a team of agents reason from everything the team has found.
 
-- **One memory, many agents** — per-agent provenance + read-your-writes handoffs, so the whole team reasons from everything the team found, not one context window.
-- **Truth over time** — bi-temporal history with explicit supersession; similar entities are flagged for review, and Dream State with a real model supersedes the weaker of two it judges contradictory. Belief is weighted by source reliability.
-- **A knowledge graph beside the text** — entities, typed relations, salience, and communities in the same engine as vector and BM25 search. [What the graph is proven to do](#benchmarks) is narrower than what it stores.
-- **Maintenance passes** — recency-weighted ranking, plus decay, Dream State consolidation and ontology proposals that [you schedule](docs/ops.md#scheduled--maintenance-jobs).
+- **One memory, many agents.** Every memory records which agent wrote it, and a handoff can read
+  what the previous agent just wrote.
+- **Truth over time.** Memories keep both when something happened and when it was recorded. Newer
+  facts supersede older ones explicitly, and the history stays queryable.
+- **Questions about time.** A question that names a span ("what did I buy four weeks ago?", "last
+  Saturday") also searches the memories dated in it.
+- **A knowledge graph beside the text.** Entities, typed relations and communities live in the same
+  database as vector and BM25 search. On multi-hop questions over a document corpus the graph
+  [measurably improves answers](#benchmarks); for conversation memory it hasn't been shown to help.
+- **Built to fail soft.** Any fault in memory gives the agent a turn without memories, never a
+  broken turn.
 
-See [`docs/DESIGN.md`](docs/DESIGN.md) — the authoritative spec — and [`docs/api.md`](docs/api.md) — the core API reference.
-
-## Architecture (v1)
-
-```
-┌─────────────────────┐     HTTP       ┌──────────────────────────┐     AQL     ┌───────────┐
-│  Vercel AI SDK app  │ ─────────────▶ │   Python core (FastAPI)  │ ──────────▶ │ ArangoDB  │
-│  @arango-memory/    │  /v1/store     │  ingest · retrieve ·     │             │ graph +   │
-│  vercel middleware  │  /v1/retrieve  │  lifecycle · security ·  │             │ vector +  │
-│  (LanguageModelV4)  │  /v1/step …    │  telemetry               │             │ BM25      │
-└─────────────────────┘                └──────────────────────────┘             └───────────┘
-```
-
-- **Python-first core** (`core/`) — all memory intelligence: schema, ingestion, retrieval, lifecycle, security, telemetry.
-- **Thin TypeScript client** (`packages/vercel/`) — a `LanguageModelV4Middleware` (`ai@7`) that retrieves-and-injects before a turn, durably stores after, and captures tool calls as procedural memory. No memory logic of its own.
-- **Example apps** (`examples/`) — [`vercel-agent`](examples/vercel-agent/), a minimal `generateText` loop on the adapter; [The Guild](examples/dungeon/), a game where agents hand off through shared memory; [The Due-Diligence Room](examples/diligence-room/), specialist agents cross-examining each other's claims.
-
-v1 ships the core + Vercel adapter. v2 adds three in-process adapters (the core API is adapter-neutral, so they're additive): an **MCP server** (`arango_memory/mcp/`, 11 tools over stdio or Streamable HTTP — worked example in [`examples/mcp-memory/`](examples/mcp-memory/)), a **LangChain/LangGraph adapter** (`arango_memory/langchain/` — `ArangoMemoryRetriever`, `ArangoChatMessageHistory`, `ArangoMemoryNode`), and a **CrewAI adapter** (`arango_memory/crewai/` — `ArangoCrewStorage` + `crew_memory()` G-Memory 3-tier + `to_crewai_storage()` shim).
-
-## What's implemented
-
-- **Ingestion** — pattern-based redaction of credentials and some personal data (§17), pluggable entity + **typed-relation** extraction → entity/edge knowledge graph (spaCy / GLiNER+GLiREL / Haiku tiers, layered with escalation), explicit `valid_time` parsing, write-time conflict detection, prospective indexing (full mode), idempotency-keyed **durable async write path** (queue + worker + dead-letter).
-- **Retrieval** — BM25 + Faiss vector + graph expansion, fused via RRF → MMR → tiered token budget; HyDE + adaptive gate (full mode); recency/decay ranking. Optional **multi-hop mode** (decompose → retrieve each sub-lookup → re-fuse) and an opt-in **cross-encoder reranker** for multi-evidence questions (see DESIGN §23). Per-tenant fan-out is bounded (ANN entity resolution once the index trains, capped graph traversal): in the scaling profile, store and retrieve p50 stayed flat from 500 to 3,000 memories in one tenant. Degrades to a memory-less turn on any fault (never breaks the agent).
-- **Lifecycle** — Ebbinghaus decay + spaced repetition + soft-deprecation sweep; bi-temporal edges + `Supersedes`; Dream State consolidation (conflict confirmation + summary distillation + circuit breaker).
-- **Security** — redaction, WORM episodes, right-to-be-forgotten (soft-delete + purge), ABAC (read/write, agent-bound credentials); **authentication** (open by default) via static bearer keys *or* OIDC/JWT (claims → tenant/scope), with per-tenant **rate limiting** + request-size caps.
-- **Observability** — OpenTelemetry spans **+ `memory.*` meters** (no-op without a configured backend) + a `MemoryMetrics` event emitter; **structured JSON/text logging** with `X-Request-ID` correlation; in-process p50/p95/p99 **latency percentiles on `/health`**; `GET /v1/stats`. Sample collector + Grafana dashboard in `deploy/observability/`.
-- **Operations** — idempotency-keyed durable write path with a pluggable queue (in-memory or **ArangoDB-backed**) + dead-letter/replay; an `ops` CLI (`vector-rebuild`, `embeddings-migrate`, `replay`, `explain`); several instances can share one queue and database ([with limits](#known-limits)), with an optional **Redis** layer (`REDIS_URL`) for a cross-instance rate-limit budget and embedding cache.
-
-HTTP surface: `/health`, **`/docs`** (OpenAPI), `/v1/store`, `/v1/retrieve`, `/v1/prime`, `/v1/flush`, `/v1/step`, `/v1/steps`, `/v1/forget`, `/v1/stats`, `/v1/entity`, `/v1/entities`, `/v1/graph`, `/v1/seed`, `/v1/supersede`, `/v1/dream`, `/v1/decay`, `/v1/salience`, `/v1/community`, `/v1/ontology/*`.
-
-## Benchmarks
-
-**LongMemEval-S**, end-to-end answer accuracy on 91 questions that were not used to build the
-answer prompt. One ingest, mean of three answer passes:
-
-| measure | result |
-|---|---|
-| All 91 questions | **0.875** (passes: 0.868–0.879) |
-| 78 answerable questions | 0.868 |
-| 13 unanswerable questions, correctly declined | 12 of 13 in each pass |
-| Multi-session answerable questions (the weakest type) | 6–8 of 13 |
-| Evidence recall@20 (79 labelled questions) | 0.941 |
-
-Read the numbers with their conditions:
-
-- **Not the default settings.** The run retrieves 20 memories into an 8,000-token context, with
-  the cross-encoder reranker on and one Dream State pass. The product defaults are 10 memories,
-  1,500 tokens, reranker off and fake (keyless) providers.
-- **Models:** lite mode, spaCy extraction, OpenAI `text-embedding-3-small`,
-  `BAAI/bge-reranker-base`, and Claude Haiku 5.5 as both answerer and judge. The judge follows the
-  benchmark's per-type rules but is not the GPT-4o it specifies, so don't compare these numbers
-  with other published results.
-- **The prompt and judge matter.** The earlier harness (10 memories, 1,500 tokens, a stricter
-  answer prompt and a generic judge) scored 0.747 on the same ingest and sample. Figures published
-  here before (0.411 and 0.522) came from an older pipeline and harness on a different sample.
-- **Small sample.** Re-answering identical retrieval changes 2 to 11 of the 91 verdicts. The
-  sample file and per-question results are not in the repository.
-
-**The entity graph.** It backs entity resolution, entity-level supersession and the entity and
-graph APIs. **On the data tested so far, it has not been shown to improve retrieval:**
-
-| data tested | effect of the graph arm |
-|---|---|
-| Two LongMemEval-S samples (91 and 90 questions), reranker on, top 20 | same evidence recall with it off |
-| MuSiQue, 200 two-hop questions, reranker on, top 10 | identical results with it off |
-| The same MuSiQue questions, reranker off | +0.02 recall with it on, not significant (p = 0.20) |
-
-An earlier LongMemEval run credited the graph with +0.089 accuracy; that did not reproduce on the
-current pipeline. Nor do these results show that the graph can't help: each tenant was small (about
-500 turns, or 20 paragraphs), and on MuSiQue the candidate pool already held the whole tenant, so
-the graph could only reorder it.
-
-**Recommended next tests** (not yet run): an open-corpus multi-hop set in one large tenant,
-including three- and four-hop questions; LoCoMo; a graph extracted by a language model instead of
-spaCy; and answer accuracy with no entity extraction at all.
-
-Method, per-type tables and negative results: [DESIGN §23](docs/DESIGN.md) (rev 104–109).
-
-## Known limits
-
-- **Some features are experimental.** They are off by default and unproven:
-  [which ones](docs/ops.md#experimental-features).
-- **Vector search is conditional.** A read that may see up to 5,000 memories compares the query with
-  each of them. Larger ones need the vector index: ArangoDB must run with `--vector-index`, and by
-  default the index trains once there are 2,560 memories. Without it, and on managed services that
-  can't set the flag, `/health` reports `vector: deferred` and those reads are BM25 + graph. The default keyless embedder can't search
-  by meaning at all: set `EMBEDDING_PROVIDER=openai` for that.
-- **The decay sweep is not scheduled.** Nothing runs it for you; call `POST /v1/decay` per tenant,
-  or `decay_sweep` from your own job. Ranking still weights recent memories without it.
-- **Several processes need care.** The `arango` queue backend lets instances share work, but
-  schema setup has no cross-process lock, maintenance passes and inline (`sync`) writes are
-  serialized only within a process, and forget or purge can't reach another process's in-memory
-  caches or wait for its inline writes.
-- **Redaction is a safety net.** Lite mode keeps names, phone numbers and postal addresses. Full
-  mode with a real model removes people's names, phone numbers and postal addresses from memory
-  text *before* entities are extracted, so they also stay out of the entity graph. Organization
-  names are kept. Details: [ops.md](docs/ops.md#security-ops-17).
+[`docs/DESIGN.md`](docs/DESIGN.md) is the full design, and [`docs/api.md`](docs/api.md) the API
+reference.
 
 ## Install
 
@@ -126,12 +43,12 @@ Extras: `langchain`, `crewai`, `mcp`, `rerank`, `redis` (for example `pip instal
 Guides: [Vercel](docs/adapters/vercel.md) · [LangChain](docs/adapters/langchain.md) ·
 [CrewAI](docs/adapters/crewai.md) · [MCP](docs/adapters/mcp.md).
 
-## Quick start (local dev)
+## Quick start
 
 ```bash
 cp .env.example .env          # runs as is; see below for real models
-docker compose up -d          # ArangoDB (Enterprise) + Python core sidecar
-# core API: http://localhost:8080  ·  ArangoDB UI: http://localhost:8529
+docker compose up -d          # ArangoDB (Enterprise) + the core
+# core API: http://localhost:8080 (OpenAPI at /docs)  ·  ArangoDB UI: http://localhost:8529
 ```
 
 > Uses the ArangoDB **Enterprise** image (`arangodb/enterprise:3.12.9.1`) for
@@ -149,70 +66,151 @@ GENERATION_PROVIDER=anthropic    # with ANTHROPIC_API_KEY: full mode and Dream S
 Choose the embedder before storing data you want to keep: changing it later means re-embedding
 ([how](docs/ops.md)).
 
-### Secret-scanning hook (one-time per clone)
+**Examples:** [`vercel-agent`](examples/vercel-agent/), a minimal agent loop on the Vercel adapter;
+[`mcp-memory`](examples/mcp-memory/), memory shared across MCP clients and sessions;
+[The Guild](examples/dungeon/), a game where agents hand off through shared memory; and
+[The Due-Diligence Room](examples/diligence-room/), specialist agents cross-examining each other's
+claims.
 
-A gitleaks pre-commit hook blocks commits containing hardcoded secrets.
+## What it does
+
+- **Store.** Redacts credentials and some personal data, then records the memory. Optionally
+  extracts entities and typed relations into a knowledge graph (spaCy, GLiNER or a Claude model),
+  merges duplicate entities and flags likely conflicts. Writes can go through a durable queue with
+  idempotency keys, retries and a dead-letter list.
+- **Retrieve.** Fuses BM25, vector and graph search, then trims the result to a token budget.
+  Optional: a cross-encoder reranker (recommended when you can run it), multi-hop query
+  decomposition, and HyDE in full mode. Recent memories rank slightly higher, by a capped amount.
+- **Maintain.** Dream State consolidates: it confirms or retires conflicting facts and summarises
+  much-mentioned entities. A sweep retires superseded memories nobody reads. Both run when you
+  [schedule them](docs/ops.md#scheduled--maintenance-jobs).
+- **Secure.** Bearer-key or OIDC/JWT authentication, per-tenant isolation and rate limits,
+  read/write permissions per agent, write-once episodes, and forget/purge for erasure requests.
+- **Operate.** OpenTelemetry traces and metrics, structured logs with request IDs, latency
+  percentiles on `/health`, and an `ops` CLI with a `doctor` check, index rebuilds, embedding
+  migration and queue replay.
+
+Some features are experimental and off by default:
+[which ones](docs/ops.md#experimental-features).
+
+```
+┌─────────────────────┐     HTTP       ┌──────────────────────────┐     AQL     ┌───────────┐
+│  Your agent         │ ─────────────▶ │   Python core (FastAPI)  │ ──────────▶ │ ArangoDB  │
+│  (Vercel AI SDK,    │  /v1/store     │  ingest · retrieve ·     │             │ graph +   │
+│  TS client, MCP …)  │  /v1/retrieve  │  lifecycle · security ·  │             │ vector +  │
+│                     │  …             │  telemetry               │             │ BM25      │
+└─────────────────────┘                └──────────────────────────┘             └───────────┘
+```
+
+All memory logic lives in the core. The TypeScript packages only call its HTTP API. The MCP server
+(11 tools, stdio or Streamable HTTP) and the LangChain and CrewAI adapters run in-process.
+
+## Benchmarks
+
+**LongMemEval-S, all 500 questions:** **0.900** answer accuracy with Claude Sonnet 5.5 answering
+(one pass), and 0.842 with the smaller Claude Haiku 5.5 (mean of three passes: 0.826, 0.852,
+0.848). Same memories and retrieval in both; Haiku 5.5 judges every answer.
+
+| question type | n | Sonnet 5.5 | Haiku 5.5 (mean of 3) |
+|---|---|---|---|
+| single-session-assistant | 56 | 0.964 | 0.982 |
+| single-session-user | 70 | 0.943 | 0.957 |
+| knowledge-update | 78 | 0.910 | 0.932 |
+| temporal-reasoning | 133 | 0.880 | 0.799 |
+| single-session-preference | 30 | 0.900 | 0.756 |
+| multi-session | 133 | 0.865 | 0.732 |
+| **all** | 500 | **0.900** | **0.842** |
+
+Evidence recall in the top 20 was 0.94–0.96. Of the 30 questions that can't be answered from the
+history, Haiku correctly declined 25–26 and Sonnet 20.
+
+How it was run: version 0.11.1 with its defaults, plus a read of 20 memories in an 8,000-token
+context with the reranker on (the defaults are 10 memories, 1,500 tokens, reranker off). OpenAI
+`text-embedding-3-small`, `BAAI/bge-reranker-base`, no entity graph, no Dream State. Sonnet
+answered with thinking on, Haiku with it off.
+
+- **The answering model sets the ceiling.** Sonnet's gain comes almost entirely from questions
+  that need the answer put together: counting or ordering things across sessions (multi-session,
+  temporal) and tailoring a suggestion (preference). It answered 70 questions better than Haiku's
+  average and 19 worse (sign test p < 0.001). Evidence was already retrieved for most of them.
+- **Comparing with other projects.** Published LongMemEval and LoCoMo scores use different answering
+  models, judges, prompts and retrieval depths, and most are self-reported. Our judge follows the
+  benchmark's per-question-type rules but is not the GPT-4o it specifies. Compare like with like.
+
+**The knowledge graph on multi-hop questions.** On 2WikiMultiHopQA (800 held-out questions searched
+against one shared corpus of 6,119 passages, reranker on), the graph's reranked path raised top-10
+recall from 0.767 to 0.853 and judged answer accuracy from 0.418 to 0.517 (Haiku 5.5, three
+passes, sign test p < 0.001 in each). It is on by default for reranked reads. In conversation
+memory (LongMemEval) and on MuSiQue it changed nothing measurable.
+
+**LoCoMo** (all 1,531 questions, default 10-memory read, reranker on, Haiku 5.5 answering and
+judging): 0.470 judged accuracy. That is well below what other projects report, and we have not yet
+established how much of the gap comes from the read size, the answer prompt or the judge.
+
+Method, per-type tables, other datasets and negative results: [DESIGN §23](docs/DESIGN.md).
+Harness commands: [ops.md](docs/ops.md).
+
+## Known limits
+
+- **Vector search is conditional.** A read that may see up to 5,000 memories compares the query with
+  each of them. Larger ones need the vector index: ArangoDB must run with `--vector-index`, and by
+  default the index trains once there are 2,560 memories. Without it, and on managed services that
+  can't set the flag, `/health` reports `vector: deferred` and those reads are BM25 + graph. The
+  default keyless embedder can't search by meaning at all: set `EMBEDDING_PROVIDER=openai` for that.
+- **Maintenance is not scheduled for you.** Call `POST /v1/decay` per tenant for the sweep, or
+  `decay_sweep` from your own job; likewise Dream State.
+- **Several processes need care.** The `arango` queue backend lets instances share work, but
+  schema setup has no cross-process lock, maintenance passes and inline (`sync`) writes are
+  serialized only within a process, and forget or purge can't reach another process's in-memory
+  caches or wait for its inline writes.
+- **Redaction is a safety net.** Lite mode keeps names, phone numbers and postal addresses. Full
+  mode with a real model removes people's names, phone numbers and postal addresses from memory
+  text *before* entities are extracted, so they also stay out of the entity graph. Organization
+  names are kept. Details: [ops.md](docs/ops.md#security-ops-17).
+
+## Development
+
+A gitleaks pre-commit hook blocks commits that contain secrets (once per clone):
 
 ```bash
 brew install gitleaks pre-commit   # or: pip install pre-commit
-pre-commit install                 # activates the hook for this clone
+pre-commit install
 ```
 
-Manual scan: `gitleaks dir . --redact`
-
-### Core (Python, uv)
+Core (Python, uv); see [`core/README.md`](core/README.md):
 
 ```bash
 cd core
-make sync     # install deps into the relocated venv
+make sync     # install dependencies
 make dev      # run the core API with autoreload on :8080
-make ci       # lint (ruff) + type (mypy --strict) + test (pytest/testcontainers)
+make ci       # ruff + mypy --strict + pytest (spins up ArangoDB with testcontainers)
 ```
 
-See [`core/README.md`](core/README.md) for the Makefile rationale and connection targets.
-
-### Vercel adapter (TypeScript, npm)
+TypeScript packages:
 
 ```bash
-cd packages/vercel
+cd packages/vercel     # or packages/client
 npm install
 npm run typecheck && npm run build && npm test
 ```
 
-### Reference agent
-
-```bash
-cd examples/vercel-agent   # see its README: needs the core running + an Anthropic key
-```
-
-## Testing & CI
-
-CI runs on every push and pull request:
-- **Core** — `make ci` on Python 3.11 and 3.14: ruff + mypy --strict + pytest. Integration tests spin a real ArangoDB Enterprise container via **testcontainers** (evaluation mode, no license); deterministic and keyless (fake embedder/generator/extractor).
-- **CrewAI** — the adapter against the real `crewai` package.
-- **Adapter and demos** — typecheck and tests for the Vercel adapter, typecheck and build for both demos.
-- **Image and docs** — core image build with an MCP smoke test, and an offline link check.
-
-Plus a **deterministic simulation harness** (`core/src/arango_memory/sim/`) that drives the core's HTTP surface through a multi-session agent loop with tool calls — the regression gate for memory *and* actions.
+CI runs on every push and pull request: the core on Python 3.11 and 3.14 against a real ArangoDB
+container (keyless, deterministic), the CrewAI adapter against the real `crewai` package, the
+TypeScript packages and demos, the core image with an MCP smoke test, and an offline link check. A
+deterministic simulation harness (`core/src/arango_memory/sim/`) drives the HTTP API through
+multi-session agent loops with tool calls.
 
 ## Repository layout
 
 ```
-docs/DESIGN.md         Authoritative design spec
-docs/api.md            Core API reference (/v1 HTTP + in-process Python)
-docs/ops.md            Operations runbook (run · config · jobs · security)
-docs/adapters/         Per-adapter guides (vercel · langchain · crewai · mcp)
-core/                  Python core (uv): ingest · retrieve · lifecycle ·
-                       security · telemetry · sim · eval
-packages/client/       Typed TS client for the HTTP API + vitest
-packages/vercel/       Thin TS client middleware (npm) + vitest
-examples/vercel-agent/ Minimal reference agent (adapter → core → ArangoDB)
-examples/dungeon/      The Guild: multi-agent handoff as a game (Next.js)
-examples/diligence-room/ Multi-agent due-diligence demo (Next.js)
-examples/mcp-memory/   MCP demo — persistent memory across sessions/clients
-deploy/observability/  Sample OTel collector + Grafana dashboard
+docs/                  DESIGN.md (design spec) · api.md · ops.md (run, config, jobs, security) ·
+                       adapters/ (vercel · langchain · crewai · mcp)
+core/                  Python core: ingest · retrieve · lifecycle · security · telemetry · sim · eval
+packages/client/       Typed TypeScript client for the HTTP API
+packages/vercel/       Vercel AI SDK middleware
+examples/              vercel-agent · mcp-memory · dungeon (The Guild) · diligence-room
+deploy/observability/  Sample OpenTelemetry collector + Grafana dashboard
 docker-compose.yml     ArangoDB (Enterprise) + core for local dev
-.github/workflows/     CI, release and gitleaks
 ```
 
 ## License
