@@ -12,6 +12,12 @@ repository.
 
 ## [Unreleased]
 
+### Documentation
+
+- **README rewritten for new readers.** It leads with install and quick start, reports the full
+  500-question LongMemEval-S run (0.842 with Haiku 5.5, DESIGN §23), the graph's 2Wiki result and
+  the LoCoMo score, and drops descriptions of removed features (time-based decay).
+
 ## [0.12.0] — 2026-12-21
 
 ### Added

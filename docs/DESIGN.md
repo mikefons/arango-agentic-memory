@@ -2196,6 +2196,33 @@ cross-encoder's pilot gain did not hold out. Pair scoring lifts hop-2 passages a
 alike: taking the better of the two scores pushed direct hits out (−45 / +15); averaging them was
 neutral (+14 / −10). Defaults unchanged.
 
+### LongMemEval: all 500 questions (measured December 2026)
+
+The whole of LongMemEval-S on version 0.11.1 defaults (date window on, no observations), read with
+`--mode lite --rerank`, k 20 and an 8,000-token budget. OpenAI `text-embedding-3-small`,
+`BAAI/bge-reranker-base`, no entity extraction, no Dream State, Claude Haiku 5.5 answering and
+judging. One ingest; pass 1 answered each question right after loading it, passes 2 and 3 answered
+from the finished store (`--answer-only`).
+
+| question type | n | pass 1 | pass 2 | pass 3 | mean |
+|---|---|---|---|---|---|
+| **all** | 500 | 0.826 | 0.852 | 0.848 | **0.842** |
+| single-session-assistant | 56 | 0.982 | 0.982 | 0.982 | 0.982 |
+| single-session-user | 70 | 0.943 | 0.957 | 0.971 | 0.957 |
+| knowledge-update | 78 | 0.923 | 0.936 | 0.936 | 0.932 |
+| temporal-reasoning | 133 | 0.789 | 0.797 | 0.812 | 0.799 |
+| single-session-preference | 30 | 0.733 | 0.833 | 0.700 | 0.756 |
+| multi-session | 133 | 0.699 | 0.752 | 0.744 | 0.732 |
+
+- **Unanswerable questions:** 25, 25 and 26 of 30 correctly declined.
+- **Evidence recall in the top 20:** 0.941 in pass 1 and 0.962 in passes 2 and 3 (479 labelled
+  questions). As in the observations runs below, the pass that answers while loading finds less
+  evidence and scores lower; the cause has not been established.
+- **Where it misses.** Of the 51 questions wrong in every pass, about half had the evidence in the
+  context and slipped on a count or a date; most of the rest had evidence ranked 21–100, mainly on
+  questions that count or order things across sessions. Reading 40 memories instead of 20 raised
+  context recall from 0.960 to 0.974 and fully covered 5 of the 51.
+
 ### LongMemEval: the answering model sets the ceiling (measured December 2026)
 
 A memory layer retrieves; the caller's model answers. To see which part limits the score, the same
