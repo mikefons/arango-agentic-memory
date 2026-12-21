@@ -133,7 +133,7 @@ def find_stale_vector_entry(db: StandardDatabase) -> str | None:
 
 
 def check_vector_index(db: StandardDatabase, cfg: Settings) -> Check:
-    """Whether the vector arm has its index, or scans exactly without one."""
+    """Whether the vector arm has its index, which reads of large scopes need."""
     if has_vector_index(db):
         stale = find_stale_vector_entry(db)
         if stale:

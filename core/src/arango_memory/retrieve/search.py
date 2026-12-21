@@ -1,8 +1,8 @@
 """Core retrieval (DESIGN.md §9) — Step 2a.
 
 Parallel BM25 + vector search → RRF fusion → MMR diversity → tiered token-budget
-assembly. Vector search uses the Faiss IVF index once it is trained; until then it
-scans the memories in scope exactly, up to `vector_exact_max_memories` (§7, §15).
+assembly. Vector search scans the memories in scope exactly, up to
+`vector_exact_max_memories`; past that it uses the Faiss IVF index once trained (§7, §15).
 Embeddings live on the documents regardless of index state, so MMR diversity
 always applies. HyDE / adaptive gate (full mode) land in
 Step 2b; graph expansion (needs entities/edges) lands in Step 3.
@@ -116,7 +116,7 @@ FOR doc IN memories
            strength: doc.strength, accessed_at: doc.accessed_at, created_at: doc.created_at }
 """
 
-# The vector arm without the index: exact cosine over one tenant. Used until the index is built
+# The vector arm without the index: exact cosine over one tenant. Used for small scopes
 # (see `_vector_mode`), and when the index holds an entry for a document revision that no longer
 # exists (see `_vector_arm`). An embedding of another size, or all zeros, has no cosine: skipped.
 _VECTOR_EXACT_QUERY = """
@@ -807,21 +807,24 @@ def _vector_mode(
     db: StandardDatabase, *, embedder: Embedder, n_lists: int | None,
     tenant_id: str, agent_ids: list[str],
 ) -> VectorMode:
-    """How this read searches by meaning: the index, or an exact scan while there is none.
+    """How this read searches by meaning: an exact scan of a small scope, else the index.
 
-    The index waits for enough memories to train on, and some managed databases can't build one.
-    The scan's cost grows with the memories in scope, so past `vector_exact_max_memories` it is
-    off. So it is for the keyless embedder: nearest by shared words only repeats BM25, with noise.
+    The index is shared by all tenants and searches only `n_probe` of its cells, so it misses
+    much of a small tenant's nearest memories, and takes longer than reading them all. The scan's
+    cost grows with the memories in scope, so past `vector_exact_max_memories` it is the index,
+    or nothing while there is none. The keyless embedder never scans: nearest by shared words
+    only repeats BM25, with noise.
     """
-    if _vector_ready(db, dimensions=embedder.dimensions, n_lists=n_lists):
-        return "index"
+    # Asked first even when the scan will win: this read may be the one that builds the index.
+    ready = _vector_ready(db, dimensions=embedder.dimensions, n_lists=n_lists)
+    without_scan: VectorMode = "index" if ready else "off"
     limit = settings.vector_exact_max_memories
     if not limit or embedder.model == FAKE_MODEL:
-        return "off"
+        return without_scan
     binds: dict[str, Any] = {"tenant_id": tenant_id, "agent_ids": agent_ids, "stop": limit + 1}
     in_scope = cast(int, next(iter(cast(Cursor, db.aql.execute(
         _SCOPE_COUNT_QUERY, bind_vars=binds)))))
-    return "exact" if in_scope <= limit else "off"
+    return "exact" if in_scope <= limit else without_scan
 
 
 def _vector_arm(

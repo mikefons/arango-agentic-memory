@@ -272,13 +272,14 @@ class Settings(BaseSettings):
     vector_n_lists: int = Field(default=64, ge=1)
     # Defer index creation until the corpus is `n_lists × factor` documents, so the
     # IVF centroids train on enough points. Building at exactly `n_lists` docs yields
-    # one point per centroid — badly under-trained (MA-8). Below the tier, retrieval
-    # scans exactly instead (`vector_exact_max_memories`).
+    # one point per centroid — badly under-trained (MA-8).
     vector_train_factor: int = Field(default=40, ge=1)
-    # While there is no vector index, search by meaning with an exact scan of the memories a read
-    # may see (its tenant and agents), up to this many; past it, keyword and graph search only.
-    # 1536-dim: ~25 ms at 4,700 memories once in memory, ~1.5 s for the first read. 0 = never scan.
-    # Never used with the keyless `fake` embedder, whose vectors carry no meaning.
+    # Search by meaning with an exact scan when a read may see (its tenant and agents) at most this
+    # many memories; past it, use the vector index, or keyword and graph search while there is none.
+    # In a 37k-memory store the index (n_probe 10 of 64) found 57% of a 424-memory tenant's true
+    # top 10 and 84% at 5,000, where the two take about as long (~45 ms, 1536-dim); below that the
+    # scan is faster. The first read of data not yet in memory is slower. 0 = never scan. Never
+    # used with the keyless `fake` embedder, whose vectors carry no meaning.
     vector_exact_max_memories: int = Field(default=5000, ge=0)
     # Entity resolution (SC-1b, DESIGN §7): once a tenant accrues many entities, matching a
     # new entity against *all* of them per write is O(N) → O(N²) ingestion. A Faiss IVF index

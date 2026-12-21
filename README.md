@@ -91,10 +91,10 @@ Method, per-type tables and negative results: [DESIGN §23](docs/DESIGN.md) (rev
 
 - **Some features are experimental.** They are off by default and unproven:
   [which ones](docs/ops.md#experimental-features).
-- **Vector search is conditional.** ArangoDB must run with `--vector-index`, and by default the
-  index trains once there are 2,560 memories. Until then, and on managed services that can't set
-  the flag, `/health` reports `vector: deferred` and a read compares the query with each memory it
-  may see, up to 5,000; past that it is BM25 + graph. The default keyless embedder can't search
+- **Vector search is conditional.** A read that may see up to 5,000 memories compares the query with
+  each of them. Larger ones need the vector index: ArangoDB must run with `--vector-index`, and by
+  default the index trains once there are 2,560 memories. Without it, and on managed services that
+  can't set the flag, `/health` reports `vector: deferred` and those reads are BM25 + graph. The default keyless embedder can't search
   by meaning at all: set `EMBEDDING_PROVIDER=openai` for that.
 - **The decay sweep is not scheduled.** Nothing runs it for you; call `POST /v1/decay` per tenant,
   or `decay_sweep` from your own job. Ranking still weights recent memories without it.
