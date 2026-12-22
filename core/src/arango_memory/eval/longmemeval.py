@@ -163,6 +163,30 @@ def judge_correct(
     return "CORRECT" in labels and "INCORRECT" not in labels
 
 
+# A generous grader in the style of the one most published LoCoMo scores use: an answer counts
+# when it is about the same thing as the gold answer, even if partial. For comparison only;
+# `judge_correct` stays the reported accuracy.
+_LENIENT_JUDGE_SYSTEM = (
+    "You grade a model's answer to a question about a conversation against the gold answer. Be "
+    "generous: the answer is correct if it touches on the same topic as the gold answer, even when "
+    "it is longer, worded differently or names only part of it. For a time question it is correct "
+    "if it refers to the same date or period, in any format. It is incorrect if it is about "
+    "something else, contradicts the gold answer, or says it doesn't know."
+)
+
+
+def judge_lenient(question: str, gold: str, answer: str, *, judge: Generator) -> bool:
+    """The lenient comparison judge (see `_LENIENT_JUDGE_SYSTEM`); parsed like `judge_correct`."""
+    prompt = f"Question: {question}\nGold answer: {gold}\nModel answer: {answer}"
+    try:
+        labels = judge.complete(
+            prompt, system=_LENIENT_JUDGE_SYSTEM + _JUDGE_REPLY
+        ).strip().upper().split()
+    except Exception:  # noqa: BLE001 — a judge hiccup scores 0, never breaks the run
+        return False
+    return "CORRECT" in labels and "INCORRECT" not in labels
+
+
 @dataclass(frozen=True)
 class LongMemScore:
     question_id: str

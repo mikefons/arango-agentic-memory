@@ -11,6 +11,7 @@ from arango.database import StandardDatabase
 from arango_memory.eval.benchmark import (
     _build_parser,
     _evaluate_targets,
+    _format,
     run_benchmark,
 )
 from arango_memory.eval.locomo import QA, Sample, Turn, load_dataset
@@ -141,3 +142,40 @@ def test_cli_parser_run_flags() -> None:
     args = _build_parser().parse_args(
         ["data.json", "--judge", "--no-event-times", "--scores-out", "s.jsonl"])
     assert args.judge and args.no_event_times and args.scores_out == Path("s.jsonl")
+
+
+def test_lenient_judge_is_reported_apart_from_the_strict_one(
+    db: StandardDatabase, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import arango_memory.eval.locomo as locomo
+    from arango_memory.generation import FakeGenerator
+
+    def handler(prompt: str, system: str | None) -> str:
+        if system and "generous" in system:
+            return "CORRECT"  # the lenient judge accepts the partial answer
+        if system and "grade" in system:
+            return "INCORRECT"  # the strict judge does not
+        return "Reasoning.\nAnswer: May 2023"
+
+    monkeypatch.setattr(locomo.settings, "generation_provider", "anthropic")
+    monkeypatch.setattr(locomo, "get_generator", lambda: FakeGenerator(handler=handler))
+    out = tmp_path / "scores.jsonl"
+    report = run_benchmark(db, [_dated_sample()], k=20, max_memory_tokens=8000, judge=True,
+                           lenient_judge=True, scores_out=out)
+
+    assert report.accuracy == 0.0
+    assert report.accuracy_lenient == 1.0
+    assert "lenient:       1.000" in _format(report)
+    row = json.loads(out.read_text())
+    assert row["answer"] == "May 2023" and row["correct_lenient"] is True
+
+
+def test_cli_threads_read_size_answer_style_and_lenient_judge() -> None:
+    args = _build_parser().parse_args(
+        ["d.json", "--max-memory-tokens", "8000", "--answer-style", "short", "--lenient-judge"]
+    )
+    assert args.max_memory_tokens == 8000
+    assert args.answer_style == "short" and args.lenient_judge is True
+    defaults = _build_parser().parse_args(["d.json"])
+    assert defaults.answer_style == "reasoned" and defaults.lenient_judge is False
+    assert defaults.max_memory_tokens == 1500

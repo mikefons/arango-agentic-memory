@@ -1,7 +1,7 @@
 # ArangoDB Agentic Memory System — Design Specification
 
 > **Status:** ✅ **v1 build sequence complete (Steps 0–7).** v2: all §21 adapters shipped (MCP, LangChain/LangGraph, CrewAI) + full §19 entity API + **Step 3e heavy extraction tier done**, hardened into a deployable service. Authoritative reference.
-> **Last updated:** 2026-12-10 (rev 114 — LM-1 answer accuracy: a gain that is not significant, so neighbour expansion stays opt-in; §23)
+> **Last updated:** 2026-12-21 (rev 116 — LoCoMo answer accuracy 0.470 → 0.704: the harness's answer prompt and read size, not retrieval; §23)
 >
 > The **rev-by-rev build log** lives in [`HISTORY.md`](HISTORY.md); user-visible changes are in
 > [`CHANGELOG.md`](../CHANGELOG.md); the doc map is [`docs/README.md`](README.md). This file is
@@ -1236,6 +1236,53 @@ more or less often than the undated arm across the passes; p is a two-sided sign
 - **Token-F1 understates the gain.** Temporal F1 is 0.291 against 0.450 judged accuracy, and overall
   F1 is 0.431 dated vs 0.344 undated. The judge, not F1, is the decision metric for answers here.
 
+### LoCoMo: the answer prompt and read size (measured 2026-12-21, rev 116)
+
+The dated arm above scored 0.470. Most of the gap to published LoCoMo numbers was in the harness, not
+in retrieval. Reading its answers: with the evidence in the top 10 it was right 63% of the time; 28% of
+all answers were "unknown", including 11–19% of questions whose evidence was retrieved and 62% of the
+open-domain ones; other misses were truncated answers ("A painting"), half-listed items, and relative
+dates ("last Saturday") answered with the message's own date. The prompt asked for the shortest phrase
+and "unknown" otherwise, and the read was the 10-memory, 1,500-token default (about 375 tokens a
+question).
+
+The harness now has `--answer-style reasoned` (the default; `short` keeps the old prompt): the model
+lists the relevant excerpts, works out relative dates from each message's date, gives every item,
+infers "likely" questions, and ends with an `Answer:` line that is the only part judged.
+`--max-memory-tokens` sets the read budget and `--lenient-judge` adds a second, more generous grade,
+reported apart from the strict one. Same dataset, stack and models as the dated arm (lite + rerank,
+`openai` embeddings, `bge-reranker-base`, Haiku 5.5 answering and judging), one pass per arm, on
+0.12.0 code:
+
+| Arm | strict judge | lenient judge | evidence in context |
+|---|---|---|---|
+| short prompt, k=10 / 1,500 tokens (dated pass 1) | 0.465 | 0.598 | 0.689 |
+| reasoned prompt, k=10 / 1,500 tokens | 0.647 | 0.745 | 0.724 |
+| reasoned prompt, **k=20 / 8,000 tokens** | **0.704** | **0.799** | 0.796 |
+
+| Category (strict) | n | short, k=10 | reasoned, k=10 | reasoned, k=20 |
+|---|---|---|---|---|
+| single-hop | 841 | 0.581 | 0.740 | 0.795 |
+| temporal | 320 | 0.456 | 0.681 | 0.691 |
+| multi-hop | 281 | 0.246 | 0.416 | 0.516 |
+| open-domain | 89 | 0.124 | 0.371 | 0.483 |
+
+- **The prompt is the larger effect.** Paired by question, the reasoned prompt was right on 324 that
+  the short one missed and wrong on 46 it got (sign test z = 14.5). Temporal gains most from working
+  out relative dates, open-domain from being allowed to infer.
+- **Reading more helps on top.** k=20 / 8,000 tokens (the LongMemEval setting) against k=10: +138 /
+  −50 (z = 6.4), with most of the gain on multi-hop and open-domain, where evidence recall rises most.
+- **The judge is worth 10–13 points on its own.** Re-grading the short answers leniently moves 0.465 to
+  0.598. The strict judge stays the headline number; the lenient one is for comparison with projects
+  that grade generously.
+- **Evidence in context at k=10 rose 0.689 → 0.724** between the two runs on the same dataset, from
+  the 0.12.0 retrieval changes, so the first comparison is not the prompt alone.
+- **Token-F1 is no longer meaningful here.** Full-sentence answers score about 0.25 against the short
+  gold, so the harness's F1 target check fails on every reasoned run (exit code 1). The judge is the
+  decision metric for answers, as above.
+
+Scripts and per-question results: `core/bench_runs/locomo_v2/`.
+
 ### LongMemEval — end-to-end answer accuracy (LME-1)
 
 `benchmark.py` scores *retrieval* (Recall@k) on LoCoMo/MuSiQue. **LongMemEval** adds the axis
@@ -2196,6 +2243,44 @@ cross-encoder's pilot gain did not hold out. Pair scoring lifts hop-2 passages a
 alike: taking the better of the two scores pushed direct hits out (−45 / +15); averaging them was
 neutral (+14 / −10). Defaults unchanged.
 
+**Graph arm on LoCoMo (GW-4, rev 115, 2026-12-21) — the GW-3 defaults lower recall; the bridge context
+is the cause.** All 10 conversations (5,882 turns, one tenant each) ingested once with the spaCy
+extractor; 1,531 questions retrieved graph off (`_seed_keys` returns nothing) and graph on (shipped
+defaults). Lite mode, k=10, 1,500-token budget, `bge-reranker-base`, OpenAI embeddings, no LLM calls.
+Recall is over every evidence turn a question cites; the converter used to keep only the first, so
+these numbers are not comparable with earlier LoCoMo recall.
+
+| | graph off | graph on | questions better / worse |
+|---|---|---|---|
+| pool recall | 0.946 | 0.953 | +22 / −0 |
+| top-10 recall | 0.729 | 0.703 | +5 / −68 (p<0.001) |
+| — multi-hop (281) | 0.491 | 0.458 | +2 / −28 |
+| — single-hop (841) | 0.817 | 0.790 | +1 / −26 |
+| — temporal (320) | 0.794 | 0.782 | +2 / −8 (p=0.11) |
+| — open-domain (89) | 0.416 | 0.370 | +0 / −6 |
+| top-5 recall | 0.656 | 0.618 | +3 / −87 (p<0.001) |
+
+- **Little to find, and no rare link to it.** Plain search missed 210 of 2,345 evidence turns. 176 of
+  them share an entity with a top-10 hit, but the graph brought 25 into the pool and 2 into the top 10.
+  Stored turns start with the speaker's name: in 5,029 of the 5,882 memories no entity has fewer than
+  50 mentions, so rarity scoring has nothing to rank by.
+- **The bridge context lifts look-alikes.** Recording the reranker's inputs for every question and
+  re-scoring them: reading a graph-only memory behind a relevant seed hit raises its mean score from
+  0.010 to 0.102. Graph-only memories took 3,282 top-10 places and 2 held evidence.
+
+| rerank variant (scored from the recorded window) | top-10 recall | vs graph off |
+|---|---|---|
+| shipped | 0.703 | +4 / −66 |
+| bridge context off | 0.728 | +2 / −4 |
+| no graph slots | 0.730 | +3 / −2 |
+| graph-only rows only if their bridge has ≤ 5 / 20 / 50 mentions | 0.730 / 0.727 / 0.723 | +5 / −6, +5 / −11, +5 / −22 |
+
+Rev 112's regression gate missed this: its conversation set, LongMemEval, was run at k=20. Whether
+k or the missing speaker names explains the difference is not tested. Defaults unchanged for now: the
+bridge context earns part of the 2Wiki gain (pilot 0.797 → 0.873). Until a rarity limit is tested on
+both, set `GRAPH_RERANK_BRIDGE=false` for conversations whose messages carry speaker names. Not
+measured: answer accuracy, the Haiku-extracted graph. Scripts and results: `core/bench_runs/gw4/`.
+
 ### LongMemEval: all 500 questions (measured December 2026)
 
 The whole of LongMemEval-S on version 0.11.1 defaults (date window on, no observations), read with
@@ -2368,6 +2453,10 @@ so second-level RRF outvotes the one gold turn (the superset fix keeps it in the
 not the top-k). With a single-turn target, decomposition has no headroom to beat single-shot.
 (This also corrected the stale "multi-hop ≈ 0.19 anchor": on the clean subset lite multi-hop
 is **0.317**, not 0.19.)
+
+> **Correction (rev 115):** the single evidence turn came from our converter, which kept only the
+> first one. In the release 276 of these 281 questions cite two or more. The comparison above has not
+> been rerun against all of them.
 
 **MuSiQue — positive** (200-question smoke of MuSiQue-Ans dev via BX-1's converter +
 multi-evidence metric; same providers). MuSiQue is non-shortcuttable and genuinely

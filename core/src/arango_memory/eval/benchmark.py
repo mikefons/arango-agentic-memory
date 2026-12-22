@@ -30,7 +30,7 @@ from ..client import ArangoMemoryClient
 from ..schema.collections import ensure_schema
 from ..telemetry import latency
 from ..telemetry.logging import configure_logging
-from .locomo import QuestionScore, Sample, load_dataset, run_eval
+from .locomo import AnswerStyle, QuestionScore, Sample, load_dataset, run_eval
 
 # §23 targets.
 F1_MIN = 0.65
@@ -49,6 +49,7 @@ class BenchmarkReport:
     mean_tokens: float
     mean_recall_fraction: float = 0.0  # graded multi-evidence recall (BX-1)
     accuracy: float | None = None  # LLM-judged; None unless the run was judged
+    accuracy_lenient: float | None = None  # the lenient comparison judge; None unless asked
     per_category: dict[str, dict[str, float]] = field(default_factory=dict)
     latency_ms: dict[str, dict[str, float]] = field(default_factory=dict)
     passed: bool = False
@@ -81,11 +82,14 @@ def run_benchmark(
     *,
     mode: str = "lite",
     k: int = 10,
+    max_memory_tokens: int = 1500,
     rerank: bool = False,
     progress: bool = False,
     judge: bool = False,
     event_times: bool = True,
     scores_out: Path | None = None,
+    answer_style: AnswerStyle = "reasoned",
+    lenient_judge: bool = False,
 ) -> BenchmarkReport:
     """Run every sample, aggregate to overall + per-category metrics vs §23 targets.
 
@@ -104,8 +108,9 @@ def run_benchmark(
                 f"scoring {len(sample.qa)} questions…",
                 file=sys.stderr, flush=True,
             )
-        result = run_eval(db, sample, mode=mode, k=k, rerank=rerank, judge=judge,
-                          event_times=event_times)
+        result = run_eval(db, sample, mode=mode, k=k, max_memory_tokens=max_memory_tokens,
+                          rerank=rerank, judge=judge, event_times=event_times,
+                          answer_style=answer_style, lenient_judge=lenient_judge)
         scores.extend(result.questions)
         if scores_out is not None:
             with scores_out.open("a") as out:
@@ -124,6 +129,8 @@ def run_benchmark(
     mean_tokens = _aggregate(scores, "tokens_injected")
     judged = [s for s in scores if s.correct is not None]
     accuracy = _aggregate(judged, "correct") if judged else None
+    lenient = [s for s in scores if s.correct_lenient is not None]
+    accuracy_lenient = _aggregate(lenient, "correct_lenient") if lenient else None
 
     per_category: dict[str, dict[str, float]] = {}
     for category in sorted({s.category for s in scores if s.category}):
@@ -147,6 +154,7 @@ def run_benchmark(
         mean_tokens=mean_tokens,
         mean_recall_fraction=recall_fraction,
         accuracy=accuracy,
+        accuracy_lenient=accuracy_lenient,
         per_category=per_category,
         latency_ms=latency.snapshot(),
         passed=passed,
@@ -164,6 +172,10 @@ def _format(report: BenchmarkReport) -> str:
     ]
     if report.accuracy is not None:
         lines.append(f"accuracy:      {report.accuracy:.3f}  (LLM-judged)")
+    if report.accuracy_lenient is not None:
+        lines.append(
+            f"lenient:       {report.accuracy_lenient:.3f}  (lenient judge, for comparison)"
+        )
     for category, m in report.per_category.items():
         acc = f" acc={m['accuracy']:.3f}" if "accuracy" in m else ""
         lines.append(
@@ -190,6 +202,14 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("dataset", help="path to a LoCoMo-style dataset JSON")
     parser.add_argument("--mode", choices=["lite", "full", "multihop"], default="lite")
     parser.add_argument("--k", type=int, default=10)
+    parser.add_argument("--max-memory-tokens", type=int, default=1500,
+                        help="token budget of the memory context each answer reads")
+    parser.add_argument("--answer-style", choices=["reasoned", "short"], default="reasoned",
+                        help="reasoned: list excerpts, reason, then `Answer:`; short: the "
+                             "few-word answerer of runs before December 2026")
+    parser.add_argument("--lenient-judge", action="store_true",
+                        help="also grade with a generous judge like most published LoCoMo "
+                             "scores use (with --judge; reported apart, for comparison)")
     parser.add_argument("--rerank", action="store_true",
                         help="cross-encoder rerank the fused pool (RQ-2b; needs a reranker "
                              "provider — set RERANKER_PROVIDER=local + the 'rerank' extra)")
@@ -210,9 +230,10 @@ def main(argv: list[str] | None = None) -> int:
     db = ArangoMemoryClient().connect()
     ensure_schema(db)
     report = run_benchmark(
-        db, load_dataset(args.dataset), mode=args.mode, k=args.k, rerank=args.rerank,
-        progress=True, judge=args.judge, event_times=not args.no_event_times,
-        scores_out=args.scores_out,
+        db, load_dataset(args.dataset), mode=args.mode, k=args.k,
+        max_memory_tokens=args.max_memory_tokens, rerank=args.rerank, progress=True,
+        judge=args.judge, event_times=not args.no_event_times, scores_out=args.scores_out,
+        answer_style=args.answer_style, lenient_judge=args.lenient_judge,
     )
     print(_format(report))
     return 0 if report.passed else 1

@@ -10,8 +10,10 @@ slice. This converter maps that JSON into the `{"samples": [...]}` shape
 
 Mapping:
   - `conversation.session_N` (ordered numerically) → `sessions`, each turn → {speaker, text}.
-  - each QA's first resolvable `evidence` dia-id → `gold_fact` (the turn text retrieval
-    must surface for Recall@k); `answer` → `answer`; integer `category` → a name.
+  - each QA's resolvable `evidence` dia-ids → `gold_facts` (every turn text retrieval must
+    surface for Recall@k), and the first one → `gold_fact`. Files converted before December 2026
+    hold only `gold_fact`, so their Recall@k needs one turn where this needs all of them.
+  - `answer` → `answer`; integer `category` → a name.
   - **Adversarial (category 5) / evidence-less questions are excluded** from the
     converted QA (no supporting fact to retrieve) and counted in the returned stats.
 """
@@ -86,17 +88,18 @@ def _convert_sample(raw: dict[str, Any]) -> tuple[dict[str, Any], int]:
     for item in raw.get("qa", []):
         category = item.get("category")
         evidence = item.get("evidence") or []
-        gold_fact = next((dia_text[e] for e in map(str, evidence) if e in dia_text), None)
+        gold_facts = [dia_text[e] for e in dict.fromkeys(map(str, evidence)) if e in dia_text]
         # Adversarial (cat 5) and any QA whose evidence we can't resolve have no fact
         # to surface → out of the retrieval-recall metric (counted, not scored).
-        if category == 5 or gold_fact is None:
+        if category == 5 or not gold_facts:
             excluded += 1
             continue
         qa_out.append(
             {
                 "question": str(item["question"]),
                 "answer": str(item.get("answer", "")),
-                "gold_fact": gold_fact,
+                "gold_fact": gold_facts[0],
+                "gold_facts": gold_facts,
                 "category": CATEGORY_NAMES.get(category, str(category) if category else None),
             }
         )

@@ -64,6 +64,7 @@ Status: ✅ shipped · 🔄 built, merge pending · ✖ closed (won't do). Unmar
 | 30 | GW-1 | Graph arm on an open multi-hop corpus (2WikiMultiHopQA) ✅ — graph weight 1.0 + reranker: held-out answer accuracy 0.418 → 0.440; opt-in `RRF_GRAPH_WEIGHT_RERANK` (LongMemEval loses a little) | M | — |
 | 31 | GW-2 | Graph arm rarity scoring: rank by rare entities shared with the top hits, caps per seed and entity ✅ — 2Wiki held-out top-10 0.764 → 0.819 at weight 1.0 + reranker; the default on reranked reads since GW-3 | M | GW-1 |
 | 32 | GW-3 | Graph rerank slots + bridge context ✅ — 5 graph-only memories join the rerank window, read behind their bridge entity and seed; 2Wiki held-out top-10 0.767 → 0.853 and answer accuracy 0.418 → 0.517, LongMemEval unchanged; on by default for reranked reads. Wider rerank window, larger cross-encoder and pair scoring measured for the rest of the gap and dropped (DESIGN §23 rev 113) | M | GW-2 |
+| 33 | GW-4 | LoCoMo graph on/off ✅ — the graph **lowers** top-10 recall 0.729 → 0.703 with the GW-3 defaults; the bridge context lifts look-alikes that share only the speaker's name (DESIGN §23 rev 115). Fix not built | S–M | GW-3 |
 
 Recommended sequence: **MA-1 → MA-2 → MA-3 → MA-4 → MA-5 → MA-6**, with MA-7/MA-8
 schedulable any time (no dependencies on the others). MA-1…MA-8 are **shipped**. **RQ-1**
@@ -800,6 +801,8 @@ including new threshold/health/diag coverage).
 > - **LoCoMo — negative:** lite 0.317 vs multihop 0.132. LoCoMo multi-hop `gold_fact`s are
 >   **single evidence turns**, so the questions are multi-hop in *reasoning*, not *retrieval*;
 >   the full query matches the one gold turn best and decomposition only dilutes it.
+>   *(2026-12-21: the converter kept only the first evidence turn; 276 of 281 of these questions
+>   have two or more. This comparison has not been rerun with all of them.)*
 > - **MuSiQue — positive** (200-Q smoke via BX-1, genuinely multi-evidence): **all-hops
 >   Recall@k 0.430 → 0.595 (+0.165, +38%)**, recall-frac 0.682 → 0.777, F1 0.307 → 0.376.
 >   The strictest metric (whole-chain retrieval) moves most — the mechanism works as designed.
@@ -1630,6 +1633,61 @@ Searching short fact sentences rather than raw turns would gather scattered
 multi-session evidence. Our GLiREL/Haiku extractors already produce typed relations, but only as
 graph edges. Scope: render them as fact sentences, embed them, and add a fourth arm to the
 fusion. Only active when an LLM or GLiREL extractor is configured, so the keyless default is unchanged.
+
+### GW-4 — LoCoMo graph on/off, and when the graph helps  ✅ (measured; a regression, fix not built)
+
+**Question.** Does the graph arm improve retrieval on LoCoMo with today's defaults (GW-3)? LoCoMo is
+the one benchmark here with no graph on/off result since the graph arm was reworked.
+
+**What the evidence said before the run.** The graph helps when plain search (BM25 + vector) never finds
+some of the evidence, and that evidence shares a rare entity with something plain search did find.
+Splitting the 800 held-out 2Wiki questions by what the graph-off run retrieved (reranker on,
+top-10 recall, GW-3 defaults):
+
+| graph-off result | questions | graph off | graph on | better / worse |
+|---|---|---|---|---|
+| some evidence missing from the candidate pool | 284 | 0.535 | 0.792 | +184 / −2 |
+| all in the pool, not all in the top 10 | 118 | 0.521 | 0.542 | +6 / −2 |
+| all in the top 10 already | 398 | 1.000 | 0.988 | +0 / −10 |
+
+So 184 of the 190 gains come from the first row. The last row can only lose, by construction. The
+other benchmarks fit the same rule:
+
+| benchmark | evidence missing from the pool | graph effect, reranker on |
+|---|---|---|
+| 2Wiki, 6,119 shared passages | 284 of 800 questions | top-10 recall 0.764 → 0.853 |
+| MuSiQue, about 20 passages per tenant | none: the pool holds the whole tenant | none |
+| LongMemEval, about 500 turns per tenant | 2 of 150 and 2 of 166 evidence turns (rev 106) | none |
+
+The LongMemEval pool counts were taken with the graph arm on, so the graph-off count could be higher.
+That is one positive corpus, so GW-4 tested the rule on conversations (369–689 turns each).
+
+**Result (2026-12-21, DESIGN §23 rev 115).** 1,531 questions, reranker on, k=10, no LLM calls:
+
+| | graph off | graph on | better / worse |
+|---|---|---|---|
+| pool recall | 0.946 | 0.953 | +22 / −0 |
+| top-10 recall | 0.729 | 0.703 | +5 / −68 (p<0.001) |
+| top-5 recall | 0.656 | 0.618 | +3 / −87 (p<0.001) |
+
+- **The rule needs the link to be rare.** Plain search missed 210 of 2,345 evidence turns and 176 of
+  those shared an entity with a top hit, but the graph brought 25 into the pool and 2 into the top 10.
+  Turns start with the speaker's name, so the shared entity is usually the speaker.
+- **The bridge context does the harm.** With `GRAPH_RERANK_BRIDGE=false` top-10 recall is 0.728, level
+  with graph off (+2 / −4).
+
+**When to expect a gain, as far as measured:** plain search misses evidence, a *rare* entity links it to
+a hit, and the reranker is on. A corpus where one name is in most memories fails the second condition.
+
+**Next.**
+1. Use the bridge context (or the slot) only when the bridge entity is rare in the tenant. On LoCoMo a
+   limit of 5 mentions is neutral (0.730, +5 / −6). It has to keep the 2Wiki gain (0.767 → 0.853) and
+   leave LongMemEval unchanged. LongMemEval was only checked at k=20, so check k=10 too.
+2. Repeat the 2Wiki test on a second open corpus: MuSiQue over its shared 11,656 passages (HippoRAG 2
+   release), then MemHop with its scenarios pooled for the agent-memory case.
+
+The converter now keeps every evidence turn. It kept only the first, though 276 of 281 multi-hop
+questions have two or more, so RQ-1's "LoCoMo multi-hop is single-turn" came from the converter.
 
 ### WQ-1 — Write queue throughput  ✅ (WQ-1b and WQ-1a shipped)
 
