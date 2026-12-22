@@ -1,7 +1,7 @@
 # ArangoDB Agentic Memory System — Design Specification
 
 > **Status:** ✅ **v1 build sequence complete (Steps 0–7).** v2: all §21 adapters shipped (MCP, LangChain/LangGraph, CrewAI) + full §19 entity API + **Step 3e heavy extraction tier done**, hardened into a deployable service. Authoritative reference.
-> **Last updated:** 2026-12-21 (rev 116 — LoCoMo answer accuracy 0.470 → 0.704: the harness's answer prompt and read size, not retrieval; §23)
+> **Last updated:** 2026-12-21 (rev 117 — graph slots and the bridge reading only through entities with ≤ 5 mentions: LoCoMo top-10 recall back to graph-off level, 2Wiki gain kept; on by default; §23)
 >
 > The **rev-by-rev build log** lives in [`HISTORY.md`](HISTORY.md); user-visible changes are in
 > [`CHANGELOG.md`](../CHANGELOG.md); the doc map is [`docs/README.md`](README.md). This file is
@@ -2275,11 +2275,53 @@ these numbers are not comparable with earlier LoCoMo recall.
 | no graph slots | 0.730 | +3 / −2 |
 | graph-only rows only if their bridge has ≤ 5 / 20 / 50 mentions | 0.730 / 0.727 / 0.723 | +5 / −6, +5 / −11, +5 / −22 |
 
-Rev 112's regression gate missed this: its conversation set, LongMemEval, was run at k=20. Whether
-k or the missing speaker names explains the difference is not tested. Defaults unchanged for now: the
-bridge context earns part of the 2Wiki gain (pilot 0.797 → 0.873). Until a rarity limit is tested on
-both, set `GRAPH_RERANK_BRIDGE=false` for conversations whose messages carry speaker names. Not
-measured: answer accuracy, the Haiku-extracted graph. Scripts and results: `core/bench_runs/gw4/`.
+Rev 112's regression gate missed this: its conversation set, LongMemEval, was run at k=20. Rev 117
+rules out k, and fixes it with a limit on the bridge entity's mentions (below). Not measured: answer
+accuracy, the Haiku-extracted graph. Scripts and results: `core/bench_runs/gw4/`.
+
+**A rarity limit on the bridge (GW-5, rev 117, 2026-12-22) — 5 mentions keeps the 2Wiki gain and
+ends the LoCoMo loss; on by default.** The reranker reads a graph-only memory behind its bridge only if
+the bridge entity has at most N mentions; otherwise it reads the memory alone. Each limit ran through
+the real `retrieve()` with database rows and reranker scores cached per question (in this first table
+LoCoMo is re-scored from the rev 115 trace). Top-10 recall, reranker on, better / worse against graph
+off:
+
+| | 2Wiki pilot (200) | 2Wiki held out (800) | LongMemEval, both sets (169) | LoCoMo (1,531) |
+|---|---|---|---|---|
+| graph off | 0.774 | 0.764 | 0.921 | 0.729 |
+| limit 2 | 0.823 (+29 / −2) | 0.845 (+169 / −8) | 0.921 (0 / 0) | 0.728 (+3 / −7) |
+| **limit 5** | 0.821 (+32 / −4) | **0.853 (+189 / −12)** | 0.919 (+0 / −1) | **0.728 (+4 / −8)** |
+| limit 20 | 0.819 (+32 / −5) | 0.853 (+190 / −14) | 0.918 (+0 / −2) | 0.726 (+4 / −12) |
+| no limit (shipped) | 0.819 (+32 / −5) | 0.853 (+190 / −14) | 0.918 (+0 / −2) | 0.703 (+4 / −66) |
+| bridge context off | 0.797 (+13 / −0) | 0.801 (+73 / −3) | 0.921 (0 / 0) | 0.728 (+2 / −4) |
+
+- **5 is the lowest limit tested that costs 2Wiki nothing.** Against shipped on held out: +2 / −1 at top 10, +6 / −0
+  (p=0.03) at top 5. Limit 2 loses there (+6 / −26, p<0.001).
+- **LoCoMo is repaired, not improved.** At top 5 it still trails graph off (0.656 → 0.653, +3 / −11,
+  p=0.06), against 0.618 shipped.
+- **LongMemEval shows no significant change at k=5, 10 or 20**, with or without a limit. So the k=20 read
+  is not why rev 112's check missed the LoCoMo loss.
+- Reserving the graph slots for rare bridges too made no significant difference at limit 5.
+
+**What shipped.** The same sweep run on all 1,531 LoCoMo questions (no trace replay) put one more
+variant ahead: the limit also on the graph slots, so a graph-only memory reached through a common
+entity gets neither a slot nor the bridge reading. Recall, better / worse against graph off:
+
+| LoCoMo (1,531) | top 5 | top 10 | top 20 |
+|---|---|---|---|
+| graph off | 0.657 | 0.730 | 0.788 |
+| shipped before | 0.618 (+3 / −88) | 0.703 (+5 / −68) | 0.777 (+5 / −43) |
+| limit 5, bridge reading only | 0.653 (+3 / −13) | 0.729 (+5 / −9) | 0.785 (+7 / −16, p=0.09) |
+| **limit 5, slots too** | 0.653 (+3 / −13) | **0.730 (+6 / −7)** | **0.787 (+7 / −10)** |
+
+On 2Wiki held out the two are the same (0.853 at top 10, 0.883 at top 20, as shipped); on LongMemEval
+neither moves. So `GRAPH_BRIDGE_MAX_MENTIONS=5` (0 = no limit) gates both. The rarity query returns the
+bridge entity's mention count; the real code reproduced the sweep on all 63 LoCoMo questions where the
+variant differs from shipped. At top 5 LoCoMo still trails graph off slightly (p=0.02).
+
+The limit is an absolute mention count, tested on tenants of about 400 to 6,100 memories; a rare
+entity's count grows with its tenant. Not measured: answer accuracy, larger tenants, other extractors.
+Scripts and results: `core/bench_runs/bridgelimit/`.
 
 ### LongMemEval: all 500 questions (measured December 2026)
 

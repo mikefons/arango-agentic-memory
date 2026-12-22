@@ -64,7 +64,8 @@ Status: ✅ shipped · 🔄 built, merge pending · ✖ closed (won't do). Unmar
 | 30 | GW-1 | Graph arm on an open multi-hop corpus (2WikiMultiHopQA) ✅ — graph weight 1.0 + reranker: held-out answer accuracy 0.418 → 0.440; opt-in `RRF_GRAPH_WEIGHT_RERANK` (LongMemEval loses a little) | M | — |
 | 31 | GW-2 | Graph arm rarity scoring: rank by rare entities shared with the top hits, caps per seed and entity ✅ — 2Wiki held-out top-10 0.764 → 0.819 at weight 1.0 + reranker; the default on reranked reads since GW-3 | M | GW-1 |
 | 32 | GW-3 | Graph rerank slots + bridge context ✅ — 5 graph-only memories join the rerank window, read behind their bridge entity and seed; 2Wiki held-out top-10 0.767 → 0.853 and answer accuracy 0.418 → 0.517, LongMemEval unchanged; on by default for reranked reads. Wider rerank window, larger cross-encoder and pair scoring measured for the rest of the gap and dropped (DESIGN §23 rev 113) | M | GW-2 |
-| 33 | GW-4 | LoCoMo graph on/off ✅ — the graph **lowers** top-10 recall 0.729 → 0.703 with the GW-3 defaults; the bridge context lifts look-alikes that share only the speaker's name (DESIGN §23 rev 115). Fix not built | S–M | GW-3 |
+| 33 | GW-4 | LoCoMo graph on/off ✅ — the graph **lowers** top-10 recall 0.729 → 0.703 with the GW-3 defaults; the bridge context lifts look-alikes that share only the speaker's name (DESIGN §23 rev 115). Fixed by GW-5 | S–M | GW-3 |
+| 34 | GW-5 | Bridge-entity limit ✅ — graph slots and the bridge reading only through entities with ≤ 5 mentions (`GRAPH_BRIDGE_MAX_MENTIONS`); LoCoMo top-10 recall 0.703 → 0.730 (graph off 0.730), 2Wiki held out keeps 0.853, LongMemEval unchanged (DESIGN §23 rev 117) | S | GW-4 |
 
 Recommended sequence: **MA-1 → MA-2 → MA-3 → MA-4 → MA-5 → MA-6**, with MA-7/MA-8
 schedulable any time (no dependencies on the others). MA-1…MA-8 are **shipped**. **RQ-1**
@@ -1680,9 +1681,9 @@ That is one positive corpus, so GW-4 tested the rule on conversations (369–689
 a hit, and the reranker is on. A corpus where one name is in most memories fails the second condition.
 
 **Next.**
-1. Use the bridge context (or the slot) only when the bridge entity is rare in the tenant. On LoCoMo a
-   limit of 5 mentions is neutral (0.730, +5 / −6). It has to keep the 2Wiki gain (0.767 → 0.853) and
-   leave LongMemEval unchanged. LongMemEval was only checked at k=20, so check k=10 too.
+1. ✅ Built as GW-5: graph slots and the bridge reading only when the bridge entity has at most 5
+   mentions (DESIGN §23 rev 117). Top-10 recall: LoCoMo 0.703 → 0.730 (graph off 0.730), 2Wiki held
+   out keeps 0.853, LongMemEval shows no significant change at k=5, 10 or 20.
 2. Repeat the 2Wiki test on a second open corpus: MuSiQue over its shared 11,656 passages (HippoRAG 2
    release), then MemHop with its scenarios pooled for the agent-memory case.
 

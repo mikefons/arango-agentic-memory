@@ -150,7 +150,10 @@ salience; `rarity` ranks by rare entities shared with the top hits; DESIGN §23 
 graph-only memory behind the entity and top hit that link it to the query, and averages the two
 scores. With the slots it raised 2WikiMultiHopQA top-10 recall 0.767 → 0.853 with LongMemEval
 unchanged; it adds up to 10 reranker pairs per query, about +0.5 s on a 6,000-passage corpus with a
-CPU cross-encoder; DESIGN §23 rev 112),
+CPU cross-encoder; DESIGN §23 rev 112), `GRAPH_BRIDGE_MAX_MENTIONS` (5 — the bridge reading is
+used only when the linking entity is in at most this many memories of the tenant. A name in most
+memories, such as a conversation's speaker, otherwise lifts look-alikes over the evidence; 0 = no
+limit; DESIGN §23 rev 117),
 `RRF_VECTOR_WEIGHT` (1.0 — lower it if the
 vector arm hurts on your corpus: it ranks by proximity to the *query*, which is only
 relevance when the query resembles the answer; full mode's HyDE is the intended fix),

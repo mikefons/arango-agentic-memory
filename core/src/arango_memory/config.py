@@ -313,6 +313,11 @@ class Settings(BaseSettings):
     # GW-3: the reranker also reads a graph-only memory behind its bridge ("[via <entity>:
     # <first 200 chars of the seed hit>]") and scores it as the mean of the two readings.
     graph_rerank_bridge: bool = True
+    # GW-5: graph slots and the bridge reading only for memories whose bridge entity has at most
+    # this many mentions in the tenant. A speaker's name in a conversation bridges look-alikes:
+    # on LoCoMo the slots lowered top-10 recall 0.730 → 0.703; a limit of 5 brings it back to
+    # 0.730 and keeps the 2Wiki gain, 0.764 → 0.853 (DESIGN §23 rev 117). 0 = no limit.
+    graph_bridge_max_mentions: int = Field(default=5, ge=0)
     # SC-1c: cap on the `relates_to` neighbours the graph arm expands, so a hub in a dense
     # single-tenant graph can't explode the traversal (the BX-2 retrieval timeout, §23). The
     # graph arm is a down-weighted recall expander, so a bounded neighbourhood costs little.
