@@ -407,8 +407,9 @@ class _Candidate:
 
 def _common_bridge(row: dict[str, Any]) -> bool:
     """GW-5: whether a graph row's bridge entity is in more memories of the tenant than
-    `graph_bridge_max_mentions`. Such a name (a conversation's speaker) links look-alikes, and giving
-    them graph slots read behind it lifted them over the evidence (LoCoMo, DESIGN §23 rev 117)."""
+    `graph_bridge_max_mentions`. Such a name (a conversation's speaker) links look-alikes, and
+    giving them graph slots read behind it lifted them over the evidence (LoCoMo, DESIGN §23
+    rev 117)."""
     cap = settings.graph_bridge_max_mentions
     return bool(row.get("bridge")) and cap > 0 and (row.get("bridge_mentions") or 1) > cap
 
