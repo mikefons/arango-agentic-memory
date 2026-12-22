@@ -143,9 +143,10 @@ recall from 0.767 to 0.853 and judged answer accuracy from 0.418 to 0.517 (Haiku
 passes, sign test p < 0.001 in each). It is on by default for reranked reads. In conversation
 memory (LongMemEval) and on MuSiQue it changed nothing measurable.
 
-**LoCoMo** (all 1,531 questions, default 10-memory read, reranker on, Haiku 5.5 answering and
-judging): 0.470 judged accuracy. That is well below what other projects report, and we have not yet
-established how much of the gap comes from the read size, the answer prompt or the judge.
+**LoCoMo** (all 1,531 questions, the same 20-memory, 8,000-token read with the reranker on, Haiku 5.5
+answering and judging, one pass): **0.704** judged accuracy (single-hop 0.795, temporal 0.691,
+multi-hop 0.516, open-domain 0.483). A more generous judge gives 0.799. Our earlier 0.470 came from
+the test harness: a "shortest phrase, else unknown" answer prompt and a 10-memory read.
 
 Method, per-type tables, other datasets and negative results: [DESIGN §23](docs/DESIGN.md).
 Harness commands: [ops.md](docs/ops.md).

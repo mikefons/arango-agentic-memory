@@ -56,6 +56,17 @@ def test_convert_maps_sessions_and_evidence() -> None:
     assert pet_qa["category"] == "single-hop"
 
 
+def test_convert_keeps_every_evidence_turn() -> None:
+    raw = [{**_RAW[0], "qa": [
+        {"question": "Where does the dog's owner work?", "answer": "Vertex Logistics",
+         "evidence": ["D1:1", "D2:1", "D1:1", "D9:9"], "category": 1},
+    ]}]
+    qa = convert(raw)[0]["samples"][0]["qa"][0]
+    # In order, without the repeat or the id that names no turn.
+    assert qa["gold_facts"] == ["I adopted a dog named Biscuit.", "I started at Vertex Logistics."]
+    assert qa["gold_fact"] == qa["gold_facts"][0]
+
+
 def test_convert_excludes_adversarial_and_counts_it() -> None:
     dataset, stats = convert(_RAW)
     questions = dataset["samples"][0]["qa"]

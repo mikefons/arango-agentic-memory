@@ -13,10 +13,12 @@ Deliberately small and dependency-free. Two metrics:
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from arango.database import StandardDatabase
 
@@ -25,18 +27,51 @@ from ..generation import Generator, get_generator
 from ..ingest.store import store
 from ..retrieve.search import retrieve
 
-_ANSWER_SYSTEM = (
+AnswerStyle = Literal["reasoned", "short"]
+
+# "short" was the only answerer before December 2026. It cut answers to a few words and
+# refused inference, so judged answers came out partial ("a painting" for "a painting of a castle
+# on a hill") or "unknown" on 28% of LoCoMo questions, 11–19% of them with the evidence retrieved.
+_SHORT_SYSTEM = (
     "You answer a question using ONLY the provided conversation memory. Reply with the "
     "shortest phrase that answers it — a name, date, place, or a few words. If the memory "
     "does not contain the answer, reply 'unknown'. Do not explain."
 )
+_REASONED_SYSTEM = (
+    "You answer a question about a long conversation between two people. The memory context holds "
+    "excerpts from it, each prefixed with the date it was said.\n"
+    "- First list the excerpts that bear on the question, then reason step by step.\n"
+    "- A date said relative to a message (\"last Friday\", \"next month\", \"two weeks ago\") "
+    "counts from that message's date: work out the date or span it means.\n"
+    "- Give the complete answer: every item when the question asks for several, and the "
+    "specifics the excerpts give (what kind, where, for whom), not just a category.\n"
+    "- If the question asks what someone would likely do, think or prefer, infer it from what the "
+    "excerpts show about them.\n"
+    "- Say you don't know only when the excerpts hold nothing about what is asked.\n"
+    "End with a final line starting `Answer:` that holds the whole answer, without the reasoning."
+)
+_REASONED_MAX_TOKENS = 1200  # room for the listed excerpts and the reasoning before `Answer:`
+_FINAL_ANSWER = re.compile(r"^\s*\**Answer:\**\s*(.*)$", re.IGNORECASE | re.MULTILINE)
 
 
-def _answer(question: str, context: str, generator: Generator) -> str:
-    """Generate a concise answer from the retrieved context (end-to-end F1 input)."""
-    prompt = f"Memory:\n{context}\n\nQuestion: {question}\nAnswer:"
+def _final_answer(reply: str) -> str:
+    """The text of the last `Answer:` line, or the whole reply when there is none."""
+    matches = _FINAL_ANSWER.findall(reply)
+    return matches[-1].strip() if matches and matches[-1].strip() else reply.strip()
+
+
+def _answer(
+    question: str, context: str, generator: Generator, *, style: AnswerStyle = "reasoned",
+) -> str:
+    """Generate an answer from the retrieved context; the judge and token-F1 score it."""
     try:
-        return generator.complete(prompt, system=_ANSWER_SYSTEM).strip()
+        if style == "short":
+            prompt = f"Memory:\n{context}\n\nQuestion: {question}\nAnswer:"
+            return generator.complete(prompt, system=_SHORT_SYSTEM).strip()
+        prompt = f"Memory context:\n{context or '(none)'}\n\nQuestion: {question}"
+        reply = generator.complete(prompt, system=_REASONED_SYSTEM,
+                                   max_tokens=_REASONED_MAX_TOKENS)
+        return _final_answer(reply)
     except Exception:  # noqa: BLE001 — a generation hiccup scores 0, never breaks the run
         return ""
 
@@ -88,6 +123,7 @@ class QuestionScore:
     recall_fraction: float = 0.0  # fraction of the support set retrieved (BX-1)
     correct: bool | None = None  # LLM-judged answer correctness; None when not judged
     answer: str = ""
+    correct_lenient: bool | None = None  # the lenient comparison judge; None unless asked
 
 
 @dataclass
@@ -176,11 +212,15 @@ def run_eval(
     consistency_delay: float = 0.25,
     judge: bool = False,
     event_times: bool = True,
+    answer_style: AnswerStyle = "reasoned",
+    lenient_judge: bool = False,
 ) -> EvalResult:
     """Ingest a sample's sessions (tenant = sample_id), then score its QA pairs.
 
     `judge=True` also grades each generated answer with the LongMemEval LLM judge (same
     generator), since token-F1 scores a right date written another way as wrong.
+    `lenient_judge=True` also grades it with `judge_lenient`, for comparison with published
+    LoCoMo scores; the strict judge stays the reported accuracy.
     `event_times=False` stores the turns without their session dates, the baseline arm."""
     turn_index = 0
     for session in sample.sessions:
@@ -206,7 +246,7 @@ def run_eval(
     if judge and not answer_from_generation:
         raise ValueError("judging needs a real generator (GENERATION_PROVIDER=anthropic)")
     if judge:
-        from .longmemeval import judge_correct  # longmemeval imports this module
+        from .longmemeval import judge_correct, judge_lenient  # longmemeval imports this module
 
     result = EvalResult(sample_id=sample.sample_id, k=k)
     for qa in sample.qa:
@@ -222,7 +262,7 @@ def run_eval(
         )
         hit_texts = [h.text for h in retrieved.hits]
         if answer_from_generation:
-            predicted = _answer(qa.question, retrieved.context, generator)
+            predicted = _answer(qa.question, retrieved.context, generator, style=answer_style)
         else:
             predicted = hit_texts[0] if hit_texts else ""
         correct = (
@@ -243,6 +283,10 @@ def run_eval(
                 recall_fraction=fraction,
                 correct=correct,
                 answer=predicted,
+                correct_lenient=(
+                    judge_lenient(qa.question, qa.answer, predicted, judge=generator)
+                    if judge and lenient_judge else None
+                ),
             )
         )
     return result

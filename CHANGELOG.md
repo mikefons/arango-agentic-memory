@@ -12,6 +12,18 @@ repository.
 
 ## [Unreleased]
 
+### Changed
+
+- **The LoCoMo harness answers with a reasoning prompt.** The old prompt asked for the shortest phrase
+  or "unknown", and the model gave up on questions whose evidence it had, cut lists short and
+  answered relative dates with the message's own date. `--answer-style reasoned` (now the default;
+  `short` keeps the old prompt) lists the excerpts, works out dates, and ends with an `Answer:` line,
+  which is all that is judged. New flags: `--max-memory-tokens` for the read budget and
+  `--lenient-judge` for a second, more generous grade reported apart from the strict one. With a
+  20-memory, 8,000-token read, LoCoMo judged accuracy is 0.704 (was 0.470; DESIGN §23).
+- **The LoCoMo converter keeps every evidence turn** (`gold_facts`), not only the first. 276 of the
+  281 multi-hop questions cite two or more, so Recall@k on newly converted files needs all of them.
+
 ### Documentation
 
 - **README rewritten for new readers.** It leads with install and quick start, reports the full
