@@ -1283,6 +1283,23 @@ reported apart from the strict one. Same dataset, stack and models as the dated 
 
 Scripts and per-question results: `core/bench_runs/locomo_v2/`.
 
+**Three passes after GW-5 (2026-12-22, main at the 0.12.1 code).** The k=20 / 8,000-token arm,
+rerun three times on fresh databases with the rare-entity bridge limit (rev 117):
+
+| Pass | strict judge | lenient judge | evidence in context |
+|---|---|---|---|
+| 1 | 0.723 | 0.799 | 0.803 |
+| 2 | 0.716 | 0.803 | 0.806 |
+| 3 | 0.705 | 0.794 | 0.805 |
+| **mean** | **0.715** | **0.799** | **0.805** |
+
+Per category (strict, mean): single-hop 0.804, temporal 0.696, multi-hop 0.551, open-domain 0.461.
+Against the single pre-GW-5 pass (0.704), evidence in context rose 0.796 → 0.805, mostly on
+multi-hop (0.594 → 0.619). The majority answer of the three passes was right on 62 questions that
+pass missed and wrong on 39 it got (sign test z ≈ 2.3); the judge alone moves a pass by up to
+±0.009, so the answer gain is small and the recall gain is the firmer result. The README quotes the
+three-pass mean.
+
 ### LongMemEval — end-to-end answer accuracy (LME-1)
 
 `benchmark.py` scores *retrieval* (Recall@k) on LoCoMo/MuSiQue. **LongMemEval** adds the axis
