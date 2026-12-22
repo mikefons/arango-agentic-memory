@@ -144,8 +144,8 @@ passes, sign test p < 0.001 in each). It is on by default for reranked reads. In
 memory (LongMemEval) and on MuSiQue it changed nothing measurable.
 
 **LoCoMo** (all 1,531 questions, the same 20-memory, 8,000-token read with the reranker on, Haiku 5.5
-answering and judging, one pass): **0.704** judged accuracy (single-hop 0.795, temporal 0.691,
-multi-hop 0.516, open-domain 0.483). A more generous judge gives 0.799. Our earlier 0.470 came from
+answering and judging, mean of three passes): **0.715** judged accuracy (single-hop 0.804, temporal
+0.696, multi-hop 0.551, open-domain 0.461). A more generous judge gives 0.799. Our earlier 0.470 came from
 the test harness: a "shortest phrase, else unknown" answer prompt and a 10-memory read.
 
 Method, per-type tables, other datasets and negative results: [DESIGN §23](docs/DESIGN.md).

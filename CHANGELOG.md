@@ -12,6 +12,8 @@ repository.
 
 ## [Unreleased]
 
+## [0.12.1] — 2026-12-22
+
 ### Fixed
 
 - **The graph no longer lowers recall in conversations.** On reranked reads, memories the graph
@@ -29,7 +31,8 @@ repository.
   `short` keeps the old prompt) lists the excerpts, works out dates, and ends with an `Answer:` line,
   which is all that is judged. New flags: `--max-memory-tokens` for the read budget and
   `--lenient-judge` for a second, more generous grade reported apart from the strict one. With a
-  20-memory, 8,000-token read, LoCoMo judged accuracy is 0.704 (was 0.470; DESIGN §23).
+  20-memory, 8,000-token read, LoCoMo judged accuracy is 0.715, the mean of three passes (was 0.470;
+  DESIGN §23).
 - **The LoCoMo converter keeps every evidence turn** (`gold_facts`), not only the first. 276 of the
   281 multi-hop questions cite two or more, so Recall@k on newly converted files needs all of them.
 
@@ -1006,6 +1009,7 @@ The core image is published for `linux/amd64` and `linux/arm64`.
 - **`core/.dockerignore`** keeps `.env`, benchmark data, and caches out of the Docker build context, so
   a future broad `COPY` can't bake secrets into a published image.
 
+[0.12.1]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.12.1
 [0.12.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.12.0
 [0.11.2]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.11.2
 [0.11.1]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.11.1
