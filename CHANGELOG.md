@@ -12,6 +12,15 @@ repository.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The graph no longer lowers recall in conversations.** On reranked reads, memories the graph
+  reached only through an entity in many memories (a conversation's speaker) took graph slots and
+  were read behind that name, and pushed evidence out: LoCoMo top-10 recall fell from 0.730 to 0.703.
+  Now only entities in at most `GRAPH_BRIDGE_MAX_MENTIONS` memories (5; 0 = no limit) give a slot
+  and the bridge reading. LoCoMo is back to 0.730; 2WikiMultiHopQA keeps its gain (0.764 → 0.853);
+  LongMemEval is unchanged (DESIGN §23 rev 117).
+
 ### Changed
 
 - **The LoCoMo harness answers with a reasoning prompt.** The old prompt asked for the shortest phrase

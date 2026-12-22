@@ -238,7 +238,8 @@ FOR si IN 0..(LENGTH(@seed_ids) - 1)
       FILTER e.invalid_at == null
       SORT NOT_NULL(e.mention_count, 1) ASC
       LIMIT @max_entities_per_seed
-      RETURN { id: e._id, name: e.name, w: 1.0 / MAX([NOT_NULL(e.mention_count, 1), 1]) })
+      RETURN { id: e._id, name: e.name, n: NOT_NULL(e.mention_count, 1),
+               w: 1.0 / MAX([NOT_NULL(e.mention_count, 1), 1]) })
   FOR ent IN ents
     LET mems = (
       FOR mem IN 1..1 INBOUND ent.id mentions
@@ -252,7 +253,7 @@ FOR si IN 0..(LENGTH(@seed_ids) - 1)
       COLLECT key = m.key AGGREGATE s = SUM(w_seed * ent.w),
                                     accessed_at = MAX(m.accessed_at),
                                     strength = MAX(m.strength)
-        INTO via = { c: w_seed * ent.w, name: ent.name, seed: @seed_ids[si] }
+        INTO via = { c: w_seed * ent.w, name: ent.name, n: ent.n, seed: @seed_ids[si] }
       LET age_days = DATE_DIFF(NOT_NULL(accessed_at, @now), @now, "s") / 86400.0
       LET recency = 1 + @rec_w * (MAX([0, MIN([1, 1 - age_days / @rec_h])]) - 0.5)
       LET score = s * NOT_NULL(strength, 1.0) * recency
@@ -265,7 +266,8 @@ FOR si IN 0..(LENGTH(@seed_ids) - 1)
                event_time: doc.event_time, created_at: doc.created_at,
                strength: strength, accessed_at: accessed_at,
                // GW-3: the strongest (seed, entity) that reached it, for bridge-context rerank
-               bridge: best.name, seed_text: SUBSTRING(DOCUMENT(best.seed).text, 0, 200) }
+               bridge: best.name, bridge_mentions: best.n,
+               seed_text: SUBSTRING(DOCUMENT(best.seed).text, 0, 200) }
 """
 # Entities read per seed under rarity scoring (the rarest). Tuned on the 2Wiki pilot.
 _GRAPH_RARITY_ENTITIES_PER_SEED = 20
@@ -397,11 +399,22 @@ class _Candidate:
     offset: int = 0                   # …and its position relative to that hit
     # GW-3: for a graph row, the entity and the seed hit that reached it ("[via X: seed]")
     bridge: str | None = None
+    # GW-5: the graph reached it only through an entity in too many memories to mean much
+    common_bridge: bool = False
     kind: str = ""  # "observation" for a consolidated belief (it takes an observation slot)
     date_rank: int = 0  # 1-based rank in the date arm (0 = the date arm didn't return it)
 
 
+def _common_bridge(row: dict[str, Any]) -> bool:
+    """GW-5: whether a graph row's bridge entity is in more memories of the tenant than
+    `graph_bridge_max_mentions`. Such a name (a conversation's speaker) links look-alikes, and giving
+    them graph slots read behind it lifted them over the evidence (LoCoMo, DESIGN §23 rev 117)."""
+    cap = settings.graph_bridge_max_mentions
+    return bool(row.get("bridge")) and cap > 0 and (row.get("bridge_mentions") or 1) > cap
+
+
 def _candidate(row: dict[str, Any]) -> _Candidate:
+    common = _common_bridge(row)
     return _Candidate(
         key=row["key"],
         text=row["text"],
@@ -416,7 +429,8 @@ def _candidate(row: dict[str, Any]) -> _Candidate:
         superseded_by=row.get("superseded_by"),
         valid_to=row.get("valid_to"),
         bridge=(f"[via {row['bridge']}: {row.get('seed_text') or ''}]"
-                if row.get("bridge") else None),
+                if row.get("bridge") and not common else None),
+        common_bridge=common,
         kind=row.get("kind") or "",
     )
 
@@ -1172,10 +1186,12 @@ def _rerank(
 
     GW-3: the best `graph_slots` memories only the graph found join the head too. The graph
     arm's low fusion weight leaves them below the window, where the reranker never sees them.
+    GW-5: not those reached only through a common entity (`common_bridge`).
     """
     head, tail = candidates[:top_n], candidates[top_n:]
     if graph_slots:
-        slotted = [c for c in tail if c.signals == {"graph"}][:graph_slots]
+        slotted = [c for c in tail
+                   if c.signals == {"graph"} and not c.common_bridge][:graph_slots]
         if slotted:
             ids = {id(c) for c in slotted}
             head = head + slotted

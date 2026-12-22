@@ -135,7 +135,7 @@ def test_rarity_query_caps_each_seed_and_entity() -> None:
     assert "INTO rows" not in q
     assert q.index("LIMIT @pool") < q.index('DOCUMENT("memories", key)')
     # GW-3: the bridge collect buffers small scalars per path, never a memory doc.
-    assert "INTO via = { c: w_seed * ent.w, name: ent.name, seed: @seed_ids[si] }" in q
+    assert "INTO via = { c: w_seed * ent.w, name: ent.name, n: ent.n, seed: @seed_ids[si] }" in q
 
 
 def _store_rare_and_hub(db: StandardDatabase, ctx: dict[str, Any]) -> None:
@@ -204,3 +204,5 @@ def test_reranked_read_carries_the_bridge_of_a_graph_only_hit(
     })
     tea = _candidate(next(r for r in rows if r["text"] == "Orion bought tea"))
     assert tea.bridge == "[via Orion: Orion merged Halcyon quarterly]"
+    # GW-5: the row carries the bridge's mention count, so a common name can be passed over.
+    assert next(r for r in rows if r["text"] == "Orion bought tea")["bridge_mentions"] == 2

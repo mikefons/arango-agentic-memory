@@ -304,3 +304,28 @@ def test_bridge_context_skips_candidates_other_arms_found() -> None:
     cands[1].bridge = "[via X: seed]"
     out = _rerank(cands, "q", reranker=_LogitReranker({"a": 0.5, "d": 0.1}), top_n=2)
     assert [c.text for c in out] == ["a", "d"]
+
+
+@pytest.mark.parametrize(("mentions", "cap", "rare"), [(5, 5, True), (6, 5, False), (500, 0, True),
+                                                      (None, 5, True)])
+def test_a_common_bridge_entity_gives_no_bridge_reading(
+    monkeypatch: pytest.MonkeyPatch, mentions: int | None, cap: int, rare: bool,
+) -> None:
+    # GW-5: an entity in more than GRAPH_BRIDGE_MAX_MENTIONS memories (a speaker's name) links
+    # look-alikes; 0 means no limit.
+    from arango_memory.config import settings
+    from arango_memory.retrieve.search import _candidate
+    monkeypatch.setattr(settings, "graph_bridge_max_mentions", cap)
+    c = _candidate({"key": "k", "text": "t", "bridge": "Orion", "bridge_mentions": mentions,
+                    "seed_text": "s"})
+    assert (c.bridge == "[via Orion: s]") is rare
+    assert c.common_bridge is not rare
+
+
+def test_graph_slots_skip_memories_reached_through_a_common_entity() -> None:
+    cands = _fused("a", "b", "c", "d")
+    _graph_only(cands[2]).common_bridge = True
+    _graph_only(cands[3])
+    out = _rerank(cands, "q", reranker=_LogitReranker({"a": 0.1, "b": 0.2, "d": 0.9}), top_n=2,
+                  graph_slots=1)
+    assert [c.text for c in out] == ["d", "b", "a", "c"]
