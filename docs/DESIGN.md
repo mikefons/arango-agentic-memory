@@ -1,7 +1,7 @@
 # ArangoDB Agentic Memory System — Design Specification
 
 > **Status:** ✅ **v1 build sequence complete (Steps 0–7).** v2: all §21 adapters shipped (MCP, LangChain/LangGraph, CrewAI) + full §19 entity API + **Step 3e heavy extraction tier done**, hardened into a deployable service. Authoritative reference.
-> **Last updated:** 2026-12-21 (rev 117 — graph slots and the bridge reading only through entities with ≤ 5 mentions: LoCoMo top-10 recall back to graph-off level, 2Wiki gain kept; on by default; §23)
+> **Last updated:** 2026-12-22 (rev 118 — MuSiQue over its shared corpus: the graph raises top-10 recall 0.660 → 0.676, all of it on 2-hop questions; entity lookups 5× cheaper in a 51k-entity tenant; §7, §23)
 >
 > The **rev-by-rev build log** lives in [`HISTORY.md`](HISTORY.md); user-visible changes are in
 > [`CHANGELOG.md`](../CHANGELOG.md); the doc map is [`docs/README.md`](README.md). This file is
@@ -2340,6 +2340,32 @@ The limit is an absolute mention count, tested on tenants of about 400 to 6,100 
 entity's count grows with its tenant. Not measured: answer accuracy, larger tenants, other extractors.
 Scripts and results: `core/bench_runs/bridgelimit/`.
 
+**A second open corpus: MuSiQue (rev 118, 2026-12-22) — the graph helps, less than on 2Wiki, and only
+on 2-hop questions.** 1,000 questions over one shared corpus of 11,656 passages (HippoRAG 2 release),
+spaCy entities, version 0.12.1 defaults, nothing tuned. The main measure (top-10 recall, graph on
+against off, sign test) was fixed before the run. All variants went through the real `retrieve()` with
+the reranker on, sharing database rows and reranker scores per question:
+
+| Recall | graph off | graph on | better / worse |
+|---|---|---|---|
+| top 5 | 0.581 | 0.592 | +56 / −39 (p=0.10) |
+| **top 10** | 0.660 | **0.676** | **+64 / −31 (p<0.001)** |
+| top 20 | 0.724 | 0.749 | +84 / −23 (p<0.001) |
+| top 10, 2-hop (518) | 0.716 | 0.750 | +41 / −6 (p<0.001) |
+| top 10, 3-hop (316) | 0.689 | 0.687 | +12 / −14 |
+| top 10, 4-hop (166) | 0.428 | 0.426 | +11 / −11 |
+
+- **The gain at top 10 is 1.7 points** (95% interval 0.9 to 2.4), against 8.6 on 2Wiki held out.
+- **The mention limit (GW-5) costs nothing here:** 0.676 with it and without it (+7 / −8).
+- **It is not making up for the approximate vector index:** with an exact vector scan the graph gives
+  0.664 → 0.679 (+60 / −29).
+- The arm reaches memories one shared entity from the top hits, which would explain why longer chains
+  gain nothing at top 10; that was not tested.
+
+The earlier MuSiQue check gave each question its own small pool, where the graph had little to add. Not
+measured: answer accuracy, the Haiku-extracted graph. Scripts and results:
+`core/bench_runs/musique_open/`.
+
 ### LongMemEval: all 500 questions (measured December 2026)
 
 The whole of LongMemEval-S on version 0.11.1 defaults (date window on, no observations), read with
@@ -2839,7 +2865,7 @@ Pluggable extraction + entity/edge graph + write-time conflict detection. Delive
 - **Pluggable extractor** (`extract.py`): sync `Extractor` Protocol; deterministic `FakeExtractor` (capitalized-span heuristic, keyless — tests/sim) and `SpacyExtractor` (behind the `extraction` extra). `get_extractor()` factory. **GLiNER/GLiREL + Haiku fallback deferred to 3d** (avoids torch in CI).
 - **Schema:** `mentions`/`relates_to`/`produced_by` edge collections, the `memory_graph` named graph, and a unique entity natural-key index `(tenant_id, name, label)`.
 - **Entity writes** (`entities.py`): AQL UPSERT (exact dedup + `mention_count`), entity embeddings, idempotent `mentions` (memory→entity) / `produced_by` (entity→episode) / `relates_to` (entity↔entity co-occurrence) edges.
-- **Write-time conflict detection** (§8 Stage 3): cosine vs the tenant's entities → ≥ `entity_merge_threshold` (0.9) merge / ≥ `entity_flag_threshold` (0.6) create + flag `needs_review` for Dream State (§13) / else create. Candidate generation is by **ANN** once the tenant warms: a Faiss IVF index on `entities.embedding` (SC-1b) returns the top-k nearest existing entities per write instead of full-scanning the tenant's entities — the fix for the O(N²) ingestion the pooled-corpus run exposed (§23). Below the index's training threshold it falls back to the full scan (fine at small N). The merge/flag decision is unchanged; ANN candidate generation is *approximate* (top-k recall), a deliberate accuracy-for-scale trade, and degrades to the scan on any ANN error. **The ANN path is gated on the *tenant's* entity count, not the collection's** (`ENTITY_RESOLUTION_SCAN_MAX`, 5000): the index is shared across tenants, and `EXPLAIN` on 3.12.9 shows filtered ANN (`EnumerateNearVectorNode` with a pushed-down `tenant_id` `filterExpression`) is not a post-filter of a global top-k. Recall is fine: it widens the search until it finds top-k rows of the tenant. But each candidate is materialized to test `tenant_id`, so the cost grows with 1 / (tenant's share of the collection), i.e. with *other* tenants' entities. Measured at 256-dim with 200 query vectors against a 1.5k-entity tenant: 0.17s at 10k other entities, 1.7s at 100k (4.4s at `nProbe` 4). The exact tenant scan stays flat at ~0.1s (1536-dim: 0.5s at 1.5k entities, 1.9s at 5k). A many-tenant LongMemEval database (~155k entities, ~1.5k/tenant) was OOM-killed on this. `storedValues: ["tenant_id"]` on the vector index removes the per-candidate document fetch (~3× faster) but still scales with other tenants, so it isn't the fix. The batched ANN query (IN-6) puts each vector's SORT/LIMIT in a **subquery**. At the top level of a nested `FOR` they are global, and the original query returned top-k rows for the *whole* batch. It returns keys only (no DISTINCT over 1536-dim objects), passes `{nProbe: n_probe}`, and runs 64 vectors per round trip, then fetches the distinct rows once for the numpy match. `test_resolution_cost_is_independent_of_other_tenants` and `test_ann_resolution_pool_is_per_query_vector` guard both. A single write (`store()`, the default with `WRITE_BATCH_SIZE=1`) scans through the same embedding cache (PF-1h) and numpy match as the batched path. Before 2026-12-06 it fetched every entity embedding of the tenant on each write and matched in pure Python, so a write cost ~4 s at 4k entities. A 1,466-passage 2Wiki ingest took 55 min before and 18 min after, with identical entity counts at every checkpoint.
+- **Write-time conflict detection** (§8 Stage 3): cosine vs the tenant's entities → ≥ `entity_merge_threshold` (0.9) merge / ≥ `entity_flag_threshold` (0.6) create + flag `needs_review` for Dream State (§13) / else create. Candidate generation is by **ANN** once the tenant warms: a Faiss IVF index on `entities.embedding` (SC-1b) returns the top-k nearest existing entities per write instead of full-scanning the tenant's entities — the fix for the O(N²) ingestion the pooled-corpus run exposed (§23). Below the index's training threshold it falls back to the full scan (fine at small N). The merge/flag decision is unchanged; ANN candidate generation is *approximate* (top-k recall), a deliberate accuracy-for-scale trade, and degrades to the scan on any ANN error. **The ANN path is gated on the *tenant's* entity count, not the collection's** (`ENTITY_RESOLUTION_SCAN_MAX`, 5000): the index is shared across tenants, and `EXPLAIN` on 3.12.9 shows filtered ANN (`EnumerateNearVectorNode` with a pushed-down `tenant_id` `filterExpression`) is not a post-filter of a global top-k. Recall is fine: it widens the search until it finds top-k rows of the tenant. But each candidate is materialized to test `tenant_id`, so the cost grows with 1 / (tenant's share of the collection), i.e. with *other* tenants' entities. Measured at 256-dim with 200 query vectors against a 1.5k-entity tenant: 0.17s at 10k other entities, 1.7s at 100k (4.4s at `nProbe` 4). The exact tenant scan stays flat at ~0.1s (1536-dim: 0.5s at 1.5k entities, 1.9s at 5k). A many-tenant LongMemEval database (~155k entities, ~1.5k/tenant) was OOM-killed on this. `storedValues: ["tenant_id"]` on the vector index removes the per-candidate document fetch (~3× faster) but still scales with other tenants, so it isn't the fix for many small tenants. **It is the fix for one large tenant** (2026-12-22): there the fetch also reads each candidate's 1536-dim embedding, and it was nearly all of the ingest time. The entity index now stores the tenant (migration 3 drops an older index; the next entity write rebuilds it), and a name whose own key is a live entity is resolved by that key, with no vector search. Measured on MuSiQue's shared corpus (one tenant, 51.5k entities, three batches of 25 passages): 105 s → 21 s, with identical entities, mention counts and review flags. The lookup still grows with the tenant, since `ENTITY_VECTOR_N_LISTS` is fixed. The batched ANN query (IN-6) puts each vector's SORT/LIMIT in a **subquery**. At the top level of a nested `FOR` they are global, and the original query returned top-k rows for the *whole* batch. It returns keys only (no DISTINCT over 1536-dim objects), passes `{nProbe: n_probe}`, and runs 64 vectors per round trip, then fetches the distinct rows once for the numpy match. `test_resolution_cost_is_independent_of_other_tenants` and `test_ann_resolution_pool_is_per_query_vector` guard both. A single write (`store()`, the default with `WRITE_BATCH_SIZE=1`) scans through the same embedding cache (PF-1h) and numpy match as the batched path. Before 2026-12-06 it fetched every entity embedding of the tenant on each write and matched in pure Python, so a write cost ~4 s at 4k entities. A 1,466-passage 2Wiki ingest took 55 min before and 18 min after, with identical entity counts at every checkpoint.
 - **Idempotency:** extraction runs only on the first store of a turn, so replays don't double-count mentions.
 - **Verified:** 45 tests green (4 extract + 7 entities + the prior 34); conflict thresholds tested deterministically via a stub embedder. CI stays torch-free.
 

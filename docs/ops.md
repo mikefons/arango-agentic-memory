@@ -131,7 +131,8 @@ most this many memories scans them exactly instead of using the index; 0 = never
 (10 — SC-1b: once a tenant accrues `n_lists × factor` entities, write-time resolution matches
 a new entity against the **top-k nearest** via a Faiss index on `entities` instead of
 full-scanning the tenant — keeps ingestion from going O(N²) as a long-lived tenant fills;
-below the threshold it full-scans, which is fine at small N),
+below the threshold it full-scans, which is fine at small N; a name that already has an entity is
+found by key and not searched for),
 `ENTITY_RESOLUTION_SCAN_MAX` (5000 — a tenant with at most this many entities resolves by an
 exact tenant-scoped scan even once the shared index is warm; filtered ANN's cost grows with the
 *other* tenants' entities, the scan's only with the tenant's own. `0` = always ANN once warm),
