@@ -295,6 +295,10 @@ def vector_index_ready(
         return ready
 
 
+# Fields kept inside a collection's vector index, so a filter on them doesn't read every candidate
+# document. Entities: resolution filters by tenant only, and each row carries its embedding.
+_VECTOR_STORED_FIELDS = {"entities": ["tenant_id"]}
+
 # ArangoDB's message when the vector index returns a document id it cannot read back.
 STALE_VECTOR_ENTRY = "failed to materialize document"
 
@@ -313,14 +317,15 @@ def _build_if_warm(
     corpus = cast(int, db.collection(collection).count())
     if corpus < vector_training_threshold(n_lists, train_factor):
         return False
-    db.collection(collection).add_index(
-        {
-            "type": "vector",
-            "name": VECTOR_INDEX_NAME,
-            "fields": [VECTOR_FIELD],
-            "params": {"metric": "cosine", "dimension": dimensions, "nLists": n_lists},
-        }
-    )
+    index: dict[str, Any] = {
+        "type": "vector",
+        "name": VECTOR_INDEX_NAME,
+        "fields": [VECTOR_FIELD],
+        "params": {"metric": "cosine", "dimension": dimensions, "nLists": n_lists},
+    }
+    if stored := _VECTOR_STORED_FIELDS.get(collection):
+        index["storedValues"] = stored
+    db.collection(collection).add_index(index)
     return True
 
 

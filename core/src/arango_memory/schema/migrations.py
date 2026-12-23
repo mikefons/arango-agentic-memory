@@ -88,10 +88,20 @@ def _normalize_event_times(db: StandardDatabase) -> None:
         memories.update_many(batch, silent=True)
 
 
+def _drop_plain_entity_vector_index(db: StandardDatabase) -> None:
+    """Drop an entity vector index built without the tenant stored in it. The next entity write
+    that needs the index rebuilds it with the tenant."""
+    entities = db.collection("entities")
+    for index in cast("list[dict[str, Any]]", entities.indexes()):
+        if index.get("type") == "vector" and not index.get("storedValues"):
+            entities.delete_index(index["id"], ignore_missing=True)
+
+
 # Ordered registry (baseline = idempotent ensure_schema; deltas below).
 MIGRATIONS: list[Migration] = [
     Migration(1, "edge_tenant_id", _backfill_edge_tenant_id),
     Migration(2, "event_time_iso", _normalize_event_times),
+    Migration(3, "entity_vector_index_tenant", _drop_plain_entity_vector_index),
 ]
 
 

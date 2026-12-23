@@ -140,8 +140,10 @@ answered with thinking on, Haiku with it off.
 **The knowledge graph on multi-hop questions.** On 2WikiMultiHopQA (800 held-out questions searched
 against one shared corpus of 6,119 passages, reranker on), the graph's reranked path raised top-10
 recall from 0.767 to 0.853 and judged answer accuracy from 0.418 to 0.517 (Haiku 5.5, three
-passes, sign test p < 0.001 in each). It is on by default for reranked reads. In conversation
-memory (LongMemEval) and on MuSiQue it changed nothing measurable.
+passes, sign test p < 0.001 in each). It is on by default for reranked reads. On
+MuSiQue (1,000 questions, one shared corpus of 11,656 passages) the gain is much smaller: top-10 recall
+0.660 to 0.676, all of it on two-step questions. In conversation memory (LongMemEval) it changed
+nothing measurable.
 
 **LoCoMo** (all 1,531 questions, the same 20-memory, 8,000-token read with the reranker on, Haiku 5.5
 answering and judging, mean of three passes): **0.715** judged accuracy (single-hop 0.804, temporal

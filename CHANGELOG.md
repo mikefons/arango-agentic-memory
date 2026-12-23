@@ -12,6 +12,15 @@ repository.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Loading a large tenant no longer slows down as sharply.** Above `ENTITY_RESOLUTION_SCAN_MAX`
+  entities, each new name's vector search read every candidate entity in full, embedding included, to
+  check its tenant. The entity vector index now holds the tenant, and a name that already has an entity
+  is found by key without a search. At 51,500 entities, 75 passages load in 21 s instead of 105 s, with
+  the same entities. On upgrade, a migration drops the old entity index and the next entity write
+  rebuilds it.
+
 ## [0.12.1] — 2026-12-22
 
 ### Fixed

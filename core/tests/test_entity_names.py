@@ -140,3 +140,66 @@ def test_parallel_writers_of_one_new_name_make_one_entity(
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(write, range(4)))
     assert [(r[2]) for r in _entities(db)] == [32]
+
+
+@pytest.fixture
+def ann(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, object]]]:
+    """Resolve through the vector index whatever the tenant's size; returns the queries sent."""
+    from arango.aql import AQL
+
+    from arango_memory.schema import collections
+
+    monkeypatch.setattr(collections, "VECTOR_STATE_TTL_SECONDS", 0)  # see the index once built
+    monkeypatch.setattr(entities.settings, "entity_vector_n_lists", 2)
+    monkeypatch.setattr(entities.settings, "entity_vector_train_factor", 1)
+    monkeypatch.setattr(entities.settings, "entity_resolution_scan_max", 0)
+    monkeypatch.setattr(entities.settings, "n_probe", 2)  # every list: exact on a tiny index
+    sent: list[tuple[str, dict[str, object]]] = []
+    original = AQL.execute
+
+    def recording(self: AQL, query: str, *args: object, **kwargs: object) -> object:
+        sent.append((query, kwargs.get("bind_vars") or {}))  # type: ignore[arg-type]
+        return original(self, query, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(AQL, "execute", recording)
+    return sent
+
+
+@pytest.mark.parametrize("batched", [True, False])
+def test_a_known_name_is_found_without_a_vector_search(
+    db: StandardDatabase, ann: list[tuple[str, dict[str, object]]], batched: bool
+) -> None:
+    _write(db, "Acme:Organization;Bob:Person;Carol:Person", batched=batched)
+    ann.clear()
+    _write(db, "ACME Inc.:Concept;Bob:Person", batched=batched, start=10)
+    assert not [q for q, _ in ann if "APPROX_NEAR" in q]
+
+    _write(db, "Acme:Organization;Dave:Person", batched=batched, start=20)
+    searches = [b for q, b in ann if "APPROX_NEAR" in q]
+    assert len(searches) == 1  # Dave only
+    assert len(searches[0].get("qvecs", [1])) == 1  # type: ignore[arg-type]
+    assert _entities(db) == [("Acme", "Organization", 3), ("Bob", "Person", 2),
+                             ("Carol", "Person", 1), ("Dave", "Person", 1)]
+
+
+@pytest.mark.parametrize("batched", [True, False])
+@pytest.mark.parametrize("change", ["{ invalid_at: '2026-01-01' }",
+                                    "{ invalid_at: '2026-01-01', merged_into: @other }"])
+def test_a_retired_name_resolves_as_the_scan_resolves_it(
+    db: StandardDatabase, ann: list[tuple[str, dict[str, object]]], batched: bool, change: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    results = []
+    for tenant, scan_max in (("scan", 5000), ("index", 0)):
+        monkeypatch.setattr(entities.settings, "entity_resolution_scan_max", scan_max)
+        _write(db, "Bob:Person;Robert Hale:Person;Acme:Organization", batched=batched,
+               tenant=tenant)
+        bind = {"key": entities._entity_key(tenant, "Bob")}
+        if "@other" in change:
+            bind["other"] = entities._entity_key(tenant, "Robert Hale")
+        db.aql.execute(f"UPDATE @key WITH {change} IN entities", bind_vars=bind)
+        ann.clear()
+        _write(db, "Bob:Person;Acme:Organization", batched=batched, tenant=tenant, start=10)
+        assert any("APPROX_NEAR" in q for q, _ in ann) is (tenant == "index")
+        results.append(_entities(db, tenant))
+    assert results[0] == results[1]

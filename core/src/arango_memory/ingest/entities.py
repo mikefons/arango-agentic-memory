@@ -129,6 +129,15 @@ FOR e IN entities
            invalid: e.invalid_at != null, merged_into: e.merged_into }
 """
 
+# Which of these keys are live entities. A key is made from the tenant and name (`_entity_key`),
+# so a hit is that name's entity and needs no vector search.
+_LIVE_KEYS = """
+FOR e IN entities
+  FILTER e._key IN @keys AND e.tenant_id == @tenant_id
+     AND e.invalid_at == null AND e.merged_into == null
+  RETURN e._key
+"""
+
 _TENANT_ENTITY_COUNT = """
 RETURN LENGTH(FOR e IN entities FILTER e.tenant_id == @tenant_id RETURN 1)
 """
@@ -297,6 +306,15 @@ def _use_ann(db: StandardDatabase, tenant_id: str, *, dimensions: int) -> bool:
         return False
     count = cast(Cursor, db.aql.execute(_TENANT_ENTITY_COUNT, bind_vars={"tenant_id": tenant_id}))
     return int(next(iter(count), 0)) > settings.entity_resolution_scan_max
+
+
+def _known_names(db: StandardDatabase, tenant_id: str, names: list[str]) -> dict[str, str]:
+    """`name_key` → entity key, for the names that already have a live entity under their own key.
+    The rest (new names, deprecated or merged entities, older key formats) are searched for."""
+    keys = {_entity_key(tenant_id, name): name_key(name) for name in names}
+    bind: dict[str, Any] = {"keys": list(keys), "tenant_id": tenant_id}
+    found = cast(Cursor, db.aql.execute(_LIVE_KEYS, bind_vars=bind))
+    return {keys[key]: key for key in found}
 
 
 def _resolution_pool(
@@ -488,6 +506,7 @@ def write_entities(
             scan_cache = _scan_pool(db, tenant_id)  # reuses the embeddings held (PF-1h)
         return scan_cache
 
+    known = _known_names(db, tenant_id, [ent.name for ent in extracted]) if use_ann else {}
     now = utcnow_iso()
     base = settings.corroboration_base
     rel = source_reliability
@@ -512,16 +531,18 @@ def write_entities(
             key_by_name.setdefault(ent.name, seen)
             continue
         vec = vectors[ent.name]
-        with timer.stage("candidates"):
-            candidates = _candidates(vec)
-        with timer.stage("match"):
-            same = _name_match(_by_name(candidates).get(nk, []), ent.label)
-            match, sim = (
-                _best_match_many([vec], candidates, exclude=[(ent.name, ent.label)])[0]
-                if vec else (None, -1.0)  # no vector: nothing can clear the merge threshold
-            )
-            if same is None and match is not None and sim >= settings.entity_merge_threshold:
-                same = _resolved(match)  # semantic duplicate under another name
+        same = known.get(nk)
+        match, sim = None, -1.0
+        if same is None:
+            with timer.stage("candidates"):
+                candidates = _candidates(vec)
+            with timer.stage("match"):
+                same = _name_match(_by_name(candidates).get(nk, []), ent.label)
+                if vec:  # no vector: nothing can clear the merge threshold
+                    match, sim = _best_match_many(
+                        [vec], candidates, exclude=[(ent.name, ent.label)])[0]
+                if same is None and match is not None and sim >= settings.entity_merge_threshold:
+                    same = _resolved(match)  # semantic duplicate under another name
 
         if same is not None:
             inc_bind: dict[str, Any] = {
@@ -813,18 +834,21 @@ def write_entities_many(
     #    per entity (IN-6). The per-entity ANN query / O(cardinality²) scan loop was the
     #    graph-on ingest wall a real (high-cardinality) extractor exposed; folding it into a
     #    batch keeps it ~O(N·M) matmul in C. Belief/corroboration still fold by sum.
-    nks = list(accum.keys())
-    qvecs = [accum[nk].vec for nk in nks]
     with timer.stage("pool"):  # the candidate fetch: index-state check + ANN/scan query
         use_ann = _use_ann(db, tenant_id, dimensions=embedder.dimensions)
-        pool = _resolution_pool(db, tenant_id, qvecs, use_ann=use_ann)
+        known = (_known_names(db, tenant_id, [a.ent.name for a in accum.values()])
+                 if use_ann else {})
+        nks = [nk for nk in accum if nk not in known]
+        qvecs = [accum[nk].vec for nk in nks]
+        pool = _resolution_pool(db, tenant_id, qvecs, use_ann=use_ann) if nks else []
     with timer.stage("match"):
         named = _by_name(pool)
         matches = _best_match_many(
             qvecs, pool, exclude=[(accum[nk].ent.name, accum[nk].ent.label) for nk in nks])
 
-    key_by_nk: dict[str, str] = {}
-    increments: dict[str, list[float]] = {}  # existing key -> [count, rel_sum]
+    key_by_nk: dict[str, str] = dict(known)
+    increments: dict[str, list[float]] = {  # existing key -> [count, rel_sum]
+        key: [accum[nk].count, accum[nk].rel_sum] for nk, key in known.items()}
     own: dict[str, tuple[_EntityAccum, dict[str, Any] | None, bool]] = {}
     detected = 0
     for nk, (match, sim) in zip(nks, matches, strict=True):

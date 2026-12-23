@@ -72,3 +72,29 @@ def test_event_time_migration_rewrites_old_formats_as_iso(db: StandardDatabase) 
     assert mems.get("mig_iso")["event_time"] == "2024-01-31"
     assert mems.get("mig_junk")["event_time"] == "someday"  # unreadable: left as is
     assert mems.get("mig_none")["event_time"] is None
+
+
+def test_entity_vector_index_is_rebuilt_with_the_tenant(db: StandardDatabase) -> None:
+    from arango_memory.schema.collections import ensure_vector_index
+    from arango_memory.schema.migrations import _drop_plain_entity_vector_index
+
+    def stored(collection: str) -> list[object]:
+        return [i.get("storedValues") for i in db.collection(collection).indexes()  # type: ignore[union-attr]
+                if i["type"] == "vector"]
+
+    plain = {"type": "vector", "name": "idx_vector", "fields": ["embedding"],
+             "params": {"metric": "cosine", "dimension": 4, "nLists": 2}}
+    for collection in ("entities", "memories"):
+        db.collection(collection).insert_many(
+            [{"tenant_id": "t", "idempotency_key": str(i), "name": str(i), "label": "X",
+              "embedding": [1.0, float(i), 0.0, 1.0]} for i in range(4)], silent=True)
+        db.collection(collection).add_index(plain)
+
+    _drop_plain_entity_vector_index(db)
+    assert stored("entities") == []
+    assert len(stored("memories")) == 1  # only the entity index changes
+
+    assert ensure_vector_index(db, dimensions=4, n_lists=2, collection="entities")
+    assert stored("entities") == [["tenant_id"]]
+    _drop_plain_entity_vector_index(db)  # nothing left to do
+    assert stored("entities") == [["tenant_id"]]
