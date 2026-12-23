@@ -231,7 +231,13 @@ jobs:
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
           IMAGE=ghcr.io/${{ github.repository }}/core:${{ github.ref_name }}-${{ matrix.arch }}
           docker tag "$LOCAL_IMAGE" "$IMAGE"
-          docker push "$IMAGE"
+          # GHCR sometimes ends an upload with "unknown blob"; rerunning the job has fixed it.
+          for attempt in 1 2 3 4 5; do
+            if docker push "$IMAGE"; then exit 0; fi
+            echo "::warning::push attempt $attempt of 5 failed"
+            sleep $((attempt * 15))
+          done
+          exit 1
 
   image-manifest:
     name: Container image — multi-arch tag (gated)
