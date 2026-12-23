@@ -1,7 +1,7 @@
 # ArangoDB Agentic Memory System — Design Specification
 
 > **Status:** ✅ **v1 build sequence complete (Steps 0–7).** v2: all §21 adapters shipped (MCP, LangChain/LangGraph, CrewAI) + full §19 entity API + **Step 3e heavy extraction tier done**, hardened into a deployable service. Authoritative reference.
-> **Last updated:** 2026-12-22 (rev 118 — MuSiQue over its shared corpus: the graph raises top-10 recall 0.660 → 0.676, all of it on 2-hop questions; entity lookups 5× cheaper in a 51k-entity tenant; §7, §23)
+> **Last updated:** 2026-12-23 (rev 119 — MemHop, short dialogue turns: the graph lowers top-10 recall slightly, 0.460 → 0.448; §23)
 >
 > The **rev-by-rev build log** lives in [`HISTORY.md`](HISTORY.md); user-visible changes are in
 > [`CHANGELOG.md`](../CHANGELOG.md); the doc map is [`docs/README.md`](README.md). This file is
@@ -2365,6 +2365,45 @@ the reranker on, sharing database rows and reranker scores per question:
 The earlier MuSiQue check gave each question its own small pool, where the graph had little to add. Not
 measured: answer accuracy, the Haiku-extracted graph. Scripts and results:
 `core/bench_runs/musique_open/`.
+
+**Multi-step questions over dialogue: MemHop (rev 119, 2026-12-23) — the graph lowers recall slightly.**
+MemHop (arXiv 2607.19359, MIT) has 1,000 questions of 1 to 5 steps over ten made-up social groups. All
+ten were pooled in one tenant: 2,463 turns of about 20 words, one memory per turn, stored as
+"Full Name: text". spaCy entities, version 0.12.2 defaults, reranker on, nothing tuned, the same real
+`retrieve()` comparison as rev 118. Mean share of a question's facts found, better / worse in questions
+against graph off:
+
+| Recall | graph off | graph on | no mention limit |
+|---|---|---|---|
+| top 5 | 0.398 | 0.389 (+5 / −28) | 0.379 (+7 / −49) |
+| **top 10** | **0.460** | 0.448 (**+6 / −43**, p<0.001) | 0.444 (+9 / −56) |
+| top 20 | 0.531 | 0.525 (+13 / −31, p=0.01) | 0.524 (+13 / −37) |
+| top 10, 1 step (250) | 0.888 | 0.884 (+0 / −1) | 0.884 (+0 / −1) |
+| top 10, 2 steps (250) | 0.402 | 0.390 (+2 / −8) | 0.382 (+4 / −14) |
+| top 10, 3 steps (200) | 0.290 | 0.268 (+2 / −15) | 0.263 (+2 / −18) |
+| top 10, 4 steps (180) | 0.275 | 0.260 (+1 / −12) | 0.257 (+2 / −15) |
+| top 10, 5 steps (120) | 0.248 | 0.238 (+1 / −7) | 0.237 (+1 / −8) |
+
+- **The loss at top 10 is 1.2 points** (95% interval 0.8 to 1.7).
+- **The mention limit (GW-5) isn't what holds the graph back.** Many steps run through a speaker, and the
+  most-mentioned speakers have 50 to 67 mentions, so the limit blocks those links. Lifting it makes
+  recall worse.
+- **Rare names link unrelated turns.** In four of five losing questions read by hand, a turn that shared
+  a name with a hit, mostly a place, was read behind that hit's text and passed the evidence. Of 1,128
+  turns the graph brought into the top 10, 9 were evidence; of the 1,128 it pushed out, 46 were.
+- **Both graph features take part.** On the 49 questions whose evidence count changed, the top 10 held 83
+  evidence turns with the graph off, 71 with only the graph slots, 73 with only the bridge reading and
+  46 with both. Those questions were picked for having changed, so this shows the cause, not the size.
+- **Pooling unrelated groups isn't the main cause.** Counting only turns from the question's own group,
+  the graph still loses: 0.494 → 0.487 (+9 / −25, on the 854 questions with at least 10 such turns).
+- **Multi-step recall is weak with or without the graph:** 0.888 at one step, 0.402 at two.
+
+MemHop labels evidence by session, not by turn. Each fact was matched to a turn of its session by word
+overlap and a local cross-encoder; about 40 of 45 checked by hand were right, and the misses were mostly
+facts about two people. The result holds on the 964 questions with a confidently matched fact, counting
+only those facts (0.484 → 0.470), and on the authors' own session labels (0.681 → 0.666). Not measured:
+answer accuracy, so none of this compares with the paper's scores. Scripts and results:
+`core/bench_runs/memhop/`.
 
 ### LongMemEval: all 500 questions (measured December 2026)
 

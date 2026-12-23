@@ -17,7 +17,8 @@ that lets a team of agents reason from everything the team has found.
   Saturday") also searches the memories dated in it.
 - **A knowledge graph beside the text.** Entities, typed relations and communities live in the same
   database as vector and BM25 search. On multi-hop questions over a document corpus the graph
-  [measurably improves answers](#benchmarks); for conversation memory it hasn't been shown to help.
+  [measurably improves answers](#benchmarks); for conversation memory it hasn't been shown to help,
+  and in one test it cost a little recall.
 - **Built to fail soft.** Any fault in memory gives the agent a turn without memories, never a
   broken turn.
 
@@ -142,8 +143,9 @@ against one shared corpus of 6,119 passages, reranker on), the graph's reranked 
 recall from 0.767 to 0.853 and judged answer accuracy from 0.418 to 0.517 (Haiku 5.5, three
 passes, sign test p < 0.001 in each). It is on by default for reranked reads. On
 MuSiQue (1,000 questions, one shared corpus of 11,656 passages) the gain is much smaller: top-10 recall
-0.660 to 0.676, all of it on two-step questions. In conversation memory (LongMemEval) it changed
-nothing measurable.
+0.660 to 0.676, all of it on two-step questions. In conversation memory it changed nothing measurable
+on LongMemEval or LoCoMo, and on MemHop (1,000 questions over 2,463 short dialogue turns) it lowered
+top-10 recall slightly, 0.460 to 0.448.
 
 **LoCoMo** (all 1,531 questions, the same 20-memory, 8,000-token read with the reranker on, Haiku 5.5
 answering and judging, mean of three passes): **0.715** judged accuracy (single-hop 0.804, temporal
