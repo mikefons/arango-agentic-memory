@@ -12,6 +12,8 @@ repository.
 
 ## [Unreleased]
 
+## [0.12.2] — 2026-12-22
+
 ### Fixed
 
 - **Loading a large tenant no longer slows down as sharply.** Above `ENTITY_RESOLUTION_SCAN_MAX`
@@ -1018,6 +1020,7 @@ The core image is published for `linux/amd64` and `linux/arm64`.
 - **`core/.dockerignore`** keeps `.env`, benchmark data, and caches out of the Docker build context, so
   a future broad `COPY` can't bake secrets into a published image.
 
+[0.12.2]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.12.2
 [0.12.1]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.12.1
 [0.12.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.12.0
 [0.11.2]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.11.2
