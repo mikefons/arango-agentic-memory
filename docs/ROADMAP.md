@@ -1686,7 +1686,10 @@ a hit, and the reranker is on. A corpus where one name is in most memories fails
    out keeps 0.853, LongMemEval shows no significant change at k=5, 10 or 20.
 2. ✅ Repeated on a second open corpus: MuSiQue over its shared 11,656 passages (HippoRAG 2 release).
    The graph raises top-10 recall 0.660 → 0.676, all of it on 2-hop questions (DESIGN §23 rev 118).
-3. MemHop with its scenarios pooled, for the agent-memory case.
+3. ✅ MemHop with its scenarios pooled: on short dialogue turns the graph lowers top-10 recall slightly,
+   0.460 → 0.448 (+6 / −43), and lifting the mention limit makes it worse (DESIGN §23 rev 119).
+4. Not built: a stricter rule for which linked memories join the reranker's window or are read behind
+   their bridge. It has to keep the 2Wiki and MuSiQue gains.
 
 The converter now keeps every evidence turn. It kept only the first, though 276 of 281 multi-hop
 questions have two or more, so RQ-1's "LoCoMo multi-hop is single-turn" came from the converter.
