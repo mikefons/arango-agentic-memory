@@ -14,7 +14,7 @@ describe("WHY_SHARED_MEMORY", () => {
   it("covers the differentiators the run exercises", () => {
     const blob = WHY_SHARED_MEMORY.map((c) => c.title).join(" ").toLowerCase();
     expect(blob).toContain("shared");
-    expect(blob).toContain("supersession");
+    expect(blob).toContain("dated claims");
     expect(blob).toContain("belief");
     expect(blob).toContain("provenance");
   });

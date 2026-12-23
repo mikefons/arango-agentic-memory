@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * Reset a Room's shared memory so a live campaign starts from a clean slate (tenant-scoped
- * soft-delete via the core's /v1/forget). Only ever affects `room:<id>` — safe to run between
+ * permanent delete via the core's /v1/forget). Only ever affects `room:<id>` — safe to run between
  * live demos; never touches another demo's tenant or drops a collection.
  */
 export async function POST(req: Request): Promise<Response> {

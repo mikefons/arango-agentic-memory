@@ -29,9 +29,9 @@ export const WHY_SHARED_MEMORY: Capability[] = [
     how: "One ArangoDB tenant per Room. Each agent writes under its own agent_id; the red-team and synthesis read across all of them in one fused pass (read_agent_ids, MA-2), with a read-your-writes barrier (/v1/flush, MA-1) between phases so no agent reads stale memory.",
   },
   {
-    title: "Bi-temporal supersession",
+    title: "Dated claims, history kept",
     why: "Sources contradict over time — a January pitch deck vs. an audited March filing. The system has to know which is current without discarding the history.",
-    how: "Every memory carries a valid_time; a newer, higher-reliability claim writes a Supersedes edge to the one it replaces (DESIGN §4/§13). Retrieval returns the current fact, but the superseded chain stays auditable.",
+    how: "Every claim is stored with its source and an 'as of' date. The red-team reads across all of them, decides which value is current and writes that finding back to shared memory, where synthesis picks it up. Both original claims stay in memory for audit.",
   },
   {
     title: "Corroboration-weighted belief",
