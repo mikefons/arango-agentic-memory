@@ -1688,8 +1688,11 @@ a hit, and the reranker is on. A corpus where one name is in most memories fails
    The graph raises top-10 recall 0.660 → 0.676, all of it on 2-hop questions (DESIGN §23 rev 118).
 3. ✅ MemHop with its scenarios pooled: on short dialogue turns the graph lowers top-10 recall slightly,
    0.460 → 0.448 (+6 / −43), and lifting the mention limit makes it worse (DESIGN §23 rev 119).
-4. Not built: a stricter rule for which linked memories join the reranker's window or are read behind
-   their bridge. It has to keep the 2Wiki and MuSiQue gains.
+4. ✅ Tested, not adopted: a stricter rule for which linked memories join the reranker's window or are
+   read behind their bridge. Of 27 variants scored on half of MemHop plus 2Wiki and MuSiQue tuning
+   questions, a mention limit of 2 was the pick (tuning MuSiQue 0.661 against today's 0.666). On the
+   other half of MemHop it reached 0.470 top-10 recall: above today's 0.465 (+8 / −0) but still below graph off,
+   0.478 (+2 / −11, p=0.02), and it is known to cost 2Wiki 0.8 points (rev 117). Defaults unchanged.
 
 The converter now keeps every evidence turn. It kept only the first, though 276 of 281 multi-hop
 questions have two or more, so RQ-1's "LoCoMo multi-hop is single-turn" came from the converter.

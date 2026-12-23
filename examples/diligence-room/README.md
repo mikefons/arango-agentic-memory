@@ -35,22 +35,40 @@ feed, and the investment memo opens.
 To run the agents for real against the memory core:
 
 ```bash
-# 1. bring up ArangoDB + the Python core (from the repo root)
+# 1. configure the core (from the repo root), then add the settings below to .env
+cp .env.example .env
+
+# 2. bring up ArangoDB + the Python core
 docker compose up -d              # core :8080, arango :8529
 
-# 2. configure the UI
+# 3. configure the UI (from examples/diligence-room)
 cp .env.example .env.local
 #    - CORE_URL defaults to http://127.0.0.1:8080 (use 127.0.0.1, not localhost)
 #    - set ONE of AI_GATEWAY_API_KEY or ANTHROPIC_API_KEY to run the campaign live
 #    - CORE_API_KEY only if the core enforces auth
 
-# 3. start the UI
+# 4. start the UI
 npm run dev                       # http://localhost:3001
 ```
 
+The core defaults to keyless stand-ins: search that matches words, not meaning, and a simple
+entity extractor that puts words like "Source" in the graph. For a real run, set these in the
+core's `.env`:
+
+```bash
+EMBEDDING_PROVIDER=openai         # with OPENAI_API_KEY: search by meaning
+EXTRACTION_PROVIDER=spacy         # real companies and people in the graph (included in the image)
+WRITE_QUEUE_BACKEND=arango        # queued claims survive a core restart
+WRITE_BATCH_SIZE=64               # commit claims in batches, so the flush steps drain in time
+WRITE_WORKER_CONCURRENCY=4        # one per specialist
+```
+
+Change the embedding provider before the first run: stored memories keep the vectors they were
+written with ([ops.md](../../docs/ops.md) covers migrating them).
+
 The header pill shows **core online** once the stack is up, and a **⌫ reset room** button plus a
 **live** checkbox appear next to the run button. **Reset room** clears just this room's shared
-memory (tenant-scoped soft-delete via the core's `/v1/forget` — it never touches another tenant
+memory (a permanent, tenant-scoped delete via the core's `/v1/forget` — it never touches another tenant
 or drops a collection), so each live run starts from a clean, fast graph; run it before a
 re-run. Tick it and press **▶ run campaign** to run the real
 specialists/red-team/synthesis against the core (writing under the `room:<id>` tenant from
@@ -75,7 +93,7 @@ The fictional target **Northwind Robotics** has **seven planted defects**. A com
 shared-memory team surfaces the six contradiction-class ones; the seventh is a *stale* claim
 that should stay at moderate belief (not raised as a hard dispute):
 
-1. **ARR overstated ~35 %** — the deck's $8.0M (Jan) is *superseded* by the audited $5.2M (Mar). *(bi-temporal)*
+1. **ARR overstated ~35 %** — the deck's $8.0M (Jan) is *superseded* by the audited $5.2M (Mar). *(dated claims)*
 2. **Undisclosed litigation** — management's "no litigation" is *contradicted* by a court record. *(conflict detection)*
 3. **Related-party revenue** — Orion (41 % of revenue) is owned by the lead investor, whose partner is the CFO. *(graph + community)*
 4. **NRR overstated** — deck claims 130 %; the CRM churn export shows 84 %. *(conflict detection)*
@@ -83,8 +101,10 @@ that should stay at moderate belief (not raised as a hard dispute):
 6. **IP/uptime overstated** — "proprietary, 99.9 %" vs an audit's open-source fork at 97.5 %. *(source reliability)*
 7. **Stale footprint** — "12 distribution centers" is old and uncorroborated. *(belief stays moderate — not a dispute)*
 
-Hover a contradiction in the feed to light up its cluster in the evidence graph; open the memo
-to see each finding's **evidence chain** back to the source that grounds it.
+Hover a contradiction in the feed to light up the entities it touches in the evidence graph. On
+a live run those are the companies and people it names, because spaCy doesn't extract amounts;
+one that names none leaves the graph as it is. Open the memo to see each finding's **evidence
+chain** back to the source that grounds it.
 
 ## Reliability — the golden run
 

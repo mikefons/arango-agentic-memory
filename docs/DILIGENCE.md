@@ -143,7 +143,7 @@ a real generator; CI gates the *deterministic golden run* (DR-5a) with a recorde
 | 16 | DR-5b | Docs (this file → run guide) + deploy config (Fluid + core container) | S | all |
 | 17 | DR-5c | *(stretch)* `eve` variant — recast specialists as agent directories | M–L | DR-1b |
 | 18 | DR-5d | *(stretch)* Real connectors (web search / EDGAR) + continuous Cron re-investigation | L | DR-2a |
-| 19 | DR-7 | Live-run latency: split the red-team and synthesis steps into retrieval vs LLM time, then cut the larger share (scoped below) | M | DR-2a |
+| 19 | DR-7 | Live-run latency: split the red-team and synthesis steps into retrieval vs LLM time, then cut the larger share (scoped below; step 0 ✅ #298) | M | DR-2a |
 
 **Recommended sequence:** DR-0 → one specialist (DR-1a) → the red-team + synthesis (DR-1c/d)
 on a *sequential* runner first (prove the thesis fast), then wrap in Workflows (DR-2), then
@@ -175,20 +175,22 @@ Isolation held throughout: **0 files changed under `examples/dungeon`** across e
 
 ### DR-7 — Live-run latency: the retrieval and LLM stages (scope)
 
-**Where a live run stands (2026-11-20, hosted core, after #284–#292).** One run takes about 58 s
-from the first specialist to the memo, down from over 5 minutes:
+**Where a live run stands (hosted core, one run each).** On 2026-11-20 (after #284–#292) a run took
+about 58 s from the first specialist to the memo, down from over 5 minutes. On 2026-11-26, with
+`WRITE_BATCH_SIZE=64` and `WRITE_WORKER_CONCURRENCY=4`, the steps added up to about 35 s, already
+under this item's 40 s target; the target is a median, so it needs repeat runs before closing.
 
-| step | time | what is in it |
-|---|---|---|
-| specialists (4 in parallel) | 3.8 s | 23 docs, 5 extractions in flight per specialist |
-| flush:specialists | 14.8 s | the core drains ~104 queued claims (write path, see ROADMAP WQ-1) |
-| consolidate | 0.6 s | salience + communities |
-| red-team | 12.6 s | `gatherClaims` (core retrieve, k=24) **plus** one `generateObject` call |
-| flush:redteam | 4.2 s | |
-| synthesis | 20.0 s | `prime` (core retrieve, k=40) **plus** one `generateObject` call |
+| step | 11-20 | 11-26 | what is in it |
+|---|---|---|---|
+| specialists (4 in parallel) | 3.8 s | 3.5 s | 23 docs, 5 extractions in flight per specialist |
+| flush:specialists | 14.8 s | 8.3 s | the core drains ~104 queued claims (write path, see ROADMAP WQ-1) |
+| consolidate | 0.6 s | 0.6 s | salience + communities |
+| red-team | 12.6 s | 7.9 s | `gatherClaims` (core retrieve, k=24) **plus** one LLM call |
+| flush:redteam | 4.2 s | 4.6 s | |
+| synthesis | 20.0 s | 10.4 s | `prime` (core retrieve, k=40) **plus** one LLM call |
 
-The red-team and synthesis steps are about 33 s, over half the run, and each is two things in a
-row: a core read, then an LLM call. **We do not yet know the split.** The core's `/health`
+The analysis below was written from the 2026-11-20 run. The red-team and synthesis steps are about
+33 s, over half the run, and each is two things in a row: a core read, then an LLM call. **We do not yet know the split.** The core's `/health`
 reported `retrieval.lite` with only two samples (p50 4.9 s, p95 9.7 s) for that run. The two are
 probably the red-team's gather and the synthesis `prime`, which would put about 15 s of the 33 s
 in core retrieval and only about 18 s in LLM generation, but that is an inference from two
@@ -196,7 +198,8 @@ samples, not a measurement. An idle core answered `retrieval.lite` at about 1.2 
 retrieval may be slower here because it runs right after the write burst. Do not pick a fix
 before the split is measured.
 
-**Step 0 — measure (S, one small PR).** In the workflow steps, log the stages separately:
+**Step 0 — measure (S) ✅ (#298; the repeat runs are still to do).** In the workflow steps, log
+the stages separately:
 - red-team: `gather` ms (core retrieve), LLM ms, input and output tokens, finish reason,
   number of disputes, and the record-writes ms;
 - synthesis: `prime` ms, LLM ms, input and output tokens, finish reason, findings count;

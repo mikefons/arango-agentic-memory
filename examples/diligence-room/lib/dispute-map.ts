@@ -2,9 +2,10 @@
  * Dispute ⇄ graph mapping (DR-3d) — kept pure so the cross-highlight is unit-testable.
  *
  * The red-team's disputes are prose ("Northwind ARR", winner "$5.2M (audited)", loser
- * "$8.0M (deck)"). The evidence graph is entities ("$5.2M ARR", "$8.0M", "Deck ARR"…). This
- * module bridges the two: given a dispute, `disputeNodeIds` returns the graph nodes the dispute
- * touches, so hovering a contradiction in the feed lights up exactly its cluster in the graph.
+ * "$8.0M (deck)"). The evidence graph is entities. The canned graph names the disputed values
+ * ("Deck ARR", "$5.2M ARR"), but a live core on spaCy extracts only companies, people and places,
+ * never amounts. So a node matches on the dispute's subject and values, or, if it is a named
+ * party, on that name appearing in the summary ("Court record shows Vertex's $1.4M suit").
  */
 
 import type { Dispute, DisputeKind } from "./agents/redteam";
@@ -75,18 +76,36 @@ export function disputeTerms(d: Dispute): Set<string> {
   return t;
 }
 
-/** Graph nodes whose name shares a discriminating token with the dispute. */
+const PARTY_LABELS = new Set(["Organization", "Person", "Location"]);
+
+/** Capitalized words of the summary, so "Vertex's suit" names Vertex but "deck" names nothing. */
+function namesIn(summary: string): Set<string> {
+  return terms((summary.match(/\b[A-Z][A-Za-z0-9]+/g) ?? []).join(" "));
+}
+
+/** Graph nodes the dispute touches: a shared discriminating token, or a party the summary names
+ *  by the first word of its name (prose says "Orion", the graph says "Orion Retail"). */
 export function disputeNodeIds(d: Dispute, nodes: GraphViewNode[]): Set<string> {
   const want = disputeTerms(d);
+  const named = namesIn(d.summary);
   const hits = new Set<string>();
   for (const n of nodes) {
-    const nodeTerms = terms(n.name);
-    for (const tok of nodeTerms) {
-      if (want.has(tok)) {
-        hits.add(n.id);
-        break;
-      }
+    const nodeTerms = [...terms(n.name)];
+    const first = nodeTerms[0];
+    if (
+      nodeTerms.some((tok) => want.has(tok)) ||
+      (first !== undefined && PARTY_LABELS.has(n.label) && named.has(first))
+    ) {
+      hits.add(n.id);
     }
   }
   return hits;
+}
+
+/** The nodes to light, or null to leave the graph as it is: with no match, dimming everything
+ *  outside the cluster would blank the whole graph. */
+export function highlightIds(d: Dispute | null | undefined, nodes: GraphViewNode[]): Set<string> | null {
+  if (!d) return null;
+  const ids = disputeNodeIds(d, nodes);
+  return ids.size > 0 ? ids : null;
 }

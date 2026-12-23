@@ -17,7 +17,7 @@ import "@xyflow/react/dist/style.css";
 import ELK from "elkjs/lib/elk.bundled.js";
 import { EvidenceNode, type EvidenceFlowNode } from "./EvidenceNode";
 import { NODE_HEIGHT, communityHue, nodeWidth } from "@/lib/graph-viz";
-import { disputeNodeIds } from "@/lib/dispute-map";
+import { highlightIds } from "@/lib/dispute-map";
 import type { Dispute } from "@/lib/agents/redteam";
 import type { GraphView, GraphViewNode } from "@/lib/room-state";
 
@@ -115,7 +115,7 @@ function Inner({
 
   // Cross-highlight: dim everything outside the active contradiction's cluster (no re-layout).
   useEffect(() => {
-    const ids = activeDispute && view ? disputeNodeIds(activeDispute, view.nodes) : null;
+    const ids = view ? highlightIds(activeDispute, view.nodes) : null;
     setNodes((nds) =>
       nds.map((nd) => ({
         ...nd,

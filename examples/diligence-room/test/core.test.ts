@@ -31,7 +31,7 @@ describe("resetRoom", () => {
     vi.unstubAllGlobals();
   });
 
-  it("soft-deletes only the Room's own tenant via /v1/forget with write scope", async () => {
+  it("permanently deletes only the Room's own tenant via /v1/forget with write scope", async () => {
     const fetchMock = vi.fn((_url: string | URL | Request, _init?: RequestInit) =>
       Promise.resolve(
         new Response(JSON.stringify({ status: "forgotten", counts: { memories: 11 } }), {
