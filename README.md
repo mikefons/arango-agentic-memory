@@ -68,8 +68,7 @@ Choose the embedder before storing data you want to keep: changing it later mean
 ([how](docs/ops.md)).
 
 **Examples:** [`vercel-agent`](examples/vercel-agent/), a minimal agent loop on the Vercel adapter;
-[`mcp-memory`](examples/mcp-memory/), memory shared across MCP clients and sessions;
-[The Guild](examples/dungeon/), a game where agents hand off through shared memory; and
+[`mcp-memory`](examples/mcp-memory/), memory shared across MCP clients and sessions; and
 [The Due-Diligence Room](examples/diligence-room/), specialist agents cross-examining each other's
 claims.
 
@@ -213,7 +212,7 @@ docs/                  DESIGN.md (design spec) · api.md · ops.md (run, config,
 core/                  Python core: ingest · retrieve · lifecycle · security · telemetry · sim · eval
 packages/client/       Typed TypeScript client for the HTTP API
 packages/vercel/       Vercel AI SDK middleware
-examples/              vercel-agent · mcp-memory · dungeon (The Guild) · diligence-room
+examples/              vercel-agent · mcp-memory · diligence-room
 deploy/observability/  Sample OpenTelemetry collector + Grafana dashboard
 docker-compose.yml     ArangoDB (Enterprise) + core for local dev
 ```

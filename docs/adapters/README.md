@@ -28,7 +28,7 @@ runs **enforced** (`API_KEYS` and/or `OIDC_ISSUER` set; see [`../ops.md`](../ops
 the **HTTP-boundary** adapters must forward a bearer credential, which can be a static
 API key **or** an OIDC/JWT (pass-through — the adapter forwards whatever it's given):
 
-- **Vercel:** `arangoMemory({ apiKey })` (the dungeon example uses `CORE_API_KEY`).
+- **Vercel:** `arangoMemory({ apiKey })`.
 - **MCP server:** `ARANGO_MEMORY_API_KEY`.
 
 The **in-process** adapters (LangChain, CrewAI) talk to ArangoDB directly, so the HTTP

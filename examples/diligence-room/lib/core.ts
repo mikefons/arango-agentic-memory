@@ -1,6 +1,6 @@
 /**
  * The Room's server-side calls to the Python core, over `@arango-memory/client`, scoped to a
- * Due-Diligence **Room** (one tenant == `room:<id>`, never the dungeon's tenant).
+ * Due-Diligence **Room** (one tenant == `room:<id>`).
  *
  * Runs only on the server (route handlers / server actions / the campaign worker) —
  * never ship the core URL or raw memory to the browser. The transport is the shared client;

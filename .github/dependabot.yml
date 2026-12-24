@@ -26,7 +26,6 @@ updates:
     directories:
       - /packages/client
       - /packages/vercel
-      - /examples/dungeon
       - /examples/diligence-room
       - /examples/vercel-agent
     schedule:

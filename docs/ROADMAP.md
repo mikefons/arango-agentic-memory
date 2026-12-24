@@ -79,7 +79,7 @@ on MuSiQue. Rerank and multihop are different, composable levers and they **stac
 super-additively — `MODE=multihop RERANK=--rerank` reaches 0.810 all-hops / 0.905 recall-frac**
 (the recommended max-recall config; DESIGN §23). No further scheduled item.
 
-**Companion:** [GUILD.md](GUILD.md) redesigns the `examples/dungeon` demo around this
+**Companion:** The Guild (`examples/dungeon`, since removed; last in `bce8d05`) redesigned that demo around this
 work — expendable heroes, a torch-as-context-window budget, and a Handoff Briefing
 screen that renders `/v1/prime` live. Its E-1/E-3/E-4 packages run on today's core;
 E-2 is the visible payoff of MA-1 + MA-2 + MA-3.

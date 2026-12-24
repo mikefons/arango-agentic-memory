@@ -12,9 +12,10 @@ red-team and a synthesizer that produce an **investment memo with an evidence ch
 > memory of everything the team found. Kill the memory layer and the process can't tell a
 > superseded claim from a current one, a rumor from a filing, or a contradiction from a fact.
 
-Companion to [GUILD.md](GUILD.md) (the game demo) and the MA-* multi-agent roadmap in
-[ROADMAP.md](ROADMAP.md). Where the Guild teaches handoff through *play*, the Diligence
-Room teaches it through a *high-stakes knowledge process*.
+Companion to the MA-* multi-agent roadmap in [ROADMAP.md](ROADMAP.md).
+
+> This document mentions **the dungeon**, an earlier game demo this app was built alongside. It was
+> removed in December 2026 (last in `bce8d05`), and the isolation rules went with it.
 
 ---
 
@@ -77,45 +78,15 @@ Next.js on Vercel (the "war room")                 Python core (FastAPI, contain
 ```
 
 - **Core stays a long-lived container** (a container platform or VM) — durable write worker + in-process
-  Faiss make it serverless-hostile (see the dungeon README / E-7 rationale). Unchanged.
+  Faiss make it serverless-hostile. Unchanged.
 - **Agents** start as **AI SDK** `generateText` + tools (fast, stable). `eve` is the
   *stretch* variant to show the app running natively on Vercel's agent stack (beta; pin it).
 
 ---
 
-## Parallel development & isolation (do not break the dungeon)
-
-The Diligence Room is built **alongside** `examples/dungeon`, which must keep working the
-whole time. Isolation is enforced structurally, not by discipline:
-
-1. **New directory only.** Everything lives under `examples/diligence-room/` — its own
-   Next.js app, `package.json`, config, and `.env.local`. **DR-0 touches zero dungeon
-   files.** No shared imports at first.
-2. **Copy, don't extract (until deliberate).** Reusable pieces (typed core client,
-   `GraphExplorer`, generative-UI card patterns) are **copied** into the new app initially.
-   Extracting them into a shared `packages/*` is a *separate, later* refactor with its own
-   PR that must keep the dungeon importing an unchanged API — never bundled into feature work.
-   The typed core client has since been extracted this way (`packages/client`).
-3. **Separate port + separate Vercel project.** Dev server on **:3001** (dungeon keeps
-   :3000); a distinct Vercel project for deploys. The dungeon's project is untouched.
-4. **Shared core, isolated tenants.** Both apps hit the same Python core, but the Diligence
-   Room writes only under its own tenant namespace (`room:<id>`) — **never `dungeon-player`**.
-   Tenant isolation is already a core guarantee, so neither app can read or corrupt the
-   other's data.
-5. **Core changes are additive + back-compat, and gated.** The only likely core work (DR-4a,
-   a *new* read endpoint for conflicts/provenance) must be purely additive — no change to any
-   existing endpoint's behavior. Every PR runs the **Dungeon (typecheck, build)** and **Core
-   (lint, type, test)** CI jobs, so a core change that breaks the dungeon fails CI. DR-0a adds
-   a **Diligence (typecheck, build)** job so the new app is gated symmetrically.
-
-**The rule:** if a Diligence PR changes anything under `examples/dungeon/`, `packages/`, or
-alters an existing `/v1` endpoint's behavior, it's out of scope for that PR — split it out.
-
----
-
 ## Work packages
 
-Same conventions as [GUILD.md](GUILD.md)/[ROADMAP.md](ROADMAP.md): each is a branch → PR →
+Same conventions as [ROADMAP.md](ROADMAP.md): each is a branch → PR →
 squash-merge with keyless CI green. IDs are `DR-*`. Sizes: **S ≈ ≤1 day, M ≈ 2–3 days,
 L ≈ ~1 week**. Estimates assume one engineer fluent in this codebase, reusing the
 dungeon's building blocks (typed core client, GraphExplorer, generative-UI cards,
@@ -280,8 +251,7 @@ the dungeon. Deliverables:
 
 **Acceptance (DR-0a).** `npm run typecheck && npm run build` green for the new app; the
 `Diligence` CI job passes; dev server runs on :3001 and `/api/health` reflects real core
-status; **the dungeon's CI job is still green and no file under `examples/dungeon/` changed**
-(enforceable with `git diff --name-only origin/main -- examples/dungeon | wc -l == 0`).
+status; and the dungeon was left untouched.
 
 ### DR-0b — Data-room fixtures (the content that makes or breaks the demo)
 

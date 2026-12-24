@@ -6,7 +6,7 @@ local setup, the checks your change must pass, and the PR workflow.
 ## Prerequisites
 
 - **Python 3.11+** and [`uv`](https://docs.astral.sh/uv/) (core).
-- **Node 22+** and `npm` (Vercel adapter + dungeon example).
+- **Node 22+** and `npm` (TypeScript packages + examples).
 - **Docker** — integration tests spin a real ArangoDB Enterprise container via
   [testcontainers](https://testcontainers.com/) (evaluation mode, no license).
 - **gitleaks** + **pre-commit** for the secret-scanning hook.
@@ -46,7 +46,7 @@ cd core && make ci        # ruff (lint) + mypy --strict (types) + pytest (testco
 ## PR workflow
 
 - **Branch → PR → squash-merge.** Never push directly to `main`.
-- Keep PRs small and single-purpose; CI (core + adapter + dungeon + secret scan) must be
+- Keep PRs small and single-purpose; CI (core + adapter + client + diligence + secret scan) must be
   green before merge.
 - **Never commit secrets** (`.env`, keys, tokens). The gitleaks hook + CI secret scan
   guard this; keep credentials in the host env or a gitignored `.env`.
@@ -69,6 +69,6 @@ cd core && make ci        # ruff (lint) + mypy --strict (types) + pytest (testco
 | `core/src/arango_memory/` | the Python core (ingest · retrieve · lifecycle · security · telemetry) |
 | `packages/vercel/` | the TypeScript adapter |
 | `docs/` | spec ([DESIGN](docs/DESIGN.md)), [API](docs/api.md), [ops](docs/ops.md), [adapters](docs/adapters/) |
-| `examples/` | dungeon + vercel-agent reference apps |
+| `examples/` | vercel-agent, mcp-memory and diligence-room reference apps |
 
 Questions? Start with [docs/README.md](docs/README.md) for the doc map.
