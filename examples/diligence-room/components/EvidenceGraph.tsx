@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Background,
   Controls,
@@ -78,15 +78,19 @@ function Inner({
     }
   }, [initialized, nodes.length, rf]);
 
-  const load = useCallback(async () => {
-    const qs = canned ? "canned=1" : `roomId=${encodeURIComponent(roomId ?? "")}`;
-    const res = await fetch(`/api/room/graph?${qs}&limit=34`, { cache: "no-store" });
-    setView((await res.json()) as GraphView);
-  }, [roomId, canned]);
-
   useEffect(() => {
+    let current = true; // a slower, older response must not replace a newer graph
+    const load = async () => {
+      const qs = canned ? "canned=1" : `roomId=${encodeURIComponent(roomId ?? "")}`;
+      const res = await fetch(`/api/room/graph?${qs}&limit=34`, { cache: "no-store" });
+      const next = (await res.json()) as GraphView;
+      if (current) setView(next);
+    };
     void load();
-  }, [load, refreshKey]);
+    return () => {
+      current = false;
+    };
+  }, [roomId, canned, refreshKey]);
 
   useEffect(() => {
     if (!view) return;
