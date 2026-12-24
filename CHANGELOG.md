@@ -24,6 +24,10 @@ repository.
   README's core settings now use the `haiku` extractor with a vocabulary for the data room, and the
   canned graph was captured again with them.
 
+### Fixed
+
+- **Due-Diligence Room:** a live run re-opened from its link shows its own graph, not the canned one.
+
 ## [0.12.2] — 2026-12-22
 
 ### Fixed

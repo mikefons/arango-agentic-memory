@@ -34,6 +34,11 @@ export default function WarRoom() {
   const [resetNonce, setResetNonce] = useState(0);
   const { state, start } = useCampaign();
 
+  // A run re-opened from its URL is a live one, so its graph must be too.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("runId")) setLive(true);
+  }, []);
+
   // Clear the Room's shared memory so a live run starts clean (tenant-scoped, safe to repeat).
   const handleReset = async () => {
     setResetting(true);
