@@ -10,10 +10,7 @@ corroboration-weighted* memory of everything the team found.
 
 Design + roadmap: [`docs/DILIGENCE.md`](../../docs/DILIGENCE.md).
 
-> **Built alongside `examples/dungeon`, which must keep working.** This app lives entirely
-> under `examples/diligence-room/`, runs on **:3001** (the dungeon keeps :3000), writes only
-> under **`room:<id>`** tenants (never `dungeon-player`), and has its own CI job. Zero dungeon
-> files are touched.
+This app runs on **:3001** and writes only under **`room:<id>`** tenants.
 
 ## Quickest start — no key, no core
 

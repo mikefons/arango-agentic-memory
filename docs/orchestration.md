@@ -7,7 +7,7 @@ A's context — without B re-deriving anything.
 This is the pattern the coordination layer (DESIGN.md §14, roadmap MA-1..MA-5) was built
 for. Everything here is backed by shipped endpoints and adapters — the
 [handoff eval](../core/src/arango_memory/eval/handoff.py) is its executable spec, and
-[The Guild](GUILD.md) is the visual demo.
+[The Due-Diligence Room](DILIGENCE.md) is the visual demo.
 
 ## Mental model (60 seconds)
 
@@ -158,6 +158,6 @@ warm).
 ## See also
 - [handoff eval](../core/src/arango_memory/eval/handoff.py) — the executable spec of this
   pattern (writer → reader, scored, CI-gated).
-- [GUILD.md](GUILD.md) — the same pattern as a playable game (expendable agents, a live
-  briefing screen).
+- [DILIGENCE.md](DILIGENCE.md) — the same pattern as a demo app (specialist agents, a
+  red-team and a synthesizer over one shared memory).
 - [api.md](api.md) · [DESIGN.md §14](DESIGN.md) — endpoint reference and design rationale.

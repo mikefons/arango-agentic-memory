@@ -10,15 +10,10 @@ describe("normalizeCoreUrl", () => {
 });
 
 describe("roomTenant", () => {
-  it("namespaces every Room under room:<slug> — never the dungeon's tenant", () => {
+  it("namespaces every Room under room:<slug>", () => {
     expect(roomTenant("Northwind Robotics")).toBe("room:northwind-robotics");
     expect(roomTenant("acme_2026")).toBe("room:acme_2026");
     expect(roomTenant("  Weird / Name!! ")).toBe("room:weird-name");
-  });
-
-  it("is stable and collision-free against the dungeon tenant", () => {
-    expect(roomTenant("dungeon-player")).toBe("room:dungeon-player");
-    expect(roomTenant("dungeon-player")).not.toBe("dungeon-player");
   });
 
   it("falls back to a safe slug for empty input", () => {

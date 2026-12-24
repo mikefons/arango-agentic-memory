@@ -97,5 +97,4 @@ Neither helper throws. `prime` returns an empty briefing on a fault or after
   instance. Earlier turns are not re-read, so an adapter built per request does not re-send
   them. A result no later call sees (the turn stopped at its step limit) is not recorded,
   and `prev_step_key` links cross turns only when one adapter instance is reused.
-- Reference app: [`examples/dungeon`](../../examples/dungeon) (and the minimal
-  `examples/vercel-agent`).
+- Reference app: [`examples/vercel-agent`](../../examples/vercel-agent).

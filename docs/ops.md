@@ -8,9 +8,10 @@ service + ArangoDB). See [`api.md`](api.md) for the request contract and
 
 ## Run targets
 
-- **Local dev** — `examples/dungeon/docker-compose.yml` brings up ArangoDB
-  Enterprise (eval mode, no license) + the core:
+- **Local dev** — the root `docker-compose.yml` brings up ArangoDB Enterprise (eval mode
+  without a license key) + the core:
   ```bash
+  cp -n .env.example .env     # keeps an existing .env
   docker compose up --build      # arango :8529, core :8080
   ```
   The core image is `core/Dockerfile` (uv-based). Rebuild it (`--build`) whenever

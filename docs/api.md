@@ -73,8 +73,8 @@ Static **bearer API keys**, configured on the core via `API_KEYS` (a JSON map
     the tenant: an agent-bound key needs **`consolidate`** scope (`403` otherwise).
   - Entities are shared between agents, and their names and summaries can draw on several
     agents' memories, including the ones `retrieve` and `prime` attach to allowed hits.
-- Clients pass it through: Vercel adapter `arangoMemory({ apiKey })`, the dungeon
-  `CORE_API_KEY`, the MCP server `ARANGO_MEMORY_API_KEY`.
+- Clients pass it through: Vercel adapter `arangoMemory({ apiKey })`, the
+  Due-Diligence Room `CORE_API_KEY`, the MCP server `ARANGO_MEMORY_API_KEY`.
 
 **OIDC / JWT.** Setting `OIDC_ISSUER` on the core *also* accepts a signed bearer **JWT**
 from an external IdP (verified against its JWKS; `tenant_id`/scope come from configurable
