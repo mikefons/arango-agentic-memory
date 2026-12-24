@@ -22,7 +22,7 @@ from arango.database import StandardDatabase
 
 from ..config import settings
 from ..ingest.conflicts import retry_on_conflict
-from ..ingest.entities import name_key
+from ..ingest.entities import name_key, relation_edge
 from ..ingest.extract import DEFAULT_RELATION
 from ..models import utcnow_iso
 
@@ -266,9 +266,12 @@ def _move_relations(
         other = pointers.get(other, other)  # it may be a merged short name too
         if other in (short, target):
             continue  # the two names of one entity: no relation to keep
-        lo, hi = sorted((target, other))
-        key = f"{lo}__{hi}"
-        doc = {**edge, "_key": key, "_from": f"entities/{lo}", "_to": f"entities/{hi}"}
+        # a pair's shared edge stays undirected, even relabelled by an ontology approval
+        directed = edge["_key"] != f"{ends[0]}__{ends[1]}"
+        source, dest = (target, other) if ends[0] == short else (other, target)
+        key, start, end = relation_edge(
+            source, dest, edge["relationship"] if directed else DEFAULT_RELATION)
+        doc = {**edge, "_key": key, "_from": f"entities/{start}", "_to": f"entities/{end}"}
         # an edge written again later under the old key is new evidence, not a repeat
         token = f"{edge['_key']}@{edge.get('ingestion_time')}"
         _query(db, _JOIN_RELATION, key=key, doc=doc, token=token, untyped=DEFAULT_RELATION,

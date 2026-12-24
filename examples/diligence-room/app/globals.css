@@ -457,6 +457,16 @@ body {
   opacity: 0;
 }
 
+.ev-relation {
+  position: absolute;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(14, 19, 27, 0.88);
+  color: #b8c4d6;
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+}
 .ev-legend {
   position: absolute;
   left: 1rem;

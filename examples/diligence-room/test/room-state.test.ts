@@ -94,4 +94,20 @@ describe("golden graph fixture", () => {
     expect(view.communities).toBeGreaterThanOrEqual(2); // related-party clustering present
     expect(view.nodes.some((n) => n.belief > 0.7)).toBe(true);
   });
+
+  it("states the related-party chain and the lawsuit as typed relationships", () => {
+    const view = toGraphView(GOLDEN_GRAPH, { limit: 40 });
+    const name = new Map(view.nodes.map((n) => [n.id, n.name]));
+    const facts = view.edges.map((e) => `${name.get(e.source)} ${e.relationship} ${name.get(e.target)}`);
+    expect(facts).toEqual(
+      expect.arrayContaining([
+        "Marcus Cole officer_of Northwind Robotics",
+        "Marcus Cole partner_at Ridgeline Ventures",
+        "Ridgeline Ventures owns Orion Retail",
+        "Orion Retail customer_of Northwind Robotics",
+        "Vertex Foods customer_of Northwind Robotics",
+        "Vertex Foods sued Northwind Robotics",
+      ]),
+    );
+  });
 });

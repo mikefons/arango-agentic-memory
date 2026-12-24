@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -133,11 +133,12 @@ class Settings(BaseSettings):
     spacy_model: str = "en_core_web_sm"
     gliner_model: str = "urchade/gliner_mediumv2.1"
     # Candidate entity labels GLiNER scores against, and the relation labels
-    # GLiREL/Haiku may emit (coerced into the §5 enum at write time).
+    # GLiREL/Haiku may emit. The four base relation types are stored as one undirected edge per
+    # entity pair; any other named here is stored directed, one edge per type.
     gliner_entity_labels: tuple[str, ...] = (
         "Person", "Organization", "Location", "Event", "Object", "Concept",
     )
-    relation_labels: tuple[str, ...] = (
+    relation_labels: tuple[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")], ...] = (
         "caused_by", "occurred_during", "subtopic_of", "associated_with",
     )
     # LayeredExtractor escalates to the Haiku tier only when the cheaper tiers

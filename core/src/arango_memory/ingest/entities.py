@@ -23,7 +23,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import partial
@@ -42,6 +42,8 @@ from ..telemetry import StageTimer, metrics
 from ..telemetry.logging import logger
 from .conflicts import retry_on_conflict
 from .extract import (
+    DEFAULT_RELATION,
+    RELATION_LABELS,
     ExtractedEntity,
     ExtractedRelation,
     Extractor,
@@ -197,6 +199,37 @@ def name_key(name: str) -> str:
 def _entity_key(tenant_id: str, name: str) -> str:
     raw = f"{tenant_id}\x1f{name_key(name)}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
+def relation_edge(source: str, target: str, relationship: str) -> tuple[str, str, str]:
+    """(edge key, from, to) of a relation between two entity keys. A base type shares the pair's
+    one undirected edge. Any other type has a direction and an edge of its own, so a customer
+    that sues its supplier keeps both facts."""
+    if relationship in RELATION_LABELS:
+        lo, hi = sorted((source, target))
+        return f"{lo}__{hi}", lo, hi
+    slug = re.sub(r"[^A-Za-z0-9_]+", "_", relationship)[:64]
+    return f"{source}__{target}__{slug}", source, target
+
+
+def _memory_relations(
+    typed: Iterable[tuple[str | None, str | None, str]],
+    cooccurring: Iterable[tuple[str | None, str | None]],
+) -> dict[str, tuple[str, str, str]]:
+    """One memory's relations between entity keys, as edge key → (from, to, relationship). Two
+    entities that only appear together get the generic one."""
+    edges: dict[str, tuple[str, str, str]] = {}
+    related: set[frozenset[str]] = set()
+    for a, b, relationship in typed:
+        if a and b and a != b:
+            key, start, end = relation_edge(a, b, relationship)
+            edges[key] = (start, end, relationship)
+            related.add(frozenset((a, b)))
+    for a, b in cooccurring:
+        if a and b and a != b and frozenset((a, b)) not in related:
+            key, start, end = relation_edge(a, b, DEFAULT_RELATION)
+            edges[key] = (start, end, DEFAULT_RELATION)
+    return edges
 
 
 def _by_name(pool: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
@@ -583,30 +616,23 @@ def write_entities(
                 f"entities/{key}", f"episodes/{episode_key}", tenant_id,
             )
 
-    # One relation per entity pair (typed relationship wins over co-occurrence),
-    # corroborated exactly once per episode so the count tracks independent episodes.
-    pairs: dict[tuple[str, str], str] = {}
+    # Typed relations win over co-occurrence, and each edge is corroborated exactly once per
+    # episode so the count tracks independent episodes.
     with timer.stage("relations"):
         typed_relations = list(extractor.extract_relations(content, extracted))
-    for relation in typed_relations:
-        ka, kb = key_by_name.get(relation.source), key_by_name.get(relation.target)
-        if not ka or not kb or ka == kb:
-            continue
-        lo, hi = sorted((ka, kb))
-        pairs[(lo, hi)] = relation.relationship
-    # IN-3: typed relations are already in `pairs`; bound the co-occurrence backfill so a dense
-    # turn can't flood the graph with low-signal edges (setdefault keeps typed relations).
-    for left, right in cooccurring_pairs(extracted, max_pairs=settings.graph_max_pairs_per_turn):
-        ka = key_by_entity[(left.name, left.label)]
-        kb = key_by_entity[(right.name, right.label)]
-        if ka == kb:
-            continue
-        lo, hi = sorted((ka, kb))
-        pairs.setdefault((lo, hi), "associated_with")  # don't downgrade a typed relation
+    # IN-3: the cap bounds the co-occurrence backfill, so a dense turn can't flood the graph
+    # with low-signal edges.
+    relations = _memory_relations(
+        ((key_by_name.get(r.source), key_by_name.get(r.target), r.relationship)
+         for r in typed_relations),
+        ((key_by_entity[(left.name, left.label)], key_by_entity[(right.name, right.label)])
+         for left, right in cooccurring_pairs(
+             extracted, max_pairs=settings.graph_max_pairs_per_turn)),
+    )
     with timer.stage("relate"):
-        for (lo, hi), relationship in pairs.items():
+        for edge_key, (start, end, relationship) in relations.items():
             _relate(
-                db, key=f"{lo}__{hi}", from_id=f"entities/{lo}", to_id=f"entities/{hi}",
+                db, key=edge_key, from_id=f"entities/{start}", to_id=f"entities/{end}",
                 tenant_id=tenant_id, relationship=relationship, rel=rel, base=base, now=now,
                 valid_time=explicit_vt,
             )
@@ -901,43 +927,35 @@ def write_entities_many(
                 f"{key}__{ekey}", f"entities/{key}", f"episodes/{ekey}", now, tenant_id))
             result[mkey].append(key)
     # 7. aggregate relates_to across the batch (typed wins; co-occurrence capped per memory).
-    pair_accum: dict[tuple[str, str], dict[str, Any]] = {}
+    edge_accum: dict[str, dict[str, Any]] = {}
     for mem, ents, rels, vt in per_mem:
-        mpairs: dict[tuple[str, str], str] = {}
-        for r in rels:
-            ka, kb = key_by_nk.get(name_key(r.source)), key_by_nk.get(name_key(r.target))
-            if not ka or not kb or ka == kb:
-                continue
-            lo, hi = sorted((ka, kb))
-            mpairs[(lo, hi)] = r.relationship
-        for left, right in cooccurring_pairs(ents, max_pairs=settings.graph_max_pairs_per_turn):
-            ka = key_by_nk.get(name_key(left.name))
-            kb = key_by_nk.get(name_key(right.name))
-            if not ka or not kb or ka == kb:
-                continue
-            lo, hi = sorted((ka, kb))
-            mpairs.setdefault((lo, hi), "associated_with")
-        for pair, relationship in mpairs.items():
-            pa = pair_accum.get(pair)
-            if pa is None:
-                pa = pair_accum[pair] = {"corr": 0, "rel_sum": 0.0, "vt": vt}
-            pa["corr"] += 1
-            pa["rel_sum"] += mem.source_reliability
-            pa["relationship"] = relationship  # last assertion wins (mirrors the sequential path)
+        relations = _memory_relations(
+            ((key_by_nk.get(name_key(r.source)), key_by_nk.get(name_key(r.target)),
+              r.relationship) for r in rels),
+            ((key_by_nk.get(name_key(left.name)), key_by_nk.get(name_key(right.name)))
+             for left, right in cooccurring_pairs(
+                 ents, max_pairs=settings.graph_max_pairs_per_turn)),
+        )
+        for edge_key, (start, end, relationship) in relations.items():
+            acc = edge_accum.setdefault(
+                edge_key, {"from": start, "to": end, "corr": 0, "rel_sum": 0.0, "vt": vt})
+            acc["corr"] += 1
+            acc["rel_sum"] += mem.source_reliability
+            acc["relationship"] = relationship  # last assertion wins (as in the sequential path)
     rel_rows: list[dict[str, Any]] = []
-    for (lo, hi), pa in pair_accum.items():
-        vt = pa["vt"]
+    for edge_key, acc in edge_accum.items():
+        vt = acc["vt"]
         doc = {
-            "_key": f"{lo}__{hi}", "_from": f"entities/{lo}", "_to": f"entities/{hi}",
-            "tenant_id": tenant_id, "relationship": pa["relationship"],
-            "corroboration": pa["corr"],
-            "reliability_sum": pa["rel_sum"], "belief": 1 - (1 - base) ** pa["rel_sum"],
+            "_key": edge_key, "_from": f"entities/{acc['from']}", "_to": f"entities/{acc['to']}",
+            "tenant_id": tenant_id, "relationship": acc["relationship"],
+            "corroboration": acc["corr"],
+            "reliability_sum": acc["rel_sum"], "belief": 1 - (1 - base) ** acc["rel_sum"],
             "ingestion_time": now, "valid_time": vt or now,
             "valid_time_explicit": vt is not None, "invalid_at": None,
             "weight": settings.weight_ewa_alpha, "last_seen": now,
         }
-        rel_rows.append({"key": f"{lo}__{hi}", "doc": doc, "corr": pa["corr"],
-                         "rel_sum": pa["rel_sum"], "relationship": pa["relationship"]})
+        rel_rows.append({"key": edge_key, "doc": doc, "corr": acc["corr"],
+                         "rel_sum": acc["rel_sum"], "relationship": acc["relationship"]})
 
     # 8. write all three kinds of edge.
     edge_bind: dict[str, Any] = {
