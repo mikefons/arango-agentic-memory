@@ -33,7 +33,9 @@ const SYSTEM =
   "You are a due-diligence analyst extracting verifiable claims from a source document. " +
   "Return only claims the document actually asserts — do not infer, speculate, or add outside " +
   "knowledge. Keep each claim atomic: one subject, one predicate, one value. Use the exact " +
-  "figures and names from the text. Be selective: surface only the most material claims a " +
+  "figures and names from the text, but always write a company's or person's full name, even where " +
+  "the text shortens it ('Northwind Robotics', not 'Northwind'; 'Orion Retail', not 'Orion'), and " +
+  "state who is related to whom ('CFO of Northwind Robotics', not 'CFO'). Be selective: surface only the most material claims a " +
   "partner must know — specific figures, dates, named parties, and anything that could change " +
   "the investment decision. Skip boilerplate and restatements.";
 

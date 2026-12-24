@@ -231,7 +231,8 @@ _meta             Single doc. schema_version for migration runner.
 ```
 produced_by    entity/memory/step → episode (provenance)
 mentions       memory → entity
-relates_to     entity ↔ entity (caused_by | occurred_during | subtopic_of | associated_with)
+relates_to     entity ↔ entity (caused_by | occurred_during | subtopic_of | associated_with),
+               or entity → entity for a type added in RELATION_LABELS (directed, an edge per type)
 Supersedes     entity → entity (contradiction resolution, new→old)
 TOUCHED        step → memory (reasoning trace → triggering message)
 TRANSITION     step → step (procedural workflow sequencing)

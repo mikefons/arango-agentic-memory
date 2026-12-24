@@ -32,16 +32,17 @@ from ..telemetry.logging import logger
 
 _CAP_SPAN = re.compile(r"\b[A-Z][a-zA-Z0-9]*(?:\s+[A-Z][a-zA-Z0-9]*)*\b")
 
-# The §5 typed-relation enum. GLiREL/Haiku labels are coerced into this set; an
-# unrecognized label degrades to the generic `associated_with`.
+# The §5 base relation types, stored as one undirected edge per entity pair. A deployment can
+# name more (`RELATION_LABELS` in the environment); those are stored directed, one edge per type
+# (`entities.relation_edge`).
 RELATION_LABELS = ("caused_by", "occurred_during", "subtopic_of", "associated_with")
 DEFAULT_RELATION = "associated_with"
 
 
-def coerce_relation(label: str) -> str:
-    """Map a raw relation label to the §5 enum (generic fallback otherwise)."""
+def coerce_relation(label: str, allowed: Sequence[str] = RELATION_LABELS) -> str:
+    """Map a raw relation label to one of `allowed` (generic fallback otherwise)."""
     norm = label.strip().lower().replace(" ", "_").replace("-", "_")
-    return norm if norm in RELATION_LABELS else DEFAULT_RELATION
+    return norm if norm in allowed else DEFAULT_RELATION
 
 # Map spaCy entity labels → our §5 label set.
 _SPACY_LABELS = {
@@ -144,7 +145,7 @@ class ExtractedEntity:
 class ExtractedRelation:
     source: str  # entity name
     target: str  # entity name
-    relationship: str  # one of RELATION_LABELS
+    relationship: str  # a base type, or a configured one read source → target
 
 
 @runtime_checkable
@@ -268,7 +269,7 @@ class GlinerExtractor:
     ) -> list[ExtractedRelation]:
         names = [e.name for e in entities]
         return [
-            ExtractedRelation(src, tgt, coerce_relation(rel))
+            ExtractedRelation(src, tgt, coerce_relation(rel, self.relation_labels))
             for src, tgt, rel in self._relation_fn(text, names, self.relation_labels)
             if src != tgt
         ]
@@ -280,6 +281,11 @@ _HAIKU_SYSTEM = (
     '"relations": [{{"source": str, "target": str, "relationship": str}}]}}. '
     "Use these entity labels: {labels}. Use these relationship labels: {relations}. "
     "Names in relations must match extracted entity names. No prose, no code fences."
+)
+# Added only when the deployment names its own types: the base ones are stored undirected.
+_HAIKU_DIRECTION = (
+    ' Read each relation as source, relationship, target: "A owns B" has source A and target B. '
+    "Use the most specific relationship label that the text supports."
 )
 
 
@@ -326,6 +332,8 @@ class HaikuExtractor:
         system = _HAIKU_SYSTEM.format(
             labels=", ".join(self.entity_labels), relations=", ".join(self.relation_labels)
         )
+        if not set(self.relation_labels) <= set(RELATION_LABELS):
+            system += _HAIKU_DIRECTION
         raw = self._generator().complete(text, system=system, max_tokens=self.max_tokens)
         data = _parse_json_object(raw)
         if getattr(raw, "truncated", False):
@@ -357,9 +365,8 @@ class HaikuExtractor:
             if isinstance(r, dict) and r.get("source") and r.get("target"):
                 src, tgt = str(r["source"]), str(r["target"])
                 if src != tgt:
-                    out.append(
-                        ExtractedRelation(src, tgt, coerce_relation(str(r.get("relationship", ""))))
-                    )
+                    label = coerce_relation(str(r.get("relationship", "")), self.relation_labels)
+                    out.append(ExtractedRelation(src, tgt, label))
         return out
 
 

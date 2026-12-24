@@ -3,8 +3,8 @@
  *
  * The red-team's disputes are prose ("Northwind ARR", winner "$5.2M (audited)", loser
  * "$8.0M (deck)"). The evidence graph is entities. The canned graph names the disputed values
- * ("Deck ARR", "$5.2M ARR"), but a live core on spaCy extracts only companies, people and places,
- * never amounts. So a node matches on the dispute's subject and values, or, if it is a named
+ * ("$8.0M", "$5.2M"), but a live core may not: on spaCy it extracts only companies, people and
+ * places, never amounts. So a node matches on the dispute's subject and values, or, if it is a named
  * party, on that name appearing in the summary ("Court record shows Vertex's $1.4M suit").
  */
 

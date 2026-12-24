@@ -4,7 +4,7 @@ import { toGraphView, type GraphViewNode } from "../lib/room-state";
 import { GOLDEN_DISPUTES, GOLDEN_GRAPH } from "../lib/fixtures/golden/run";
 import type { Dispute } from "../lib/agents/redteam";
 
-const view = toGraphView(GOLDEN_GRAPH, { limit: 24 });
+const view = toGraphView(GOLDEN_GRAPH, { limit: 34 });
 const nameOf = (ids: Set<string>) => view.nodes.filter((n) => ids.has(n.id)).map((n) => n.name);
 
 describe("terms", () => {
@@ -43,17 +43,14 @@ describe("disputeNodeIds — golden disputes", () => {
   it("lights the ARR cluster for the ARR temporal drift", () => {
     const arr = GOLDEN_DISPUTES.find((d) => d.subject === "Northwind ARR")!;
     const names = nameOf(disputeNodeIds(arr, view.nodes));
-    expect(names).toContain("Northwind ARR");
-    expect(names).toContain("Deck ARR");
-    expect(names).toContain("Audited ARR");
+    expect(names).toEqual(expect.arrayContaining(["ARR", "$8.0M", "$5.2M"]));
   });
 
   it("does not bleed the navigation dispute onto the ARR nodes", () => {
     const nav = GOLDEN_DISPUTES.find((d) => d.subject === "Navigation technology")!;
     const names = nameOf(disputeNodeIds(nav, view.nodes));
-    expect(names).toContain("Northwind navigation");
-    expect(names).not.toContain("Deck ARR");
-    expect(names).not.toContain("Audited ARR");
+    expect(names).toContain("Northwind Robotics navigation stack");
+    expect(names).not.toContain("ARR");
   });
 
   it("every golden dispute matches at least one visible node", () => {

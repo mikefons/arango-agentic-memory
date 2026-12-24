@@ -3,8 +3,8 @@
  * replay when running canned (no key / stage safety), and the oracle the golden-run test
  * (DR-5a) checks a live run against.
  *
- * The graph is a real snapshot captured from the core (belief, salience, communities — incl.
- * the related-party cluster). The steps/disputes/memo are the *ideal* outputs, authored from
+ * The graph is a real snapshot captured from the core, on the README's extraction settings, after
+ * storing 19 claims written from the data room (typed relationships, belief, salience, communities). The steps/disputes/memo are the *ideal* outputs, authored from
  * the planted-defect oracle so the reference is exactly right, not a stochastic sample.
  */
 
@@ -22,7 +22,7 @@ export const GOLDEN_STEPS: CampaignStep[] = [
   { name: "specialist:technical", status: "ok", detail: "2 claim(s)" },
   { name: "specialist:market", status: "ok", detail: "2 claim(s)" },
   { name: "flush:specialists", status: "ok" },
-  { name: "consolidate", status: "ok", detail: "salience + 3 communities" },
+  { name: "consolidate", status: "ok", detail: "salience + 5 communities" },
   { name: "redteam", status: "ok", detail: "6 dispute(s)" },
   { name: "flush:redteam", status: "ok" },
   { name: "synthesis", status: "ok", detail: "6 finding(s) → pass" },

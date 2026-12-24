@@ -57,11 +57,21 @@ core's `.env`:
 
 ```bash
 EMBEDDING_PROVIDER=openai         # with OPENAI_API_KEY: search by meaning
-EXTRACTION_PROVIDER=spacy         # real companies and people in the graph (included in the image)
+GENERATION_PROVIDER=anthropic     # with ANTHROPIC_API_KEY: the model behind the extractor
+EXTRACTION_PROVIDER=haiku         # entities and typed relationships, one short call per claim
+GLINER_ENTITY_LABELS=["Person","Organization","Technology","Metric","Contract","Lawsuit"]
+RELATION_LABELS=["owns","shareholder_of","founder_of","officer_of","partner_at","related_party_of","customer_of","contracted_with","party_to","sued","filed_in","audited","competes_with","uses","derived_from","has_metric","associated_with"]
 WRITE_QUEUE_BACKEND=arango        # queued claims survive a core restart
 WRITE_BATCH_SIZE=64               # commit claims in batches, so the flush steps drain in time
 WRITE_WORKER_CONCURRENCY=4        # one per specialist
 ```
+
+The two label lists are this data room's vocabulary (`GLINER_ENTITY_LABELS` applies to Haiku too).
+They let the graph say that Marcus Cole is a `partner_at` Ridgeline Ventures, which `owns` Orion
+Retail, a `customer_of` Northwind. Without them the core knows only four generic relationships.
+`EXTRACTION_PROVIDER=spacy` needs no key, but finds only names and draws every link unlabelled.
+These settings apply to the whole core, so give the demo its own if other apps share it, and reset
+the room after changing them.
 
 Change the embedding provider before the first run: stored memories keep the vectors they were
 written with ([ops.md](../../docs/ops.md) covers migrating them).
@@ -102,8 +112,8 @@ that should stay at moderate belief (not raised as a hard dispute):
 7. **Stale footprint** — "12 distribution centers" is old and uncorroborated. *(belief stays moderate — not a dispute)*
 
 Hover a contradiction in the feed to light up the entities it touches in the evidence graph. On
-a live run those are the companies and people it names, because spaCy doesn't extract amounts;
-one that names none leaves the graph as it is. Open the memo to see each finding's **evidence
+a live run those are the parties and metrics it names; one that names none leaves the graph as it
+is. An arrow is a typed relationship, and a plain line means two entities appeared in one claim. Open the memo to see each finding's **evidence
 chain** back to the source that grounds it.
 
 ## Reliability — the golden run

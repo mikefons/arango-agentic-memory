@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Background,
   Controls,
+  MarkerType,
   MiniMap,
   ReactFlow,
   ReactFlowProvider,
@@ -11,12 +12,12 @@ import {
   useNodesInitialized,
   useNodesState,
   useReactFlow,
-  type Edge,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import ELK from "elkjs/lib/elk.bundled.js";
+import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js";
+import { RelationEdge, type RelationFlowEdge } from "./RelationEdge";
 import { EvidenceNode, type EvidenceFlowNode } from "./EvidenceNode";
-import { NODE_HEIGHT, communityHue, nodeWidth } from "@/lib/graph-viz";
+import { NODE_HEIGHT, communityHue, drawnEdges, nodeWidth } from "@/lib/graph-viz";
 import { highlightIds } from "@/lib/dispute-map";
 import type { Dispute } from "@/lib/agents/redteam";
 import type { GraphView, GraphViewNode } from "@/lib/room-state";
@@ -27,24 +28,27 @@ function edgeOpacity(belief: number): number {
 }
 
 const nodeTypes = { evidence: EvidenceNode };
+const edgeTypes = { relation: RelationEdge };
 const elk = new ELK();
 
 const ELK_OPTS = {
   // Stress gives a compact, evenly-spread layout for knowledge graphs (force sprawls).
   "elk.algorithm": "org.eclipse.elk.stress",
-  "org.eclipse.elk.stress.desiredEdgeLength": "150",
-  "elk.spacing.nodeNode": "40",
+  "org.eclipse.elk.stress.desiredEdgeLength": "190",
 };
+// Stress places points, not boxes, so a second pass moves the boxes that overlap apart.
+const ELK_SPREAD = { "elk.algorithm": "org.eclipse.elk.sporeOverlap", "elk.spacing.nodeNode": "36" };
 
 async function layout(view: GraphView): Promise<Record<string, { x: number; y: number }>> {
   if (view.nodes.length === 0) return {};
-  const g = {
+  const g: ElkNode = {
     id: "root",
     layoutOptions: ELK_OPTS,
     children: view.nodes.map((n) => ({ id: n.id, width: nodeWidth(n.salience), height: NODE_HEIGHT })),
-    edges: view.edges.map((e, i) => ({ id: `e${i}`, sources: [e.source], targets: [e.target] })),
+    edges: drawnEdges(view.edges).map((e, i) => ({ id: `e${i}`, sources: [e.source], targets: [e.target] })),
   };
-  const res = await elk.layout(g);
+  const placed = await elk.layout(g);
+  const res = await elk.layout({ ...placed, layoutOptions: ELK_SPREAD, edges: [] });
   const pos: Record<string, { x: number; y: number }> = {};
   for (const c of res.children ?? []) pos[c.id] = { x: c.x ?? 0, y: c.y ?? 0 };
   return pos;
@@ -62,7 +66,7 @@ function Inner({
   activeDispute?: Dispute | null;
 }) {
   const [nodes, setNodes, onNodesChange] = useNodesState<EvidenceFlowNode>([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<RelationFlowEdge>([]);
   const [view, setView] = useState<GraphView | null>(null);
   const rf = useReactFlow();
   const initialized = useNodesInitialized();
@@ -76,7 +80,7 @@ function Inner({
 
   const load = useCallback(async () => {
     const qs = canned ? "canned=1" : `roomId=${encodeURIComponent(roomId ?? "")}`;
-    const res = await fetch(`/api/room/graph?${qs}&limit=24`, { cache: "no-store" });
+    const res = await fetch(`/api/room/graph?${qs}&limit=34`, { cache: "no-store" });
     setView((await res.json()) as GraphView);
   }, [roomId, canned]);
 
@@ -98,13 +102,18 @@ function Inner({
         })),
       );
       setEdges(
-        view.edges.map((e, i) => ({
+        drawnEdges(view.edges).map((e, i) => ({
           id: `e${i}`,
           source: e.source,
           target: e.target,
-          animated: false,
-          data: { belief: e.belief },
-          style: { stroke: "#3a4453", strokeWidth: 1, opacity: edgeOpacity(e.belief) },
+          type: "relation",
+          data: { belief: e.belief, label: e.label },
+          markerEnd: e.directed ? { type: MarkerType.ArrowClosed, color: "#7f90a8" } : undefined,
+          style: {
+            stroke: e.label ? "#7f90a8" : "#3a4453",
+            strokeWidth: e.label ? 1.4 : 1,
+            opacity: edgeOpacity(e.belief),
+          },
         })),
       );
     });
@@ -124,9 +133,13 @@ function Inner({
     );
     setEdges((eds) =>
       eds.map((e) => {
-        const belief = (e.data as { belief?: number })?.belief ?? 0;
+        const belief = e.data?.belief ?? 0;
         const lit = ids ? ids.has(e.source) && ids.has(e.target) : true;
-        return { ...e, style: { ...e.style, opacity: ids ? (lit ? 0.95 : 0.05) : edgeOpacity(belief) } };
+        return {
+          ...e,
+          data: { ...e.data, belief, faded: !lit },
+          style: { ...e.style, opacity: ids ? (lit ? 0.95 : 0.05) : edgeOpacity(belief) },
+        };
       }),
     );
   }, [activeDispute, view, setNodes, setEdges]);
@@ -138,6 +151,7 @@ function Inner({
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
       nodeTypes={nodeTypes}
+      edgeTypes={edgeTypes}
       fitView
       minZoom={0.2}
       proOptions={{ hideAttribution: true }}
@@ -169,6 +183,7 @@ export function EvidenceGraph({
       { k: "size", label: "size = salience (centrality)" },
       { k: "hue", label: "hue = community (related parties)" },
       { k: "meter", label: "bar = belief (corroboration)" },
+      { k: "edge", label: "arrow = typed relationship" },
     ],
     [],
   );

@@ -12,6 +12,18 @@ repository.
 
 ## [Unreleased]
 
+### Added
+
+- **Relationship types of your own.** Types added to `RELATION_LABELS` (`owns`, `customer_of`, `sued`)
+  are stored with a direction and one edge per type, so a customer that also sues its supplier keeps
+  both facts. They need the `haiku` or `gliner` extractor. The four default types are stored as before.
+
+### Changed
+
+- **Due-Diligence Room:** the evidence graph names its relationships and shows which way they run. The
+  README's core settings now use the `haiku` extractor with a vocabulary for the data room, and the
+  canned graph was captured again with them.
+
 ## [0.12.2] — 2026-12-22
 
 ### Fixed
