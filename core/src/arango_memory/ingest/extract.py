@@ -513,6 +513,8 @@ def _load_gliner(model: str) -> Any:  # pragma: no cover - needs the extra + tor
 
 # GLiREL's own word splitter, so punctuation is not glued to a name ("Acme." is two tokens).
 _GLIREL_TOKEN = re.compile(r"\w+(?:[-_]\w+)*|\S")
+# GLiREL scores every pair. Unrelated names score under 0.3, stated relations mostly over 0.5.
+_GLIREL_THRESHOLD = 0.5
 
 
 def _glirel_spans(
@@ -554,7 +556,9 @@ def _load_glirel() -> RelationFn:
         if len(spans) < 2:
             return []
         ner = [[start, end, "ENTITY", name] for (start, end), name in spans.items()]
-        results = model.predict_relations(tokens, labels, threshold=0.0, ner=ner, top_k=1)
+        results = model.predict_relations(
+            tokens, labels, threshold=_GLIREL_THRESHOLD, ner=ner, top_k=1
+        )
         # Positions come back with an exclusive end.
         return [
             (

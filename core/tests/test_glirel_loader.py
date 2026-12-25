@@ -28,6 +28,7 @@ REPO = "jackboyla/glirel-large-v0"
 
 class _FakeGLiREL:
     max_len = 512
+    score = 0.9
     calls: list[dict[str, Any]] = []
 
     def __init__(self) -> None:
@@ -57,11 +58,11 @@ class _FakeGLiREL:
                 "head_text": tokens[h[0] : h[1] + 1],
                 "tail_text": tokens[t[0] : t[1] + 1],
                 "label": labels[0],
-                "score": 0.9,
+                "score": self.score,
             }
             for h in ner
             for t in ner
-            if h[0] < t[0]
+            if h[0] < t[0] and self.score > threshold
         ]
 
 
@@ -109,6 +110,14 @@ def test_glirel_skips_names_past_the_model_limit(
     assert len(fake_glirel.calls[0]["tokens"]) == 5
 
 
+def test_glirel_drops_low_scoring_relations(
+    fake_glirel: type[_FakeGLiREL], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fake_glirel, "score", 0.29)
+    relate = _load_glirel()
+    assert relate("Alice met Bob", ["Alice", "Bob"], ["caused_by"]) == []
+
+
 def test_glirel_spans_match_whole_tokens() -> None:
     _, spans = _glirel_spans("Article 5: Art's (Acme) deal", ["Art", "Acme", "Gone", ""], 512)
     assert spans == {(3, 3): "Art", (7, 7): "Acme"}
@@ -122,6 +131,8 @@ def test_real_glirel_loads_and_predicts_offline(
     import torch
     from transformers import DebertaV2Config, DebertaV2Model
 
+    # Random weights score every pair near 0.5; keep them all.
+    monkeypatch.setattr("arango_memory.ingest.extract._GLIREL_THRESHOLD", 0.0)
     monkeypatch.chdir(tmp_path)  # REPO resolves to a folder here, so nothing is fetched
     encoder, repo = tmp_path / "encoder", tmp_path / REPO
     encoder.mkdir()
