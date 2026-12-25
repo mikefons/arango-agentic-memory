@@ -537,6 +537,7 @@ def _glirel_spans(
 def _load_glirel() -> RelationFn:
     try:
         from glirel import GLiREL
+        from huggingface_hub import snapshot_download
     except ImportError as exc:
         raise RuntimeError("GLiREL relations need the 'extraction' extra (glirel).") from exc
 
@@ -549,7 +550,12 @@ def _load_glirel() -> RelationFn:
                 **{"proxies": None, "resume_download": None, **kwargs}
             )
 
-    model = _GLiREL.from_pretrained("jackboyla/glirel-large-v0")
+    # Loaded from its folder: given the repo name, huggingface-hub looks online for a `config.json`
+    # the repo doesn't have, so a cached model would not load with HF_HUB_OFFLINE=1.
+    folder = snapshot_download(
+        "jackboyla/glirel-large-v0", allow_patterns=["glirel_config.json", "pytorch_model.bin"]
+    )
+    model = _GLiREL.from_pretrained(folder)
 
     def _fn(text: str, names: list[str], labels: list[str]) -> list[tuple[str, str, str]]:
         tokens, spans = _glirel_spans(text, names, model.config.max_len)

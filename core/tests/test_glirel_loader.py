@@ -24,6 +24,7 @@ from arango_memory.ingest.extract import (
 )
 
 REPO = "jackboyla/glirel-large-v0"
+FOLDER = "/cache/glirel"
 
 
 class _FakeGLiREL:
@@ -44,7 +45,7 @@ class _FakeGLiREL:
     def _from_pretrained(
         cls, *, model_id: str, proxies: Any, resume_download: Any, token: Any
     ) -> Any:
-        assert model_id == REPO
+        assert model_id == FOLDER  # the repo name would need the network
         return cls()
 
     def predict_relations(
@@ -71,6 +72,9 @@ def fake_glirel(monkeypatch: pytest.MonkeyPatch) -> type[_FakeGLiREL]:
     module = ModuleType("glirel")
     module.GLiREL = _FakeGLiREL  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "glirel", module)
+    hub = ModuleType("huggingface_hub")
+    hub.snapshot_download = lambda repo, **_: {REPO: FOLDER}[repo]  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
     monkeypatch.setattr(_FakeGLiREL, "calls", [])
     return _FakeGLiREL
 
@@ -133,10 +137,10 @@ def test_real_glirel_loads_and_predicts_offline(
 
     # Random weights score every pair near 0.5; keep them all.
     monkeypatch.setattr("arango_memory.ingest.extract._GLIREL_THRESHOLD", 0.0)
-    monkeypatch.chdir(tmp_path)  # REPO resolves to a folder here, so nothing is fetched
-    encoder, repo = tmp_path / "encoder", tmp_path / REPO
+    encoder, repo = tmp_path / "encoder", tmp_path / "glirel"
     encoder.mkdir()
-    repo.mkdir(parents=True)
+    repo.mkdir()
+    monkeypatch.setattr("huggingface_hub.snapshot_download", lambda *_, **__: str(repo))
     text = "Alice Smith founded Acme Corp."
     corpus = tmp_path / "corpus.txt"
     corpus.write_text(f"{text} caused_by associated_with\n" * 20)
