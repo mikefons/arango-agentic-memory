@@ -26,6 +26,10 @@ repository.
 
 ### Fixed
 
+- **`EXTRACTION_PROVIDER=gliner` and `layered` start again** after a clean install of the `extraction`
+  extra. It now installs `protobuf` and `loguru`, which the models need, and GLiREL loads with
+  `huggingface-hub` 1.0 and later. GLiREL is also given each entity's position in the text instead of its
+  bare name, which it rejected.
 - **Due-Diligence Room:** a live run re-opened from its link shows its own graph, not the canned one.
 - **Due-Diligence Room:** labels in the evidence graph no longer overlap each other or cover a box. The
   best supported relationships are placed first; hover a line to read one that did not fit.

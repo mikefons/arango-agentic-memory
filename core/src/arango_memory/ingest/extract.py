@@ -511,17 +511,59 @@ def _load_gliner(model: str) -> Any:  # pragma: no cover - needs the extra + tor
     return GLiNER.from_pretrained(model)
 
 
-def _load_glirel() -> RelationFn:  # pragma: no cover - needs the extra + torch
+# GLiREL's own word splitter, so punctuation is not glued to a name ("Acme." is two tokens).
+_GLIREL_TOKEN = re.compile(r"\w+(?:[-_]\w+)*|\S")
+
+
+def _glirel_spans(
+    text: str, names: Sequence[str], max_tokens: int
+) -> tuple[list[str], dict[tuple[int, int], str]]:
+    """The first `max_tokens` tokens of `text`, and the first mention of each name in them as
+    (first token, last token). A name that does not fall on token boundaries is left out."""
+    tokens = list(_GLIREL_TOKEN.finditer(text))[:max_tokens]
+    starts = {m.start(): i for i, m in enumerate(tokens)}
+    ends = {m.end(): i for i, m in enumerate(tokens)}
+    spans: dict[tuple[int, int], str] = {}
+    for name in dict.fromkeys(filter(None, names)):
+        for found in re.finditer(re.escape(name), text):
+            if found.start() in starts and found.end() in ends:
+                spans[(starts[found.start()], ends[found.end()])] = name
+                break
+    return [m.group() for m in tokens], spans
+
+
+def _load_glirel() -> RelationFn:
     try:
         from glirel import GLiREL
     except ImportError as exc:
         raise RuntimeError("GLiREL relations need the 'extraction' extra (glirel).") from exc
-    model = GLiREL.from_pretrained("jackboyla/glirel-large-v0")
+
+    class _GLiREL(GLiREL):  # type: ignore[misc]
+        # glirel 1.2.1 requires these two, and huggingface-hub 1.0+ drops them even when they are
+        # given to `from_pretrained`. Fixed upstream but not released (jackboyla/GLiREL#28).
+        @classmethod
+        def _from_pretrained(cls, **kwargs: Any) -> Any:
+            return super()._from_pretrained(
+                **{"proxies": None, "resume_download": None, **kwargs}
+            )
+
+    model = _GLiREL.from_pretrained("jackboyla/glirel-large-v0")
 
     def _fn(text: str, names: list[str], labels: list[str]) -> list[tuple[str, str, str]]:
-        tokens = text.split()
-        results = model.predict_relations(tokens, labels, threshold=0.0, ner=names, top_k=1)
-        return [(r["head_text"], r["tail_text"], r["label"]) for r in results]
+        tokens, spans = _glirel_spans(text, names, model.config.max_len)
+        if len(spans) < 2:
+            return []
+        ner = [[start, end, "ENTITY", name] for (start, end), name in spans.items()]
+        results = model.predict_relations(tokens, labels, threshold=0.0, ner=ner, top_k=1)
+        # Positions come back with an exclusive end.
+        return [
+            (
+                spans[(r["head_pos"][0], r["head_pos"][1] - 1)],
+                spans[(r["tail_pos"][0], r["tail_pos"][1] - 1)],
+                r["label"],
+            )
+            for r in results
+        ]
 
     return _fn
 
