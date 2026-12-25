@@ -17,7 +17,7 @@ import "@xyflow/react/dist/style.css";
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js";
 import { RelationEdge, type RelationFlowEdge } from "./RelationEdge";
 import { EvidenceNode, type EvidenceFlowNode } from "./EvidenceNode";
-import { NODE_HEIGHT, communityHue, drawnEdges, nodeWidth } from "@/lib/graph-viz";
+import { NODE_HEIGHT, communityHue, drawnEdges, nodeWidth, placeLabels, shortLabel } from "@/lib/graph-viz";
 import { highlightIds } from "@/lib/dispute-map";
 import type { Dispute } from "@/lib/agents/redteam";
 import type { GraphView, GraphViewNode } from "@/lib/room-state";
@@ -37,7 +37,7 @@ const ELK_OPTS = {
   "org.eclipse.elk.stress.desiredEdgeLength": "190",
 };
 // Stress places points, not boxes, so a second pass moves the boxes that overlap apart.
-const ELK_SPREAD = { "elk.algorithm": "org.eclipse.elk.sporeOverlap", "elk.spacing.nodeNode": "36" };
+const ELK_SPREAD = { "elk.algorithm": "org.eclipse.elk.sporeOverlap", "elk.spacing.nodeNode": "56" };
 
 async function layout(view: GraphView): Promise<Record<string, { x: number; y: number }>> {
   if (view.nodes.length === 0) return {};
@@ -111,11 +111,11 @@ function Inner({
           source: e.source,
           target: e.target,
           type: "relation",
-          data: { belief: e.belief, label: e.label },
+          data: { belief: e.belief, relations: e.relations },
           markerEnd: e.directed ? { type: MarkerType.ArrowClosed, color: "#7f90a8" } : undefined,
           style: {
-            stroke: e.label ? "#7f90a8" : "#3a4453",
-            strokeWidth: e.label ? 1.4 : 1,
+            stroke: e.relations.length ? "#7f90a8" : "#3a4453",
+            strokeWidth: e.relations.length ? 1.4 : 1,
             opacity: edgeOpacity(e.belief),
           },
         })),
@@ -137,21 +137,44 @@ function Inner({
     );
     setEdges((eds) =>
       eds.map((e) => {
-        const belief = e.data?.belief ?? 0;
+        const { belief = 0, relations = [] } = e.data ?? {};
         const lit = ids ? ids.has(e.source) && ids.has(e.target) : true;
         return {
           ...e,
-          data: { ...e.data, belief, faded: !lit },
+          data: { belief, relations, faded: !lit },
           style: { ...e.style, opacity: ids ? (lit ? 0.95 : 0.05) : edgeOpacity(belief) },
         };
       }),
     );
   }, [activeDispute, view, setNodes, setEdges]);
 
+  // Placed from the boxes' current positions, so labels stay clear when a box is dragged.
+  const labelledEdges = useMemo(() => {
+    const boxes = new Map(
+      nodes.map((n) => [
+        n.id,
+        {
+          ...n.position,
+          width: n.measured?.width ?? nodeWidth(n.data.node.salience),
+          height: n.measured?.height ?? NODE_HEIGHT,
+        },
+      ]),
+    );
+    const places = placeLabels(
+      edges.flatMap(({ id, source, target, data }) =>
+        data && data.relations.length > 0 && !data.faded
+          ? [{ id, source, target, text: shortLabel(data.relations), belief: data.belief }]
+          : [],
+      ),
+      boxes,
+    );
+    return edges.map((e) => (e.data ? { ...e, data: { ...e.data, labelAt: places.get(e.id) } } : e));
+  }, [nodes, edges]);
+
   return (
     <ReactFlow
       nodes={nodes}
-      edges={edges}
+      edges={labelledEdges}
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
       nodeTypes={nodeTypes}
