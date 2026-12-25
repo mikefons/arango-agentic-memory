@@ -27,6 +27,8 @@ repository.
 ### Fixed
 
 - **Due-Diligence Room:** a live run re-opened from its link shows its own graph, not the canned one.
+- **Due-Diligence Room:** labels in the evidence graph no longer overlap each other or cover a box. The
+  best supported relationships are placed first; hover a line to read one that did not fit.
 
 ## [0.12.2] — 2026-12-22
 

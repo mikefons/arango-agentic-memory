@@ -7,6 +7,8 @@ import {
   communityHue,
   drawnEdges,
   nodeWidth,
+  placeLabels,
+  shortLabel,
 } from "../lib/graph-viz";
 
 describe("communityHue", () => {
@@ -51,7 +53,7 @@ describe("drawnEdges", () => {
 
   it("draws one labelled arrow for the relations that run the same way", () => {
     expect(drawnEdges([edge("v", "n", "sued", 0.4), edge("v", "n", "customer_of", 0.7)])).toEqual([
-      { source: "v", target: "n", label: "customer of · sued", directed: true, belief: 0.7 },
+      { source: "v", target: "n", relations: ["customer of", "sued"], directed: true, belief: 0.7 },
     ]);
   });
 
@@ -61,32 +63,32 @@ describe("drawnEdges", () => {
 
   it("drops the generic relation of a pair that has a typed one, whichever way it is stored", () => {
     const lines = drawnEdges([edge("o", "r", "associated_with"), edge("r", "o", "owns")]);
-    expect(lines.map((l) => [l.source, l.target, l.label])).toEqual([["r", "o", "owns"]]);
+    expect(lines.map((l) => [l.source, l.target, l.relations])).toEqual([["r", "o", ["owns"]]]);
   });
 
   it("draws a type that holds both ways once, without an arrow", () => {
     expect(drawnEdges([edge("a", "b", "contracted_with"), edge("b", "a", "contracted_with")])).toEqual([
-      { source: "a", target: "b", label: "contracted with", directed: false, belief: 0.5 },
+      { source: "a", target: "b", relations: ["contracted with"], directed: false, belief: 0.5 },
     ]);
   });
 
   it("adds a both-ways type to the pair's arrow instead of a second line", () => {
     expect(drawnEdges([edge("n", "h", "contracted_with"), edge("h", "n", "customer_of")])).toEqual([
-      { source: "h", target: "n", label: "contracted with · customer of", directed: true, belief: 0.5 },
+      { source: "h", target: "n", relations: ["contracted with", "customer of"], directed: true, belief: 0.5 },
     ]);
   });
 
   it("leaves a metric unlabelled but keeps its arrow", () => {
     const [line] = drawnEdges([edge("n", "arr", "has_metric")]);
     expect(line).toMatchObject({ directed: true });
-    expect(line.label).toBeUndefined();
+    expect(line.relations).toEqual([]);
   });
 
   it("draws a base relation without a direction, and a generic one without a label", () => {
-    expect(drawnEdges([edge("a", "b", "caused_by")])[0]).toMatchObject({ label: "caused by", directed: false });
+    expect(drawnEdges([edge("a", "b", "caused_by")])[0]).toMatchObject({ relations: ["caused by"], directed: false });
     const [generic] = drawnEdges([edge("a", "b", "associated_with")]);
     expect(generic.directed).toBe(false);
-    expect(generic.label).toBeUndefined();
+    expect(generic.relations).toEqual([]);
   });
 });
 
@@ -98,5 +100,39 @@ describe("borderPoint", () => {
   });
   it("stays at the centre when the two share one", () => {
     expect(borderPoint(box, box)).toEqual({ x: 50, y: 20 });
+  });
+});
+
+describe("shortLabel", () => {
+  it("names two relations and counts the rest", () => {
+    expect(shortLabel(["sued"])).toBe("sued");
+    expect(shortLabel(["founder of", "officer of", "shareholder of"])).toBe("founder of · officer of +1");
+  });
+});
+
+describe("placeLabels", () => {
+  const box = (x: number, y: number) => ({ x, y, width: 100, height: 40 });
+  const line = (id: string, source: string, target: string, belief: number) => ({
+    id, source, target, belief, text: "customer of",
+  });
+
+  it("moves the weaker of two labels on the same line aside", () => {
+    const boxes = new Map([["a", box(0, 0)], ["b", box(500, 0)]]);
+    const places = placeLabels([line("weak", "b", "a", 0.4), line("strong", "a", "b", 0.9)], boxes);
+    expect(places.get("strong")).toBe(0.5);
+    expect(places.get("weak")).not.toBe(0.5);
+  });
+
+  it("leaves out the weaker label when there is room for one", () => {
+    const boxes = new Map([["a", box(0, 0)], ["b", box(200, 0)]]);
+    const places = placeLabels([line("weak", "b", "a", 0.4), line("strong", "a", "b", 0.9)], boxes);
+    expect([...places.keys()]).toEqual(["strong"]);
+  });
+
+  it("keeps labels off a box that stands on the line", () => {
+    const boxes = new Map([["a", box(0, 0)], ["b", box(600, 0)], ["between", box(300, 0)]]);
+    const at = placeLabels([line("l", "a", "b", 0.9)], boxes).get("l")!;
+    const centre = 100 + 500 * at;
+    expect(centre < 300 || centre > 400).toBe(true);
   });
 });
