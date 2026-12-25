@@ -110,7 +110,8 @@ that should stay at moderate belief (not raised as a hard dispute):
 
 Hover a contradiction in the feed to light up the entities it touches in the evidence graph. On
 a live run those are the parties and metrics it names; one that names none leaves the graph as it
-is. An arrow is a typed relationship, and a plain line means two entities appeared in one claim. Open the memo to see each finding's **evidence
+is. An arrow is a typed relationship, and a plain line means two entities appeared in one claim. A label
+that has no free space is left out: hover its line to read it. Open the memo to see each finding's **evidence
 chain** back to the source that grounds it.
 
 ## Reliability — the golden run
