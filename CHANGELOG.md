@@ -16,7 +16,8 @@ repository.
 
 - **Relationship types of your own.** Types added to `RELATION_LABELS` (`owns`, `customer_of`, `sued`)
   are stored with a direction and one edge per type, so a customer that also sues its supplier keeps
-  both facts. They need the `haiku` or `gliner` extractor. The four default types are stored as before.
+  both facts. Use the `haiku` extractor for them: `gliner`, and `layered`, which asks it first, does not
+  tell direction reliably and can store a relation both ways. The four default types are stored as before.
 
 ### Changed
 

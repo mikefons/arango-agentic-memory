@@ -127,6 +127,19 @@ def test_glirel_spans_match_whole_tokens() -> None:
     assert spans == {(3, 3): "Art", (7, 7): "Acme"}
 
 
+def test_glirel_spans_leave_out_a_name_found_only_inside_a_longer_one() -> None:
+    names = ["Acme", "Acme Corp", "Bolt Ltd", "Berlin"]
+    _, spans = _glirel_spans("Acme Corp sued Bolt Ltd in Berlin.", names, 512)
+    assert spans == {(0, 1): "Acme Corp", (3, 4): "Bolt Ltd", (6, 6): "Berlin"}
+
+
+def test_glirel_spans_use_the_next_mention_when_the_first_is_taken() -> None:
+    _, spans = _glirel_spans(
+        "Initech Holdings owns Initech.", ["Initech", "Initech Holdings"], 512
+    )
+    assert spans == {(0, 1): "Initech Holdings", (3, 3): "Initech"}
+
+
 def test_real_glirel_loads_and_predicts_offline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

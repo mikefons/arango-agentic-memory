@@ -513,23 +513,29 @@ def _load_gliner(model: str) -> Any:  # pragma: no cover - needs the extra + tor
 
 # GLiREL's own word splitter, so punctuation is not glued to a name ("Acme." is two tokens).
 _GLIREL_TOKEN = re.compile(r"\w+(?:[-_]\w+)*|\S")
-# GLiREL scores every pair. Unrelated names score under 0.3, stated relations mostly over 0.5.
+# GLiREL scores every pair: stated relations mostly over 0.5, unrelated names mostly under 0.3.
 _GLIREL_THRESHOLD = 0.5
 
 
 def _glirel_spans(
     text: str, names: Sequence[str], max_tokens: int
 ) -> tuple[list[str], dict[tuple[int, int], str]]:
-    """The first `max_tokens` tokens of `text`, and the first mention of each name in them as
-    (first token, last token). A name that does not fall on token boundaries is left out."""
+    """The first `max_tokens` tokens of `text`, and the first free mention of each name in them
+    as (first token, last token). Longer names go first, so "Acme" is not found inside "Acme
+    Corp". A name with no mention of its own, on token boundaries, is left out."""
     tokens = list(_GLIREL_TOKEN.finditer(text))[:max_tokens]
     starts = {m.start(): i for i, m in enumerate(tokens)}
     ends = {m.end(): i for i, m in enumerate(tokens)}
     spans: dict[tuple[int, int], str] = {}
-    for name in dict.fromkeys(filter(None, names)):
+    taken: set[int] = set()
+    for name in sorted(dict.fromkeys(filter(None, names)), key=len, reverse=True):
         for found in re.finditer(re.escape(name), text):
-            if found.start() in starts and found.end() in ends:
-                spans[(starts[found.start()], ends[found.end()])] = name
+            if found.start() not in starts or found.end() not in ends:
+                continue
+            first, last = starts[found.start()], ends[found.end()]
+            if taken.isdisjoint(range(first, last + 1)):
+                spans[(first, last)] = name
+                taken.update(range(first, last + 1))
                 break
     return [m.group() for m in tokens], spans
 
