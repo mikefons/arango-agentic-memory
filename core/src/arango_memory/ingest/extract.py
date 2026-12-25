@@ -511,17 +511,75 @@ def _load_gliner(model: str) -> Any:  # pragma: no cover - needs the extra + tor
     return GLiNER.from_pretrained(model)
 
 
-def _load_glirel() -> RelationFn:  # pragma: no cover - needs the extra + torch
+# GLiREL's own word splitter, so punctuation is not glued to a name ("Acme." is two tokens).
+_GLIREL_TOKEN = re.compile(r"\w+(?:[-_]\w+)*|\S")
+# GLiREL scores every pair: stated relations mostly over 0.5, unrelated names mostly under 0.3.
+_GLIREL_THRESHOLD = 0.5
+
+
+def _glirel_spans(
+    text: str, names: Sequence[str], max_tokens: int
+) -> tuple[list[str], dict[tuple[int, int], str]]:
+    """The first `max_tokens` tokens of `text`, and the first free mention of each name in them
+    as (first token, last token). Longer names go first, so "Acme" is not found inside "Acme
+    Corp". A name with no mention of its own, on token boundaries, is left out."""
+    tokens = list(_GLIREL_TOKEN.finditer(text))[:max_tokens]
+    starts = {m.start(): i for i, m in enumerate(tokens)}
+    ends = {m.end(): i for i, m in enumerate(tokens)}
+    spans: dict[tuple[int, int], str] = {}
+    taken: set[int] = set()
+    for name in sorted(dict.fromkeys(filter(None, names)), key=len, reverse=True):
+        for found in re.finditer(re.escape(name), text):
+            if found.start() not in starts or found.end() not in ends:
+                continue
+            first, last = starts[found.start()], ends[found.end()]
+            if taken.isdisjoint(range(first, last + 1)):
+                spans[(first, last)] = name
+                taken.update(range(first, last + 1))
+                break
+    return [m.group() for m in tokens], spans
+
+
+def _load_glirel() -> RelationFn:
     try:
         from glirel import GLiREL
+        from huggingface_hub import snapshot_download
     except ImportError as exc:
         raise RuntimeError("GLiREL relations need the 'extraction' extra (glirel).") from exc
-    model = GLiREL.from_pretrained("jackboyla/glirel-large-v0")
+
+    class _GLiREL(GLiREL):  # type: ignore[misc]
+        # glirel 1.2.1 requires these two, and huggingface-hub 1.0+ drops them even when they are
+        # given to `from_pretrained`. Fixed upstream but not released (jackboyla/GLiREL#28).
+        @classmethod
+        def _from_pretrained(cls, **kwargs: Any) -> Any:
+            return super()._from_pretrained(
+                **{"proxies": None, "resume_download": None, **kwargs}
+            )
+
+    # Loaded from its folder: given the repo name, huggingface-hub looks online for a `config.json`
+    # the repo doesn't have, so a cached model would not load with HF_HUB_OFFLINE=1.
+    folder = snapshot_download(
+        "jackboyla/glirel-large-v0", allow_patterns=["glirel_config.json", "pytorch_model.bin"]
+    )
+    model = _GLiREL.from_pretrained(folder)
 
     def _fn(text: str, names: list[str], labels: list[str]) -> list[tuple[str, str, str]]:
-        tokens = text.split()
-        results = model.predict_relations(tokens, labels, threshold=0.0, ner=names, top_k=1)
-        return [(r["head_text"], r["tail_text"], r["label"]) for r in results]
+        tokens, spans = _glirel_spans(text, names, model.config.max_len)
+        if len(spans) < 2:
+            return []
+        ner = [[start, end, "ENTITY", name] for (start, end), name in spans.items()]
+        results = model.predict_relations(
+            tokens, labels, threshold=_GLIREL_THRESHOLD, ner=ner, top_k=1
+        )
+        # Positions come back with an exclusive end.
+        return [
+            (
+                spans[(r["head_pos"][0], r["head_pos"][1] - 1)],
+                spans[(r["tail_pos"][0], r["tail_pos"][1] - 1)],
+                r["label"],
+            )
+            for r in results
+        ]
 
     return _fn
 

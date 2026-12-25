@@ -16,7 +16,8 @@ repository.
 
 - **Relationship types of your own.** Types added to `RELATION_LABELS` (`owns`, `customer_of`, `sued`)
   are stored with a direction and one edge per type, so a customer that also sues its supplier keeps
-  both facts. They need the `haiku` or `gliner` extractor. The four default types are stored as before.
+  both facts. Use the `haiku` extractor for them: `gliner`, and `layered`, which asks it first, does not
+  tell direction reliably and can store a relation both ways. The four default types are stored as before.
 
 ### Changed
 
@@ -26,6 +27,11 @@ repository.
 
 ### Fixed
 
+- **`EXTRACTION_PROVIDER=gliner` and `layered` start again** after a clean install of the `extraction`
+  extra. It now installs `protobuf` and `loguru`, which the models need, and GLiREL loads with
+  `huggingface-hub` 1.0 and later. GLiREL is also given each entity's position in the text instead of its
+  bare name, which it rejected, and relations it scores at 0.5 or lower are dropped. Once its models are
+  cached, the extractor also loads with `HF_HUB_OFFLINE=1`.
 - **Due-Diligence Room:** a live run re-opened from its link shows its own graph, not the canned one.
 - **Due-Diligence Room:** labels in the evidence graph no longer overlap each other or cover a box. The
   best supported relationships are placed first; hover a line to read one that did not fit.
