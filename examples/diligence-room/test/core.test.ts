@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   flushDetail,
+  gatherClaims,
   health,
   normalizeCoreUrl,
   resetRoom,
@@ -98,6 +99,31 @@ describe("teamBriefing", () => {
   it("is empty when the Room is, so the memo step can refuse to invent one", async () => {
     stubCore([], "");
     expect(await teamBriefing("northwind", "Invest?")).toEqual({ context: "", disputes: 0 });
+  });
+});
+
+describe("gatherClaims", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("reads each specialist on its own, so a talkative one cannot crowd out the rest", async () => {
+    const written: Record<string, number> = { financial: 200, legal: 23, technical: 10, market: 200 };
+    vi.stubGlobal("fetch", async (_url: string | URL | Request, init?: RequestInit) => {
+      const { ctx, opts } = JSON.parse(init?.body as string);
+      const all = (ctx.read_agent_ids as string[]).flatMap((agent_id) =>
+        Array.from({ length: written[agent_id] ?? 0 }, (_, i) => ({ text: `${agent_id} ${i}`, agent_id })),
+      );
+      return Response.json({ hits: all.slice(0, opts.k) });
+    });
+
+    const claims = await gatherClaims("northwind");
+
+    const count = (id: string) => claims.filter((c) => c.agent_id === id).length;
+    expect(count("technical")).toBe(10);
+    expect(count("legal")).toBe(23);
+    expect(count("financial")).toBe(40);
+    expect(count("market")).toBe(40);
   });
 });
 

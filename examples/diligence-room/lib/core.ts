@@ -121,12 +121,25 @@ export function retrieve(
   return memory().retrieve({ query, ctx, opts: { mode: "lite", k } });
 }
 
+// The red-team puts every claim it reads into one prompt, so the pool needs a bound: a live run
+// writes 100+ claims, at most ~40 from one specialist.
+const REDTEAM_K_PER_SPECIALIST = Number(process.env.DILIGENCE_REDTEAM_K_PER_SPECIALIST || 40);
+const GATHER_QUERY =
+  "Northwind Robotics revenue ARR retention churn customers litigation contracts ownership " +
+  "related party technology navigation IP proprietary open-source uptime market footprint";
+
 /**
- * Gather the claims all specialists have written for the Room — the red-team's input.
- * Reads across every specialist's agent_id plus the shared tier (MA-2), pulling a wide pool.
+ * Gather the claims all specialists have written for the Room (MA-2) — the red-team's input.
+ * Each specialist is read on its own: in one shared read, the few technical claims lost their
+ * places to the many financial and market ones, and the red-team never saw them.
  */
-export function gatherClaims(roomId: string, query: string, k = 60): Promise<RetrieveResult> {
-  return retrieve(roomId, query, "redteam", [...SPECIALIST_AGENTS, SHARED_AGENT], k);
+export async function gatherClaims(roomId: string): Promise<RetrieveResult["hits"]> {
+  const pools = await Promise.all(
+    [...SPECIALIST_AGENTS, SHARED_AGENT].map((agent) =>
+      retrieve(roomId, GATHER_QUERY, "redteam", [agent], REDTEAM_K_PER_SPECIALIST),
+    ),
+  );
+  return pools.flatMap((p) => p.hits);
 }
 
 /** One-line outcome of a flush barrier, for the campaign log: drained, or how much was left. */
