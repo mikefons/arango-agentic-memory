@@ -12,8 +12,16 @@
 
 import { MemoryClient } from "@arango-memory/client";
 
-import type { Claim, Ctx, FlushResult, PrimeResult, RetrieveResult, StoreResult } from "./types";
-import { SHARED_AGENT, SPECIALIST_AGENTS, TEAM_AGENTS } from "./types";
+import type {
+  Claim,
+  Ctx,
+  FlushResult,
+  PrimeResult,
+  RetrieveResult,
+  StoreResult,
+  TeamBriefing,
+} from "./types";
+import { SHARED_AGENT, SPECIALIST_AGENTS } from "./types";
 import { claimText } from "./claims";
 
 // Default to 127.0.0.1 (not "localhost"): server-side fetch can resolve "localhost"
@@ -135,19 +143,40 @@ export function flush(roomId: string, agentId: string, timeoutMs = 8000): Promis
   ) as Promise<FlushResult>;
 }
 
+// More than a live run finds (9–14), so every dispute is read, not just the best matches.
+const DISPUTES_K = 60;
+// Every dispute's text carries these words (see `disputeText`).
+const DISPUTES_QUERY = "red-team dispute";
+
 /**
- * Assemble a handoff briefing for the synthesis agent (MA-3): the whole team's findings —
- * specialists + the red-team's disputes + the shared tier — packed under a token budget.
- * This is the reasoning the memo is written from.
+ * The briefing the memo is written from: every red-team dispute, then the specialists' findings.
+ * The disputes are read on their own because `prime` keeps only the best matches for the task
+ * under a token budget, and a dispute that lost out to specialist claims never reached the memo.
  */
-export function prime(roomId: string, task: string): Promise<PrimeResult> {
+export async function teamBriefing(roomId: string, task: string): Promise<TeamBriefing> {
+  const [found, primed] = await Promise.all([
+    retrieve(roomId, DISPUTES_QUERY, "synthesis", ["redteam"], DISPUTES_K),
+    prime(roomId, task),
+  ]);
+  const disputes = found.hits.map((h) => `- ${h.text}`);
+  const context = [
+    disputes.length > 0 ? `## Red-team disputes\n${disputes.join("\n")}` : "",
+    primed.context,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return { context, disputes: disputes.length };
+}
+
+/** Assemble a handoff briefing of the specialists' findings (MA-3), packed under a token budget. */
+function prime(roomId: string, task: string): Promise<PrimeResult> {
   return memory().prime(
     {
       task,
       ctx: {
         tenant_id: roomTenant(roomId),
         agent_id: "synthesis",
-        read_agent_ids: ["synthesis", ...TEAM_AGENTS],
+        read_agent_ids: ["synthesis", ...SPECIALIST_AGENTS, SHARED_AGENT],
         access_level: "read",
       },
       opts: { mode: "lite", k: 40, max_memory_tokens: 3000 },

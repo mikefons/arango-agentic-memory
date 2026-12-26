@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { flushDetail, health, normalizeCoreUrl, resetRoom, roomTenant } from "../lib/core";
+import {
+  flushDetail,
+  health,
+  normalizeCoreUrl,
+  resetRoom,
+  roomTenant,
+  teamBriefing,
+} from "../lib/core";
 
 describe("normalizeCoreUrl", () => {
   it("strips trailing slashes so paths never double up", () => {
@@ -47,6 +54,50 @@ describe("resetRoom", () => {
     const body = JSON.parse(init?.body as string);
     expect(body.tenant_id).toBe("room:northwind-robotics"); // never a bare tenant / another demo
     expect(body.access_level).toBe("write");
+  });
+});
+
+describe("teamBriefing", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** Stub the core's two reads; returns the request bodies by route. */
+  function stubCore(disputes: string[], primed: string) {
+    const bodies: Record<string, { ctx: { read_agent_ids: string[] }; opts: { k: number } }> = {};
+    vi.stubGlobal("fetch", async (url: string | URL | Request, init?: RequestInit) => {
+      const route = String(url).replace(/^.*\/v1\//, "");
+      bodies[route] = JSON.parse(init?.body as string);
+      const hits = disputes.map((text) => ({ text, score: 1, source: "bm25", agent_id: "redteam" }));
+      return Response.json(route === "retrieve" ? { hits } : { context: primed });
+    });
+    return bodies;
+  }
+
+  it("puts every dispute ahead of the primed findings", async () => {
+    // One the token budget would have cut: 40 disputes are far over prime's share.
+    const disputes = Array.from({ length: 40 }, (_, i) => `RED-TEAM dispute ${i} ${"x".repeat(400)}`);
+    stubCore(disputes, "## Relevant history\n- ARR: $5.2M");
+
+    const briefing = await teamBriefing("northwind", "Invest?");
+
+    expect(briefing.disputes).toBe(40);
+    for (const d of disputes) expect(briefing.context).toContain(`- ${d}`);
+    expect(briefing.context.indexOf("## Red-team disputes")).toBe(0);
+    expect(briefing.context.endsWith("\n\n## Relevant history\n- ARR: $5.2M")).toBe(true);
+  });
+
+  it("reads the disputes on their own, so they are not in the primed part twice", async () => {
+    const bodies = stubCore(["RED-TEAM dispute"], "history");
+    await teamBriefing("northwind", "Invest?");
+    expect(bodies.retrieve.ctx.read_agent_ids).toEqual(["redteam"]);
+    expect(bodies.prime.ctx.read_agent_ids).not.toContain("redteam");
+    expect(bodies.prime.ctx.read_agent_ids).toContain("technical");
+  });
+
+  it("is empty when the Room is, so the memo step can refuse to invent one", async () => {
+    stubCore([], "");
+    expect(await teamBriefing("northwind", "Invest?")).toEqual({ context: "", disputes: 0 });
   });
 });
 

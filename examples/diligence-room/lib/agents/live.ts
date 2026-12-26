@@ -12,9 +12,9 @@ import {
   dream,
   flush,
   gatherClaims,
-  prime,
   salience,
   storeClaim,
+  teamBriefing,
 } from "../core";
 import type { Claim, FlushResult } from "../types";
 import type { SpecialistConfig } from "./types";
@@ -112,10 +112,10 @@ export async function liveSynthesis(roomId: string): Promise<Memo> {
   const t0 = Date.now();
   // One retry: the briefing read can hit a core that is still busy with the preceding writes.
   let retried = false;
-  const briefing = await prime(roomId, SYNTHESIS_TASK).catch((err) => {
+  const briefing = await teamBriefing(roomId, SYNTHESIS_TASK).catch((err) => {
     retried = true;
-    console.warn("[campaign] prime failed, retrying once:", err instanceof Error ? err.message : err);
-    return prime(roomId, SYNTHESIS_TASK);
+    console.warn("[campaign] briefing failed, retrying once:", err instanceof Error ? err.message : err);
+    return teamBriefing(roomId, SYNTHESIS_TASK);
   });
   const primeMs = Date.now() - t0;
   const seen: { llm?: LlmCallStats } = {};
@@ -136,7 +136,11 @@ export async function liveSynthesis(roomId: string): Promise<Memo> {
   await storeClaim(roomId, "synthesis", verdict, { sync: false });
   console.log(
     stageLine("synthesis", [
-      ["prime", `${primeMs}ms (${briefing.context.length} chars${retried ? ", retried" : ""})`],
+      [
+        "prime",
+        `${primeMs}ms (${briefing.context.length} chars, ${briefing.disputes} disputes` +
+          `${retried ? ", retried" : ""})`,
+      ],
       ["llm", seen.llm ? describeLlm(seen.llm) : "n/a"],
       ["verdict write", `${Date.now() - tVerdict}ms (${memo.findings.length} findings)`],
     ]),

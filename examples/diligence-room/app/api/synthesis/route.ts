@@ -1,12 +1,12 @@
 /**
- * Run synthesis over a Room (DR-1d). Primes across the whole team (specialists + red-team,
- * MA-3), writes the investment memo with evidence chains, and captures a one-line verdict back
+ * Run synthesis over a Room (DR-1d). Reads the red-team's disputes and primes across the
+ * specialists (MA-3), writes the investment memo with evidence chains, and captures a one-line verdict back
  * to memory under agent_id "synthesis" (MA-4). Returns the full memo for the war-room UI (DR-3).
  */
 
 import { getModel } from "@/lib/model";
 import { makeMemoWriter, memoHeadline, runSynthesis } from "@/lib/agents/synthesis";
-import { flush, prime, storeClaim } from "@/lib/core";
+import { flush, storeClaim, teamBriefing } from "@/lib/core";
 import type { Claim } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const briefing = await prime(roomId, TASK);
+    const briefing = await teamBriefing(roomId, TASK);
     if (!briefing.context) {
       return Response.json({ error: "no team memory to synthesize yet" }, { status: 409 });
     }
@@ -40,7 +40,7 @@ export async function POST(req: Request) {
     await storeClaim(roomId, "synthesis", verdict, { sync: true });
     await flush(roomId, "synthesis");
 
-    return Response.json({ memo, tokens_injected: briefing.tokens_injected });
+    return Response.json({ memo });
   } catch (err) {
     return Response.json(
       { error: err instanceof Error ? err.message : "synthesis failed" },

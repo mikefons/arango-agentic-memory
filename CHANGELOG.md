@@ -32,6 +32,8 @@ repository.
   `huggingface-hub` 1.0 and later. GLiREL is also given each entity's position in the text instead of its
   bare name, which it rejected, and relations it scores at 0.5 or lower are dropped. Once its models are
   cached, the extractor also loads with `HF_HUB_OFFLINE=1`.
+- **Due-Diligence Room:** the memo is written from every red-team dispute. They competed with the
+  specialists' claims for room in the briefing, so a live memo could miss one the panel showed.
 - **Due-Diligence Room:** a live run re-opened from its link shows its own graph, not the canned one.
 - **Due-Diligence Room:** labels in the evidence graph no longer overlap each other or cover a box. The
   best supported relationships are placed first; hover a line to read one that did not fit.
