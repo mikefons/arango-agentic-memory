@@ -134,7 +134,9 @@ class Settings(BaseSettings):
     gliner_model: str = "urchade/gliner_mediumv2.1"
     # Candidate entity labels GLiNER scores against, and the relation labels
     # GLiREL/Haiku may emit. The four base relation types are stored as one undirected edge per
-    # entity pair; any other named here is stored directed, one edge per type.
+    # entity pair; any other named here is stored directed, one edge per type. Use "haiku" for
+    # those: GLiREL ("gliner", and "layered", which asks it first) does not tell direction
+    # reliably and can store one both ways.
     gliner_entity_labels: tuple[str, ...] = (
         "Person", "Organization", "Location", "Event", "Object", "Concept",
     )
