@@ -24,10 +24,6 @@ import { runSpecialist } from "./specialist";
 import { disputeText, makeDisputeFinder, runRedTeam } from "./redteam";
 import { makeMemoWriter, memoHeadline, runSynthesis, type Memo } from "./synthesis";
 
-const GATHER_QUERY =
-  "Northwind Robotics revenue ARR retention churn customers litigation contracts ownership " +
-  "related party technology uptime market footprint";
-
 const SYNTHESIS_TASK =
   "Assess whether to invest in Northwind Robotics. Weigh the specialists' findings and the " +
   "red-team's disputes; flag material risks and give a recommendation.";
@@ -67,17 +63,12 @@ export async function liveConsolidate(roomId: string): Promise<void> {
   }
 }
 
-// Bound the red-team's cross-examination pool. Its dispute-finder stuffs every claim into ONE
-// prompt, so an unbounded pool (a live run can produce 100+ claims) makes that call crawl or
-// wedge. Override with DILIGENCE_REDTEAM_K.
-const REDTEAM_K = Number(process.env.DILIGENCE_REDTEAM_K ?? 24);
-
 /** Cross-examine shared memory and record the red-team's disputes. */
 export async function liveRedTeam(roomId: string) {
   const t0 = Date.now();
-  const pool = await gatherClaims(roomId, GATHER_QUERY, REDTEAM_K);
+  const pool = await gatherClaims(roomId);
   const gatherMs = Date.now() - t0;
-  const claims = pool.hits.map((h) => ({ text: h.text, agent_id: h.agent_id }));
+  const claims = pool.map((h) => ({ text: h.text, agent_id: h.agent_id }));
   const seen: { llm?: LlmCallStats } = {};
   const run = await runRedTeam({
     claims,

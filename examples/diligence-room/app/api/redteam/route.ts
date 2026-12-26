@@ -13,10 +13,6 @@ import type { Claim } from "@/lib/types";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const GATHER_QUERY =
-  "Northwind Robotics revenue ARR retention churn customers litigation contracts ownership " +
-  "related party technology uptime market footprint";
-
 export async function POST(req: Request) {
   const { roomId } = (await req.json()) as { roomId?: string };
   if (!roomId) {
@@ -24,8 +20,8 @@ export async function POST(req: Request) {
   }
 
   try {
-    const pool = await gatherClaims(roomId, GATHER_QUERY);
-    const claims = pool.hits.map((h) => ({ text: h.text, agent_id: h.agent_id }));
+    const pool = await gatherClaims(roomId);
+    const claims = pool.map((h) => ({ text: h.text, agent_id: h.agent_id }));
 
     const run = await runRedTeam({
       claims,
