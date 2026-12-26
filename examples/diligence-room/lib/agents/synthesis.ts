@@ -1,8 +1,8 @@
 /**
  * The synthesis agent (DR-1d) — turns the team's shared memory into the deliverable.
  *
- * It primes across everyone (specialists + the red-team, via read_agent_ids/MA-3) to get one
- * budgeted briefing, then writes an **investment memo**: a recommendation, a thesis, and a set
+ * It reads every red-team dispute and primes across the specialists (read_agent_ids/MA-3) to get
+ * one briefing, then writes an **investment memo**: a recommendation, a thesis, and a set
  * of findings each carrying an *evidence chain* (the claims/sources behind it) — so every
  * conclusion traces back to shared, provenance-tagged memory, not the model's imagination.
  *
