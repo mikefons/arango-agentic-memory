@@ -10,7 +10,7 @@ from arango.database import StandardDatabase
 from arango_memory.config import settings
 from arango_memory.generation import FakeGenerator
 from arango_memory.ingest.store import store
-from arango_memory.lifecycle.dream import run_dream_state
+from arango_memory.lifecycle.dream import _different_amounts, run_dream_state
 
 
 def _key_of(db: StandardDatabase, tenant: str, name: str) -> str:
@@ -162,3 +162,45 @@ def test_failed_model_call_applies_nothing(db: StandardDatabase) -> None:
     assert entities.get(keys["Acme Corp"])["summary"] == ""
     assert entities.get(keys["Acme Corp"])["needs_review"] is True
     assert entities.get(keys["Globex Inc"])["invalid_at"] is None
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "different"),
+    [
+        ("$2M annually", "$1.4M", True),
+        ("$8.0M ARR", "$5.2M ARR", True),
+        ("$1.4M", "€1.4M", True),
+        ("$2M", "$2B", True),
+        ("$2 thousand", "$2 trillion", True),
+        ("99.9% uptime", "97.5 percent uptime", True),
+        ("$400,000", "$400K", False),
+        ("$2.0M annually", "$2 million", False),
+        ("99.9% uptime", "99.90% production uptime", False),
+        ("$1.4M breach-of-contract suit", "$1.4M", False),
+        ("$40M to $50M", "$50M", False),  # one in common: left to the model
+        ("$2M annually", "Halcyon deal", False),
+        ("Acme Corp", "Globex Inc", False),
+    ],
+)
+def test_different_amounts(a: str, b: str, different: bool) -> None:
+    assert _different_amounts(a, b) is different
+    assert _different_amounts(b, a) is different
+
+
+def test_different_amounts_are_never_merged(db: StandardDatabase) -> None:
+    t = "t_d8"
+    store(db, content="Acme Corp and Globex Inc", tenant_id=t, agent_id="a")
+    annual, suit = _key_of(db, t, "Acme Corp"), _key_of(db, t, "Globex Inc")
+    entities = db.collection("entities")
+    entities.update({"_key": annual, "name": "$2M annually"})
+    entities.update({"_key": suit, "name": "$1.4M"})
+    _flag(db, annual, suit)
+
+    # The model would call them the same; it must not get the say.
+    result = run_dream_state(
+        db, tenant_id=t, generator=_gen(conflict="CONTRADICTS"), breaker_threshold=1.0
+    )
+    assert (result.superseded, result.cleared) == (0, 1)
+    assert entities.get(annual)["needs_review"] is False
+    assert entities.get(annual)["invalid_at"] is None
+    assert entities.get(suit)["invalid_at"] is None
