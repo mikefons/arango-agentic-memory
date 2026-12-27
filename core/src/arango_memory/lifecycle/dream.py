@@ -16,6 +16,7 @@ safeguard. It's a callable pass (tested directly); scheduling is an ops concern.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -78,6 +79,14 @@ def _different_community(a: dict[str, Any], b: dict[str, Any]) -> bool:
     return ca is not None and cb is not None and ca != cb
 
 
+def _complete_all(gen: Generator, calls: list[tuple[str, str]]) -> list[str]:
+    """Replies to (system, prompt) calls, in order. The first call that fails raises."""
+    if not calls:
+        return []
+    with ThreadPoolExecutor(max_workers=min(settings.dream_concurrency, len(calls))) as executor:
+        return list(executor.map(lambda call: gen.complete(call[1], system=call[0]), calls))
+
+
 def run_dream_state(
     db: StandardDatabase,
     *,
@@ -128,6 +137,9 @@ def run_dream_state(
     clears: list[str] = []
     summaries: list[tuple[str, str]] = []
 
+    # Read everything first, on this thread: the database handle isn't shared with the pool.
+    conflicts: list[tuple[dict[str, Any], dict[str, Any]]] = []  # (entity, target)
+    to_distill: list[tuple[str, str]] = []  # (key, prompt)
     for entity in candidates:
         key = entity["_key"]
         if entity.get("needs_review") and entity.get("conflict_with"):
@@ -143,20 +155,7 @@ def run_dream_state(
                 # unlabeled (no community pass run yet) → preserves prior behavior.
                 pass
             else:
-                verdict = gen.complete(
-                    f"A: {entity['name']}\nB: {target['name']}", system=_CONFLICT_SYSTEM
-                ).strip().upper()
-                if verdict.startswith("CONTRADICTS"):
-                    # Tiebreaker (§12): the better-attested entity survives; the
-                    # weaker one is superseded. Belief, then mention_count.
-                    e_score = (entity.get("belief", 0.0), entity.get("mention_count", 0))
-                    t_score = (target.get("belief", 0.0), target.get("mention_count", 0))
-                    if t_score > e_score:
-                        supersessions.append((target["_key"], key))  # target wins
-                    else:
-                        supersessions.append((key, target["_key"]))  # entity wins
-                else:
-                    clears.append(key)
+                conflicts.append((entity, target))
 
         if entity.get("mention_count", 0) >= threshold:
             mention_bind: dict[str, Any] = {
@@ -165,11 +164,28 @@ def run_dream_state(
             texts = list(
                 cast(Cursor, db.aql.execute(_MENTIONING, bind_vars=mention_bind))
             )
-            summary = gen.complete(
-                "\n".join(f"- {t}" for t in texts), system=_DISTILL_SYSTEM
-            ).strip()
-            if summary:
-                summaries.append((key, summary))
+            to_distill.append((key, "\n".join(f"- {t}" for t in texts)))
+
+    replies = _complete_all(gen, [
+        *((_CONFLICT_SYSTEM, f"A: {e['name']}\nB: {t['name']}") for e, t in conflicts),
+        *((_DISTILL_SYSTEM, prompt) for _, prompt in to_distill),
+    ])
+
+    for (entity, target), reply in zip(conflicts, replies[:len(conflicts)], strict=True):
+        if reply.strip().upper().startswith("CONTRADICTS"):
+            # Tiebreaker (§12): the better-attested entity survives; the
+            # weaker one is superseded. Belief, then mention_count.
+            e_score = (entity.get("belief", 0.0), entity.get("mention_count", 0))
+            t_score = (target.get("belief", 0.0), target.get("mention_count", 0))
+            if t_score > e_score:
+                supersessions.append((target["_key"], entity["_key"]))  # target wins
+            else:
+                supersessions.append((entity["_key"], target["_key"]))  # entity wins
+        else:
+            clears.append(entity["_key"])
+    for (key, _), reply in zip(to_distill, replies[len(conflicts):], strict=True):
+        if summary := reply.strip():
+            summaries.append((key, summary))
 
     reviewed = len(candidates)
     if reviewed and len(supersessions) / reviewed > breaker:

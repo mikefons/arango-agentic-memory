@@ -194,6 +194,7 @@ lifecycle: `SWEEP_SUPERSEDED_AFTER_DAYS` (180 — the decay sweep retires a supe
 neither its last read nor its supersession is newer than this; never a memory that is only old),
 `CONSOLIDATION_MENTION_THRESHOLD` (5), `DREAM_BREAKER_THRESHOLD` (0.5),
 `DREAM_DISTILL_MAX_MENTIONS` (20 — most recent memories one entity summary reads),
+`DREAM_CONCURRENCY` (8 — how many of the entity review's model calls run at once),
 `MERGE_SHORT_FORMS` (`false` — Dream State merges a one-word entity name into the one longer name
 that begins with it, "Ridgeline" into "Ridgeline Ventures", and later writes of the short name
 follow; no LLM call. Types are ignored, so it can join different things, and there is no undo.
