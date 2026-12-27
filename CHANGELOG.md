@@ -38,6 +38,8 @@ repository.
   `huggingface-hub` 1.0 and later. GLiREL is also given each entity's position in the text instead of its
   bare name, which it rejected, and relations it scores at 0.5 or lower are dropped. Once its models are
   cached, the extractor also loads with `HF_HUB_OFFLINE=1`.
+- **Due-Diligence Room:** a claim or dispute that gets no answer from the core within 10 seconds is sent
+  once more. One write lost on the way to a hosted database used to end the campaign with no memo.
 - **Due-Diligence Room:** the red-team reads each specialist's claims separately. In one shared read the
   few technical claims were crowded out, so it never saw that the "proprietary" navigation is an
   open-source fork. `DILIGENCE_REDTEAM_K_PER_SPECIALIST` (default 40) replaces `DILIGENCE_REDTEAM_K`.

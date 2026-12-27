@@ -9,6 +9,7 @@ from __future__ import annotations
 import time
 
 import pytest
+from arango.database import StandardDatabase
 from fastapi.testclient import TestClient
 
 
@@ -116,6 +117,20 @@ def test_store_then_retrieve_over_http(api: TestClient) -> None:
     assert set(hit.keys()) == {"text", "score", "source", "agent_id"}  # +agent_id (MA-2)
     assert body["tokens_injected"] > 0
     assert isinstance(body["context"], str)
+
+
+def test_queued_write_sent_again_counts_once(api: TestClient, db: StandardDatabase) -> None:
+    """A caller that got no answer can resend: alongside the first copy, or after it landed."""
+    ctx = {"tenant_id": "t_resend", "agent_id": "a", "access_level": "write"}
+    for copies in (2, 1):
+        for _ in range(copies):
+            api.post("/v1/store", json={"content": "Zeta launched", "ctx": ctx})
+        assert api.post("/v1/flush", json={"ctx": ctx}).json()["status"] == "flushed"
+
+    count = "RETURN LENGTH(FOR m IN memories FILTER m.tenant_id == 't_resend' RETURN 1)"
+    assert next(db.aql.execute(count)) == 1
+    mentions = "FOR e IN entities FILTER e.tenant_id == 't_resend' RETURN e.mention_count"
+    assert list(db.aql.execute(mentions)) == [1]
 
 
 def test_retrieve_empty_for_unknown_tenant(api: TestClient) -> None:
