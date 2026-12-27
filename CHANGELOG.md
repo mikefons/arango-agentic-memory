@@ -30,6 +30,11 @@ repository.
 
 ### Fixed
 
+- **A database connection that goes silent no longer holds a call for a minute.** Connections to a hosted
+  database can stop answering without being closed, even while in use, and the call then waited out the
+  60-second request timeout and failed. The core now gives such a connection up after
+  `ARANGO_SILENT_SECONDS` (default 10, 0 = off) and sends the call again on a new one. Slow queries are
+  not affected. Full effect on Linux only, which includes the container image.
 - **Dream State no longer merges two different amounts.** Its conflict check sees only the two names, and
   it took "$2M annually" and "$1.4M" for one entity and retired the first. Names that state different sums
   of money or percentages are now kept apart without asking the model.

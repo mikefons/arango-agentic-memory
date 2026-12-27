@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     # A pooled connection idle for longer than this is reopened before use, since a proxy or
     # load balancer may have dropped it without saying so (0 = reuse regardless).
     arango_max_idle_seconds: float = Field(default=30.0, ge=0)
+    # A connection whose other end acknowledges nothing for this long is given up and the call
+    # sent again (0 = wait for the request timeout). A slow query doesn't count as silent.
+    arango_silent_seconds: float = Field(default=10.0, ge=0)
     # Database connections the API leases to concurrent requests (the durable write queue
     # keeps a second pool of the same size). A request past the limit waits for one.
     arango_pool_size: int = Field(default=16, ge=1, le=128)

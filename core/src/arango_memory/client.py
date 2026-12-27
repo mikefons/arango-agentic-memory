@@ -105,6 +105,7 @@ class ArangoMemoryClient:
                 connect_timeout=self._config.arango_connect_timeout,
                 slow_seconds=self._config.arango_slow_call_seconds,
                 max_idle_seconds=self._config.arango_max_idle_seconds,
+                silent_seconds=self._config.arango_silent_seconds,
             ),
         )
         self._db: StandardDatabase | None = None
@@ -126,6 +127,7 @@ class ArangoMemoryClient:
                 connect_timeout=PROBE_TIMEOUT_SECONDS,
                 slow_seconds=self._config.arango_slow_call_seconds,
                 max_idle_seconds=self._config.arango_max_idle_seconds,
+                silent_seconds=self._config.arango_silent_seconds,
                 retry_attempts=0,
                 resend_dropped=True,
             ),

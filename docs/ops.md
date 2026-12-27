@@ -96,6 +96,7 @@ need no API keys.
 | `ARANGO_REQUEST_TIMEOUT` | `60` | seconds to wait for the database's answer |
 | `ARANGO_CONNECT_TIMEOUT` | `10` | seconds for connecting and for sending the request (never more than the one above); a failed attempt is tried again. Raise it if large write batches go over a slow link |
 | `ARANGO_MAX_IDLE_SECONDS` | `30` | a pooled connection idle for longer is reopened before use, because a proxy or load balancer may have dropped it without saying so; `0` reuses it however long it has waited |
+| `ARANGO_SILENT_SECONDS` | `10` | a connection whose other end acknowledges nothing for this long is given up and the call sent again; a slow query doesn't count, because the database's side still acknowledges. `0` waits for `ARANGO_REQUEST_TIMEOUT`. Full effect on Linux only |
 | `ARANGO_SLOW_CALL_SECONDS` | `5` | log any database call that takes at least this long; `0` turns that off. See *Slow or failed database calls* |
 
 **Providers** (all default `fake` → keyless)
@@ -939,7 +940,7 @@ names are left out of these two lines.
 |---|---|
 | `database call failed … reason=ConnectTimeout` | No connection could be made within `ARANGO_CONNECT_TIMEOUT` |
 | `database call failed … reason=ReadTimeout` | The request went out and no answer came within `ARANGO_REQUEST_TIMEOUT` |
-| `database call failed … reason=ConnectionError` | The connection broke (`cause` says how; `TimeoutError` = the request couldn't be sent in time) |
+| `database call failed … reason=ConnectionError` | The connection broke (`cause` says how; `TimeoutError` = the request couldn't be sent in time, `ConnectionSilent` = the other end acknowledged nothing for `ARANGO_SILENT_SECONDS`) |
 | `slow database call … status=…` | The call was answered, after `ARANGO_SLOW_CALL_SECONDS` or more |
 
 A failed line is per attempt, and the client may try again, so one can be followed by success.
