@@ -10,7 +10,7 @@
  * the verbs DR-1 needs (`storeClaim`, `retrieve`, `prime`, `flush`, `memoryGraph`).
  */
 
-import { MemoryClient } from "@arango-memory/client";
+import { ArangoMemoryError, MemoryClient } from "@arango-memory/client";
 
 import type {
   Claim,
@@ -33,6 +33,9 @@ const DEFAULT_TIMEOUT_MS = Number(process.env.CORE_TIMEOUT_MS ?? 30000);
 // The briefing read is the heaviest call (k=40 across every agent) and runs right after the
 // write-heavy phases, so give it more headroom than the default. Override with CORE_PRIME_TIMEOUT_MS.
 const PRIME_TIMEOUT_MS = Number(process.env.CORE_PRIME_TIMEOUT_MS ?? 60000);
+
+// A queued write normally answers in about 0.1s, so one still open after this long is stuck.
+const QUEUED_WRITE_TIMEOUT_MS = Math.min(10_000, DEFAULT_TIMEOUT_MS);
 
 /** Strip any trailing slashes so `${CORE_URL}/path` never yields `//path` → 404. */
 export function normalizeCoreUrl(url: string): string {
@@ -88,20 +91,35 @@ export async function health(): Promise<boolean> {
  * Store a specialist's claim into the Room's shared memory under its own `agent_id`
  * (MA-2 provenance) with source reliability (CC-*). `sync` forces read-your-writes
  * (MA-1) so a following retrieve/red-team pass sees it. Fleshed out further in DR-0c/DR-1.
+ *
+ * A queued write that gets no answer is sent once more: a hosted database can drop one without
+ * replying, and a single lost write used to end the campaign. If both arrive the core keeps one,
+ * since it keys a write by its content. A `sync` write is not repeated: it can just be slow.
  */
-export function storeClaim(
+export async function storeClaim(
   roomId: string,
   agentId: string,
   claim: Claim,
   opts?: { sync?: boolean },
 ): Promise<StoreResult> {
-  return memory().store({
+  const sync = opts?.sync ?? true;
+  const body = {
     content: claimText(claim),
     ctx: { tenant_id: roomTenant(roomId), agent_id: agentId, access_level: "write" },
     // Reliability weights belief (CC-*); kept out of the text so it doesn't pollute extraction.
     source_reliability: claim.source_reliability,
-    sync: opts?.sync ?? true,
-  }) as Promise<StoreResult>;
+    sync,
+  } satisfies Parameters<MemoryClient["store"]>[0];
+  if (sync) return (await memory().store(body)) as StoreResult;
+  try {
+    return (await memory().store(body, { timeoutMs: QUEUED_WRITE_TIMEOUT_MS })) as StoreResult;
+  } catch (error) {
+    const unanswered =
+      error instanceof ArangoMemoryError && (error.reason === "timeout" || error.reason === "network");
+    if (!unanswered) throw error;
+    console.warn("memory core write got no answer, sending it once more");
+    return (await memory().store(body)) as StoreResult;
+  }
 }
 
 /** Retrieve across specialists for the Room (MA-2 `read_agent_ids`); shared tier included. */

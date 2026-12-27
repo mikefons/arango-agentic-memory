@@ -6,6 +6,7 @@ import {
   normalizeCoreUrl,
   resetRoom,
   roomTenant,
+  storeClaim,
   teamBriefing,
 } from "../lib/core";
 
@@ -124,6 +125,69 @@ describe("gatherClaims", () => {
     expect(count("legal")).toBe(23);
     expect(count("financial")).toBe(40);
     expect(count("market")).toBe(40);
+  });
+});
+
+describe("storeClaim", () => {
+  const claim = {
+    subject: "Northwind",
+    predicate: "ARR",
+    value: "$5.2M",
+    source: "audit",
+    source_reliability: 0.9,
+  };
+  const hang = "hang" as const;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** Answer each request in turn: a status, or never (until its deadline, made short here). */
+  function stubCore(answers: (number | typeof hang)[]) {
+    const sent: string[] = [];
+    const deadlines: number[] = [];
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      deadlines.push(ms);
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException("deadline", "TimeoutError")), 5);
+      return controller.signal;
+    });
+    vi.stubGlobal("fetch", (_url: string | URL | Request, init?: RequestInit) => {
+      const answer = answers[sent.length] ?? 200;
+      sent.push(init?.body as string);
+      if (answer !== hang) return Promise.resolve(Response.json({}, { status: answer }));
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      });
+    });
+    return { sent, deadlines };
+  }
+
+  it("sends a queued write that got no answer once more, unchanged", async () => {
+    const { sent, deadlines } = stubCore([hang, 200]);
+    await storeClaim("northwind", "redteam", claim, { sync: false });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toBe(sent[0]); // the core drops a repeat only if the content is the same
+    expect(deadlines[0]).toBe(10_000);
+  });
+
+  it("gives up after the second attempt", async () => {
+    const { sent } = stubCore([hang, hang]);
+    await expect(storeClaim("northwind", "redteam", claim, { sync: false })).rejects.toThrow("timeout");
+    expect(sent).toHaveLength(2);
+  });
+
+  it("does not repeat a write the core refused, nor a slow sync one", async () => {
+    const refused = stubCore([403]);
+    await expect(storeClaim("northwind", "redteam", claim, { sync: false })).rejects.toThrow("403");
+    expect(refused.sent).toHaveLength(1);
+
+    const slow = stubCore([hang]);
+    await expect(storeClaim("northwind", "redteam", claim, { sync: true })).rejects.toThrow("timeout");
+    expect(slow.sent).toHaveLength(1);
   });
 });
 
