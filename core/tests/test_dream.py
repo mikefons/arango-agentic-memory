@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+
 import pytest
 from arango.database import StandardDatabase
 
@@ -113,3 +115,50 @@ def test_distillation_reads_only_the_most_recent_mentions(
 
     run_dream_state(db, tenant_id=t, generator=FakeGenerator(handler=handler))
     assert prompts == ["- Zeta update 5\n- Zeta update 4"]
+
+
+def _conflict_and_two_summaries(db: StandardDatabase, tenant: str) -> dict[str, str]:
+    """Acme flagged against Globex, and Acme and Zeta due a summary: three model calls."""
+    store(db, content="Acme Corp and Globex Inc", tenant_id=tenant, agent_id="a")
+    store(db, content="Zeta launched", tenant_id=tenant, agent_id="a")
+    keys = {n: _key_of(db, tenant, n) for n in ("Acme Corp", "Globex Inc", "Zeta")}
+    _flag(db, keys["Acme Corp"], keys["Globex Inc"])
+    for name in ("Acme Corp", "Zeta"):
+        db.collection("entities").update({"_key": keys[name], "mention_count": 5})
+    return keys
+
+
+def test_model_calls_overlap_and_each_reply_reaches_its_entity(db: StandardDatabase) -> None:
+    t = "t_d6"
+    keys = _conflict_and_two_summaries(db, t)
+    all_started = threading.Barrier(3, timeout=10)  # breaks if the calls run one at a time
+
+    def handler(prompt: str, system: str | None) -> str:
+        all_started.wait()
+        if system and "DISTINCT" in system:
+            return "CONTRADICTS"
+        return "About Zeta." if "Zeta" in prompt else "About Acme."
+
+    result = run_dream_state(db, tenant_id=t, generator=FakeGenerator(handler=handler))
+    assert (result.superseded, result.consolidated) == (1, 2)
+    entities = db.collection("entities")
+    assert entities.get(keys["Acme Corp"])["summary"] == "About Acme."
+    assert entities.get(keys["Zeta"])["summary"] == "About Zeta."
+    assert entities.get(keys["Globex Inc"])["invalid_at"] is not None
+
+
+def test_failed_model_call_applies_nothing(db: StandardDatabase) -> None:
+    t = "t_d7"
+    keys = _conflict_and_two_summaries(db, t)
+
+    def handler(prompt: str, system: str | None) -> str:
+        if "Zeta" in prompt:
+            raise RuntimeError("model down")
+        return "CONTRADICTS" if system and "DISTINCT" in system else "About Acme."
+
+    with pytest.raises(RuntimeError, match="model down"):
+        run_dream_state(db, tenant_id=t, generator=FakeGenerator(handler=handler))
+    entities = db.collection("entities")
+    assert entities.get(keys["Acme Corp"])["summary"] == ""
+    assert entities.get(keys["Acme Corp"])["needs_review"] is True
+    assert entities.get(keys["Globex Inc"])["invalid_at"] is None

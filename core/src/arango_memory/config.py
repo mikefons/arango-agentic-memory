@@ -160,6 +160,8 @@ class Settings(BaseSettings):
     # Cap on the memories one distillation reads (most recent first), so a heavily
     # mentioned entity can't push an unbounded prompt at the LLM.
     dream_distill_max_mentions: int = Field(default=20, ge=1)
+    # How many of the entity review's model calls (conflict checks, summaries) run at once.
+    dream_concurrency: int = Field(default=8, ge=1)
     # Dream State merges a one-word name into the one longer name that begins with it
     # ("Ridgeline" → "Ridgeline Ventures"; the added words capitalised, not acronyms), whatever
     # the types; later writes of the short name follow. No LLM call. Off by default: a short
