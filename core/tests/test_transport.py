@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import logging
 import socket
@@ -234,6 +235,70 @@ def test_a_connection_that_went_silent_while_idle_is_replaced(
     started = time.perf_counter()
     list(db.aql.execute("RETURN 2"))  # type: ignore[arg-type]
     assert time.perf_counter() - started < 1 and len(connections) == 2 and not logs.records
+
+
+@pytest.mark.skipif(not hasattr(socket, "TCP_USER_TIMEOUT"), reason="Linux only")
+@pytest.mark.parametrize("silent, sent_again", [(1, True), (0, False)])
+def test_a_connection_that_goes_silent_in_use_is_given_up_and_the_write_sent_again(
+    logs: _Records, silent: float, sent_again: bool
+) -> None:
+    """The first connection stops taking in data, so what was sent stays unacknowledged, as when
+    the far end is gone."""
+    with socket.socket() as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(5)
+        opened: list[socket.socket] = []
+
+        def accept() -> None:
+            with contextlib.suppress(OSError):
+                while True:
+                    opened.append(listener.accept()[0])
+                    if len(opened) > 1:
+                        _answer(opened[-1])
+
+        threading.Thread(target=accept, daemon=True).start()
+        db = _db(f"http://127.0.0.1:{listener.getsockname()[1]}",
+                 arango_silent_seconds=silent, arango_request_timeout=6)
+
+        def call() -> list[Any]:
+            return list(db.aql.execute(  # type: ignore[arg-type]
+                "RETURN 1", bind_vars={"x": "x" * 200_000}))
+
+        started = time.perf_counter()
+        if sent_again:
+            assert call() == []
+            assert time.perf_counter() - started < 5 and len(opened) == 2
+        else:
+            with pytest.raises(requests.ReadTimeout):
+                call()
+        (failed,) = logs.named("database call failed")
+        assert (failed.reason, failed.cause) == (
+            ("ConnectionError", "ConnectionSilent") if sent_again
+            else ("ReadTimeout", "TimeoutError"))
+        for conn in opened:
+            conn.close()
+
+
+@pytest.mark.parametrize("number, raised", [
+    (errno.ETIMEDOUT, requests.ConnectionError), (None, requests.ReadTimeout)])
+def test_only_a_given_up_connection_counts_as_broken(
+    number: int | None, raised: type[Exception]
+) -> None:
+    """Both are a `TimeoutError`; a late answer has no error number and is not sent again."""
+    class _Session:
+        def request(self, **kwargs: Any) -> Any:
+            try:
+                raise TimeoutError(number, "x") if number else TimeoutError("timed out")
+            except TimeoutError as exc:
+                raise requests.ReadTimeout("x") from exc
+
+    http = ObservedHTTPClient(request_timeout=1, connect_timeout=1, slow_seconds=0)
+    for path in ("/_api/document/c", "/_api/cursor/1"):
+        with pytest.raises(Exception) as caught:  # noqa: PT011
+            http.send_request(_Session(), "post", "http://h" + path)  # type: ignore[arg-type]
+        batch = path.endswith("1") and number is not None
+        assert caught.type is (CursorBatchLost if batch else raised)
 
 
 def test_only_unsent_or_repeatable_requests_are_left_to_be_resent() -> None:
