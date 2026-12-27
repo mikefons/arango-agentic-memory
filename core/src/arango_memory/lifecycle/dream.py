@@ -5,7 +5,8 @@ entities that are flagged (`needs_review`) or well-attested (`mention_count ≥
 threshold`):
   - **Conflict confirmation** — a flagged entity is reviewed against its
     `conflict_with` target; a confirmed contradiction is superseded (§12),
-    a false alarm just clears the flag.
+    a false alarm just clears the flag. Names that state different amounts
+    ("$2M annually", "$1.4M") are always a false alarm, without asking the model.
   - **Distillation** — a well-attested entity gets a one-sentence summary from
     the memories that mention it, and is marked consolidated.
 
@@ -16,8 +17,10 @@ safeguard. It's a callable pass (tested directly); scheduling is an ops concern.
 
 from __future__ import annotations
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, cast
 
 from arango.cursor import Cursor
@@ -42,6 +45,15 @@ _DISTILL_SYSTEM = (
     "Summarize what is known about this entity in one concise sentence, based only "
     "on the provided memories. No preamble."
 )
+
+# "$1.4M", "$400,000", "€2 billion"; "84%", "22 percent"
+_NUMBER = r"\d[\d,]*(?:\.\d+)?"
+_MONEY = re.compile(
+    rf"([$€£¥])\s*({_NUMBER})(?:\s*(k|thousand|mm|mn|m|million|bn|b|billion|tn|t|trillion)\b)?",
+    re.IGNORECASE,
+)
+_PERCENT = re.compile(rf"({_NUMBER})\s*(?:%|percent\b)", re.IGNORECASE)
+_SCALE = {"k": 10**3, "t": 10**12, "m": 10**6, "b": 10**9, "thousand": 10**3}
 
 _CANDIDATES = """
 FOR e IN entities
@@ -77,6 +89,27 @@ def _different_community(a: dict[str, Any], b: dict[str, Any]) -> bool:
     """True only when both entities carry a community label and they differ."""
     ca, cb = a.get("community"), b.get("community")
     return ca is not None and cb is not None and ca != cb
+
+
+def _amounts(name: str) -> set[tuple[str, Decimal]]:
+    """The sums of money and percentages in a name, as (unit, value)."""
+    found = {("%", _decimal(number)) for number in _PERCENT.findall(name)}
+    for symbol, number, scale in _MONEY.findall(name):
+        word = scale.lower()
+        factor = _SCALE.get(word) or _SCALE.get(word[:1]) or 1
+        found.add((symbol, _decimal(number) * factor))
+    return found
+
+
+def _decimal(number: str) -> Decimal:
+    return Decimal(number.replace(",", ""))
+
+
+def _different_amounts(a: str, b: str) -> bool:
+    """True when both names state an amount and have none in common. The conflict check sees
+    only the names, and took "$2M annually" and "$1.4M" for one entity."""
+    in_a, in_b = _amounts(a), _amounts(b)
+    return bool(in_a and in_b) and in_a.isdisjoint(in_b)
 
 
 def _complete_all(gen: Generator, calls: list[tuple[str, str]]) -> list[str]:
@@ -148,6 +181,8 @@ def run_dream_state(
             )
             if target is None or target.get("invalid_at") is not None:
                 clears.append(key)  # nothing left to resolve against
+            elif _different_amounts(entity["name"], target["name"]):
+                clears.append(key)
             elif _different_community(entity, target):
                 # Community detection (§9/§13): two entities in structurally
                 # distinct clusters are unlikely to be the same real-world thing,

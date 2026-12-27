@@ -30,6 +30,9 @@ repository.
 
 ### Fixed
 
+- **Dream State no longer merges two different amounts.** Its conflict check sees only the two names, and
+  it took "$2M annually" and "$1.4M" for one entity and retired the first. Names that state different sums
+  of money or percentages are now kept apart without asking the model.
 - **`EXTRACTION_PROVIDER=gliner` and `layered` start again** after a clean install of the `extraction`
   extra. It now installs `protobuf` and `loguru`, which the models need, and GLiREL loads with
   `huggingface-hub` 1.0 and later. GLiREL is also given each entity's position in the text instead of its
