@@ -633,6 +633,11 @@ Dream State confirms contradiction:
   - **Limits:** a memory naming both forms counts twice; a merge stays when a second longer
     name appears later; there is no undo (purging the longer entity restores the short one);
     a relation updated while it is being moved can lose that one update.
+- **Confirmed duplicates:** when Dream State finds a flagged pair to be one thing (§13), the
+  weaker entity is merged into the other in the same way: `merged_into`, links and counts moved,
+  later writes redirected, listed by `/v1/entities/merges`. An entity merged into one that is
+  itself merged later is pointed at the last of them. No `Supersedes` edge is written: that is
+  for `POST /v1/supersede`, where one entity replaces a different one.
 - **Memory-level fact supersession (GX-2):** the diagram above is *entity* conflict
   (two entities that are the same thing). A changed *fact* — "Sam lives in Boston", later
   "Sam moved to Denver" — is handled at the memory level, without hiding
@@ -676,7 +681,7 @@ For each queued entity:
   1. Gather all episodic memories mentioning it
   2. Haiku review: stable fact? contradicts existing? distilled summary?
   3. Promote → UPSERT entity + produced_by/mentions edges
-  4. Contradicts → Supersedes edge + soft-deprecate old
+  4. Same thing as a flagged lookalike → merge the weaker entity into the stronger (§12)
 
 Circuit breaker: if >50% of entities flagged for deprecation in one run,
   halt, alert, require manual review (poisoning safeguard).
@@ -3006,7 +3011,7 @@ Conflict-resolution foundations (§5, §12), machinery-only. Delivered:
 #### Step 4c — Consolidation + Dream State ✅ DONE
 Threshold-driven consolidation pass (§13) — completes Step 4. Delivered:
 - **`lifecycle/dream.py:run_dream_state`**: reviews flagged (`needs_review`) + well-attested (`mention_count ≥ threshold`) entities; two-phase (decide → circuit-breaker → apply).
-- **Conflict confirmation** (consumes `needs_review`): Haiku reviews the flagged entity vs its `conflict_with` target → `CONTRADICTS` ⇒ `supersede()` + clear; `DISTINCT` ⇒ clear. Two names that state different sums of money or percentages (`$2M annually`, `$1.4M`) are cleared as distinct without a model call.
+- **Conflict confirmation** (consumes `needs_review`): the model is shown the flagged entity and its `conflict_with` target, each with the latest 5 memories that mention it, and asked whether they are one thing. `SAME` ⇒ merge the weaker into the stronger (§12) + clear; `DIFFERENT` ⇒ clear. When the memories don't settle it, it is told to keep them apart, since a merge has no undo. Two names that state different sums of money or percentages (`$2M annually`, `$1.4M`) are cleared as distinct without a model call.
 - **Distillation**: well-attested entities get a one-sentence `summary` + `consolidated_at` (new entity fields). `summary_source` fingerprints what the summary was made from (model, prompt, memories), so an unchanged entity is skipped; a reply cut off at the token limit is not stored.
 - **Failed model calls**: one costs only its own entity. The rest is applied, then the error is raised; the next run does what is left.
 - **Circuit breaker**: halts the whole run (applies nothing) if planned supersessions exceed `dream_breaker_threshold` (poisoning safeguard).

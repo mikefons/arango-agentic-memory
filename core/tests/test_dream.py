@@ -10,7 +10,9 @@ from arango.database import StandardDatabase
 from arango_memory.config import settings
 from arango_memory.generation import Completion, FakeGenerator
 from arango_memory.ingest.store import store
+from arango_memory.lifecycle import short_forms
 from arango_memory.lifecycle.dream import _different_amounts, run_dream_state
+from arango_memory.lifecycle.short_forms import merge_entities
 from arango_memory.security.forget import forget_memories
 
 
@@ -23,10 +25,10 @@ def _key_of(db: StandardDatabase, tenant: str, name: str) -> str:
     )
 
 
-def _gen(conflict: str = "DISTINCT", summary: str = "") -> FakeGenerator:
-    # The conflict-review system prompt is the only one mentioning "DISTINCT".
+def _gen(conflict: str = "DIFFERENT", summary: str = "") -> FakeGenerator:
+    # The conflict-review system prompt is the only one mentioning "DIFFERENT".
     def handler(prompt: str, system: str | None) -> str:
-        return conflict if system and "DISTINCT" in system else summary
+        return conflict if system and "DIFFERENT" in system else summary
 
     return FakeGenerator(handler=handler)
 
@@ -43,7 +45,7 @@ def test_distinct_verdict_clears_flag_without_supersede(db: StandardDatabase) ->
     acme, globex = _key_of(db, t, "Acme Corp"), _key_of(db, t, "Globex Inc")
     _flag(db, acme, globex)
 
-    result = run_dream_state(db, tenant_id=t, generator=_gen(conflict="DISTINCT"))
+    result = run_dream_state(db, tenant_id=t, generator=_gen(conflict="DIFFERENT"))
     assert result.cleared == 1
     assert result.superseded == 0
     assert not result.breaker_tripped
@@ -51,7 +53,7 @@ def test_distinct_verdict_clears_flag_without_supersede(db: StandardDatabase) ->
     assert db.collection("Supersedes").count() == 0
 
 
-def test_contradiction_verdict_supersedes(db: StandardDatabase) -> None:
+def test_same_verdict_merges(db: StandardDatabase) -> None:
     t = "t_d2"
     store(db, content="Acme Corp and Globex Inc", tenant_id=t, agent_id="a")
     acme, globex = _key_of(db, t, "Acme Corp"), _key_of(db, t, "Globex Inc")
@@ -59,11 +61,11 @@ def test_contradiction_verdict_supersedes(db: StandardDatabase) -> None:
 
     # breaker_threshold=1.0 so a single 100%-deprecation run still applies.
     result = run_dream_state(
-        db, tenant_id=t, generator=_gen(conflict="CONTRADICTS"), breaker_threshold=1.0
+        db, tenant_id=t, generator=_gen(conflict="SAME"), breaker_threshold=1.0
     )
     assert result.superseded == 1
-    assert db.collection("Supersedes").get(f"{acme}__{globex}") is not None
-    assert db.collection("entities").get(globex)["invalid_at"] is not None
+    retired = db.collection("entities").get(globex)
+    assert retired["invalid_at"] is not None and retired["merged_into"] == acme
     assert db.collection("entities").get(acme)["needs_review"] is False
 
 
@@ -90,7 +92,7 @@ def test_circuit_breaker_halts_mass_deprecation(db: StandardDatabase) -> None:
     _flag(db, stark, wayne)
 
     # Both flagged → both would supersede → 100% deprecation > 0.5 → halt.
-    result = run_dream_state(db, tenant_id=t, generator=_gen(conflict="CONTRADICTS"))
+    result = run_dream_state(db, tenant_id=t, generator=_gen(conflict="SAME"))
     assert result.breaker_tripped is True
     assert result.superseded == 0
     assert db.collection("Supersedes").count() == 0
@@ -136,8 +138,8 @@ def test_model_calls_overlap_and_each_reply_reaches_its_entity(db: StandardDatab
 
     def handler(prompt: str, system: str | None) -> str:
         all_started.wait()
-        if system and "DISTINCT" in system:
-            return "CONTRADICTS"
+        if system and "DIFFERENT" in system:
+            return "SAME"
         return "About Zeta." if "Zeta" in prompt else "About Acme."
 
     result = run_dream_state(db, tenant_id=t, generator=FakeGenerator(handler=handler))
@@ -155,7 +157,7 @@ def test_failed_model_call_costs_only_its_own_entity(db: StandardDatabase) -> No
     def handler(prompt: str, system: str | None) -> str:
         if "Zeta" in prompt:
             raise RuntimeError("model down")
-        return "CONTRADICTS" if system and "DISTINCT" in system else "About Acme."
+        return "SAME" if system and "DIFFERENT" in system else "About Acme."
 
     with pytest.raises(RuntimeError, match="model down"):
         run_dream_state(db, tenant_id=t, generator=FakeGenerator(handler=handler))
@@ -178,7 +180,7 @@ def test_failed_conflict_check_stays_flagged(db: StandardDatabase) -> None:
     keys = _conflict_and_two_summaries(db, t)
 
     def handler(prompt: str, system: str | None) -> str:
-        if system and "DISTINCT" in system:
+        if system and "DIFFERENT" in system:
             raise RuntimeError("model down")
         return "A summary."
 
@@ -270,9 +272,96 @@ def test_different_amounts_are_never_merged(db: StandardDatabase) -> None:
 
     # The model would call them the same; it must not get the say.
     result = run_dream_state(
-        db, tenant_id=t, generator=_gen(conflict="CONTRADICTS"), breaker_threshold=1.0
+        db, tenant_id=t, generator=_gen(conflict="SAME"), breaker_threshold=1.0
     )
     assert (result.superseded, result.cleared) == (0, 1)
     assert entities.get(annual)["needs_review"] is False
     assert entities.get(annual)["invalid_at"] is None
     assert entities.get(suit)["invalid_at"] is None
+
+
+def _linked(db: StandardDatabase, key: str) -> set[str]:
+    return set(db.aql.execute(
+        "FOR m IN 1..1 INBOUND @e mentions RETURN m.text", bind_vars={"e": f"entities/{key}"}))
+
+
+def test_conflict_check_sees_what_was_said_about_each_name(db: StandardDatabase) -> None:
+    t = "t_d13"
+    store(db, content="Acme Corp makes soup", tenant_id=t, agent_id="a")
+    store(db, content="Globex Inc " + "x" * 400, tenant_id=t, agent_id="a")
+    _flag(db, _key_of(db, t, "Acme Corp"), _key_of(db, t, "Globex Inc"))
+    prompts: list[str] = []
+
+    def handler(prompt: str, system: str | None) -> str:
+        prompts.append(prompt)
+        return "DIFFERENT"
+
+    run_dream_state(db, tenant_id=t, generator=FakeGenerator(handler=handler))
+    (prompt,) = prompts
+    a, b = prompt.split("\n\n")
+    assert a.startswith("A: Acme Corp (") and a.endswith("- Acme Corp makes soup")
+    assert b.startswith("B: Globex Inc (") and len(b.splitlines()[1]) == 302  # clipped
+
+
+def test_merge_takes_the_links_and_later_writes_along(db: StandardDatabase) -> None:
+    t = "t_d14"
+    store(db, content="Acme Corp makes soup", tenant_id=t, agent_id="a")
+    store(db, content="Acme Corp hired Dana", tenant_id=t, agent_id="a")
+    store(db, content="Globex Inc sells soup", tenant_id=t, agent_id="a")
+    acme, globex = _key_of(db, t, "Acme Corp"), _key_of(db, t, "Globex Inc")
+    _flag(db, globex, acme)
+    run_dream_state(db, tenant_id=t, generator=_gen(conflict="SAME"), breaker_threshold=1.0)
+    entities = db.collection("entities")
+    assert _linked(db, globex) == set()
+    assert _linked(db, acme) == {
+        "Acme Corp makes soup", "Acme Corp hired Dana", "Globex Inc sells soup"}
+    assert entities.get(acme)["mention_count"] == 3
+
+    store(db, content="Globex Inc moved to Ohio", tenant_id=t, agent_id="a")
+    assert "Globex Inc moved to Ohio" in _linked(db, acme)
+    assert entities.get(acme)["mention_count"] == 4
+
+
+def test_merges_in_a_chain_end_at_one_entity(db: StandardDatabase) -> None:
+    t = "t_d15"
+    for text in ("Acme Corp makes soup", "Globex Inc sells soup", "Initech Inc ships soup"):
+        store(db, content=text, tenant_id=t, agent_id="a")
+    a, b, c = (_key_of(db, t, n) for n in ("Acme Corp", "Globex Inc", "Initech Inc"))
+    entities = db.collection("entities")
+    assert merge_entities(db, tenant_id=t, pairs=[(a, b), (b, c), (c, a)]) == [(a, b), (b, c)]
+    assert (entities.get(a)["merged_into"], entities.get(b)["merged_into"]) == (c, c)
+    assert entities.get(c)["invalid_at"] is None
+    assert entities.get(c)["mention_count"] == 3
+    assert len(_linked(db, c)) == 3
+    assert _linked(db, a) == _linked(db, b) == set()
+
+
+def test_conflict_with_a_merged_entity_is_checked_against_the_one_it_joined(
+    db: StandardDatabase,
+) -> None:
+    t = "t_d16"
+    for text in ("Acme Corp makes soup", "Globex Inc sells soup", "Initech Inc ships soup"):
+        store(db, content=text, tenant_id=t, agent_id="a")
+    a, b, c = (_key_of(db, t, n) for n in ("Acme Corp", "Globex Inc", "Initech Inc"))
+    merge_entities(db, tenant_id=t, pairs=[(b, c)])
+    _flag(db, a, b)
+    run_dream_state(db, tenant_id=t, generator=_gen(conflict="SAME"), breaker_threshold=1.0)
+    survivors = [k for k in (a, c) if db.collection("entities").get(k)["invalid_at"] is None]
+    assert len(survivors) == 1
+    assert len(_linked(db, survivors[0])) == 3
+
+
+def test_an_unfinished_merge_is_finished_by_the_next_run(
+    db: StandardDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    t = "t_d17"
+    store(db, content="Acme Corp makes soup", tenant_id=t, agent_id="a")
+    store(db, content="Globex Inc sells soup", tenant_id=t, agent_id="a")
+    acme, globex = _key_of(db, t, "Acme Corp"), _key_of(db, t, "Globex Inc")
+    with monkeypatch.context() as m:
+        m.setattr(short_forms, "settle", lambda *a, **k: None)  # cut short after retiring
+        merge_entities(db, tenant_id=t, pairs=[(globex, acme)])
+    assert _linked(db, globex) == {"Globex Inc sells soup"}
+    run_dream_state(db, tenant_id=t, generator=_gen())
+    assert _linked(db, globex) == set()
+    assert len(_linked(db, acme)) == 2

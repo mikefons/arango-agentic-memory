@@ -76,9 +76,9 @@ def test_community_requires_write(api: TestClient) -> None:
 
 
 # ── Dream State scoping ───────────────────────────────────
-def _gen(conflict: str = "CONTRADICTS") -> FakeGenerator:
+def _gen(conflict: str = "SAME") -> FakeGenerator:
     def handler(prompt: str, system: str | None) -> str:
-        return conflict if system and "DISTINCT" in system else ""
+        return conflict if system and "DIFFERENT" in system else ""
 
     return FakeGenerator(handler=handler)
 
@@ -102,7 +102,7 @@ def test_different_community_skips_supersede(db: StandardDatabase) -> None:
     entities.update({"_key": acme, "community": 0})
     entities.update({"_key": globex, "community": 1})
 
-    result = run_dream_state(db, tenant_id=t, generator=_gen("CONTRADICTS"), breaker_threshold=1.0)
+    result = run_dream_state(db, tenant_id=t, generator=_gen("SAME"), breaker_threshold=1.0)
     assert result.superseded == 0
     assert entities.get(globex)["invalid_at"] is None  # untouched
     assert entities.get(acme)["needs_review"] is True   # still flagged for a later run
@@ -117,6 +117,6 @@ def test_same_community_still_supersedes(db: StandardDatabase) -> None:
     entities.update({"_key": acme, "community": 0})
     entities.update({"_key": globex, "community": 0})  # same community
 
-    result = run_dream_state(db, tenant_id=t, generator=_gen("CONTRADICTS"), breaker_threshold=1.0)
+    result = run_dream_state(db, tenant_id=t, generator=_gen("SAME"), breaker_threshold=1.0)
     assert result.superseded == 1
     assert entities.get(globex)["invalid_at"] is not None

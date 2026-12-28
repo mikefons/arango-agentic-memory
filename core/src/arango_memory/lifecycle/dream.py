@@ -4,8 +4,9 @@ A threshold-driven pass (the GAM session-topic trigger is deferred). It reviews
 entities that are flagged (`needs_review`) or well-attested (`mention_count ≥
 threshold`):
   - **Conflict confirmation** — a flagged entity is reviewed against its
-    `conflict_with` target; a confirmed contradiction is superseded (§12),
-    a false alarm just clears the flag. Names that state different amounts
+    `conflict_with` target, with the latest memories that mention each. If they are
+    one thing the weaker is merged into the other (§12), its links included; a false
+    alarm just clears the flag. Names that state different amounts
     ("$2M annually", "$1.4M") are always a false alarm, without asking the model.
   - **Distillation** — a well-attested entity gets a one-sentence summary from
     the memories that mention it, and is marked consolidated. An entity whose memories
@@ -35,16 +36,21 @@ from ..generation import Generator, get_generator
 from ..models import utcnow_iso
 from ..telemetry import metrics
 from ..telemetry.logging import logger
-from .conflict import supersede
 from .observations import run_observations
-from .short_forms import merge_short_forms
+from .short_forms import merge_entities, merge_short_forms, settle
 from .supersession import run_supersession
 
 _CONFLICT_SYSTEM = (
-    "Two entities were flagged as similar. Decide if they are the SAME real-world "
-    "entity (a duplicate/contradiction) or genuinely DISTINCT. "
-    "Reply with exactly CONTRADICTS or DISTINCT."
+    "Two names from one memory store look alike. Decide from the statements that use each one "
+    "whether they are two names for one and the same thing, so that everything said about one is "
+    "true of the other. They are DIFFERENT when one is a part, product, department, document, "
+    "event or owner of the other, when both are of one kind but not the same one, or when they "
+    "are two values of one measure. Merging two different things cannot be undone, so when the "
+    "statements do not settle it, answer DIFFERENT. Reply with exactly SAME or DIFFERENT."
 )
+# The statements shown for each name in a conflict check: how many, and how much of each.
+_CONFLICT_MENTIONS = 5
+_CONFLICT_CHARS = 300
 _DISTILL_SYSTEM = (
     "Summarize what is known about this entity in one concise sentence, based only "
     "on the provided memories. No preamble."
@@ -116,6 +122,32 @@ def _different_amounts(a: str, b: str) -> bool:
     return bool(in_a and in_b) and in_a.isdisjoint(in_b)
 
 
+def _mentioning(db: StandardDatabase, entity: dict[str, Any], limit: int) -> list[str]:
+    bind: dict[str, Any] = {"entity_id": entity["_id"], "limit": limit}
+    return list(cast(Cursor, db.aql.execute(_MENTIONING, bind_vars=bind)))
+
+
+def _conflict_prompt(db: StandardDatabase, a: dict[str, Any], b: dict[str, Any]) -> str:
+    parts = []
+    for letter, entity in (("A", a), ("B", b)):
+        texts = _mentioning(db, entity, _CONFLICT_MENTIONS)
+        lines = [f"- {t[:_CONFLICT_CHARS]}" for t in texts] or ["- (no statements)"]
+        parts.append("\n".join([f"{letter}: {entity['name']} ({entity['label']})", *lines]))
+    return "\n\n".join(parts)
+
+
+def _conflict_target(db: StandardDatabase, entity: dict[str, Any]) -> dict[str, Any] | None:
+    """The live entity a flagged one was found similar to, or the one that has since taken it
+    in. None when there is nothing left to compare with."""
+    entities = db.collection("entities")
+    target = cast("dict[str, Any] | None", entities.get(entity["conflict_with"]))
+    if target and target.get("merged_into"):
+        target = cast("dict[str, Any] | None", entities.get(target["merged_into"]))
+    if not target or target.get("invalid_at") is not None or target["_key"] == entity["_key"]:
+        return None
+    return target
+
+
 def _source(gen: Generator, prompt: str) -> str:
     """Identifies everything a summary is made from: same source, no need to write it again."""
     raw = "\x1f".join((gen.model, _DISTILL_SYSTEM, prompt))
@@ -170,6 +202,8 @@ def run_dream_state(
         merged = merge_short_forms(db, tenant_id=tenant_id)
         # Logged here, so a later failing model call doesn't lose the count.
         logger.info("short names merged", extra={"merged": merged})
+    else:
+        settle(db, tenant_id=tenant_id)  # finish merges an earlier run or a late write left
 
     # After the merge, so subjects use the merged entities. Independent of the breaker below.
     observed = (
@@ -183,39 +217,32 @@ def run_dream_state(
     if not candidates:
         return DreamResult(memories_superseded=linked, merged=merged, observations=observed)
 
-    supersessions: list[tuple[str, str]] = []  # (new_key, old_key)
+    merges: list[tuple[str, str]] = []  # (key, key it is merged into)
     clears: list[str] = []
     summaries: list[tuple[str, str, str]] = []  # (key, summary, source)
 
     # Read everything first, on this thread: the database handle isn't shared with the pool.
-    conflicts: list[tuple[dict[str, Any], dict[str, Any]]] = []  # (entity, target)
+    conflicts: list[tuple[dict[str, Any], dict[str, Any], str]] = []  # (entity, target, prompt)
     to_distill: list[tuple[str, str, str]] = []  # (key, prompt, source)
     for entity in candidates:
         key = entity["_key"]
         if entity.get("needs_review") and entity.get("conflict_with"):
-            target = cast(
-                "dict[str, Any] | None", db.collection("entities").get(entity["conflict_with"])
-            )
-            if target is None or target.get("invalid_at") is not None:
+            target = _conflict_target(db, entity)
+            if target is None:
                 clears.append(key)  # nothing left to resolve against
             elif _different_amounts(entity["name"], target["name"]):
                 clears.append(key)
             elif _different_community(entity, target):
                 # Community detection (§9/§13): two entities in structurally
                 # distinct clusters are unlikely to be the same real-world thing,
-                # so skip the LLM confirm + supersede. No-op when either is
+                # so skip the LLM confirm + merge. No-op when either is
                 # unlabeled (no community pass run yet) → preserves prior behavior.
                 pass
             else:
-                conflicts.append((entity, target))
+                conflicts.append((entity, target, _conflict_prompt(db, entity, target)))
 
         if entity.get("mention_count", 0) >= threshold:
-            mention_bind: dict[str, Any] = {
-                "entity_id": entity["_id"], "limit": settings.dream_distill_max_mentions,
-            }
-            texts = list(
-                cast(Cursor, db.aql.execute(_MENTIONING, bind_vars=mention_bind))
-            )
+            texts = _mentioning(db, entity, settings.dream_distill_max_mentions)
             prompt = "\n".join(f"- {t}" for t in texts)
             source = _source(gen, prompt)
             unchanged = entity.get("summary") and entity.get("summary_source") == source
@@ -223,7 +250,7 @@ def run_dream_state(
                 to_distill.append((key, prompt, source))
 
     replies = _complete_all(gen, [
-        *((_CONFLICT_SYSTEM, f"A: {e['name']}\nB: {t['name']}") for e, t in conflicts),
+        *((_CONFLICT_SYSTEM, prompt) for _, _, prompt in conflicts),
         *((_DISTILL_SYSTEM, prompt) for _, prompt, _ in to_distill),
     ])
     errors = [r for r in replies if isinstance(r, Exception)]
@@ -231,18 +258,18 @@ def run_dream_state(
         logger.warning("dream model calls failed; applying the rest",
                        extra={"failed": len(errors), "calls": len(replies)})
 
-    for (entity, target), reply in zip(conflicts, replies[:len(conflicts)], strict=True):
+    for (entity, target, _), reply in zip(conflicts, replies[:len(conflicts)], strict=True):
         if isinstance(reply, Exception):
             continue  # still flagged, so the next run asks again
-        if reply.strip().upper().startswith("CONTRADICTS"):
+        if reply.strip().upper().startswith("SAME"):
             # Tiebreaker (§12): the better-attested entity survives; the
-            # weaker one is superseded. Belief, then mention_count.
+            # weaker one is merged into it. Belief, then mention_count.
             e_score = (entity.get("belief", 0.0), entity.get("mention_count", 0))
             t_score = (target.get("belief", 0.0), target.get("mention_count", 0))
             if t_score > e_score:
-                supersessions.append((target["_key"], entity["_key"]))  # target wins
+                merges.append((entity["_key"], target["_key"]))
             else:
-                supersessions.append((entity["_key"], target["_key"]))  # entity wins
+                merges.append((target["_key"], entity["_key"]))
         else:
             clears.append(entity["_key"])
     for (key, _, source), reply in zip(to_distill, replies[len(conflicts):], strict=True):
@@ -254,7 +281,7 @@ def run_dream_state(
             summaries.append((key, summary, source))
 
     reviewed = len(candidates)
-    if reviewed and len(supersessions) / reviewed > breaker:
+    if reviewed and len(merges) / reviewed > breaker:
         metrics.emit("consolidation", promoted=0, superseded=0, cleared=0, breaker_tripped=True)
         if errors:
             raise errors[0]
@@ -264,9 +291,13 @@ def run_dream_state(
 
     now = utcnow_iso()
     entities = db.collection("entities")
-    for new_key, old_key in supersessions:
-        supersede(db, tenant_id=tenant_id, new_key=new_key, old_key=old_key)
-        entities.update({"_key": new_key, "needs_review": False})
+    # A pair left out here keeps its flag: the next run compares it with whichever entity
+    # took the other side in.
+    merges = merge_entities(db, tenant_id=tenant_id, pairs=merges) if merges else []
+    asked = {(t["_key"], e["_key"]) for e, t, _ in conflicts}
+    for key, into in merges:
+        if (key, into) in asked:  # the survivor is the one under review: that is settled
+            entities.update({"_key": into, "needs_review": False})
     for key in clears:
         entities.update({"_key": key, "needs_review": False})
     for key, summary, source in summaries:
@@ -276,7 +307,7 @@ def run_dream_state(
     metrics.emit(
         "consolidation",
         promoted=len(summaries),
-        superseded=len(supersessions),
+        superseded=len(merges),
         cleared=len(clears),
         breaker_tripped=False,
     )
@@ -284,7 +315,7 @@ def run_dream_state(
         raise errors[0]
     return DreamResult(
         reviewed=reviewed,
-        superseded=len(supersessions),
+        superseded=len(merges),
         consolidated=len(summaries),
         cleared=len(clears),
         memories_superseded=linked,
