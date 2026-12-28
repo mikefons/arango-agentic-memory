@@ -139,9 +139,11 @@ class Settings(BaseSettings):
     # (haiku = one LLM call per turn). Helps LLM tiers most; neutral for fake/spaCy.
     extraction_concurrency: int = Field(default=8, ge=1)
     # Memories packed into one LLM extraction call by `HaikuExtractor.extract_batch` during
-    # `write_entities_many`. Cuts 100-claim bursts from ~100 LLM calls to ~10 while falling
-    # back per-item if any index is dropped or cut off. Set 1 for one call per memory.
-    extraction_batch_size: int = Field(default=10, ge=1, le=32)
+    # `write_entities_many`. Default 4 hits the latency/cost sweet spot with
+    # `extraction_concurrency=8` (up to 32 memories in one parallel wave, ~4x fewer LLM calls,
+    # without the 10–12s single-completion output-token stall measured at batch_size=10).
+    # Set 1 for one call per memory.
+    extraction_batch_size: int = Field(default=4, ge=1, le=32)
     spacy_model: str = "en_core_web_sm"
     gliner_model: str = "urchade/gliner_mediumv2.1"
     # Candidate entity labels GLiNER scores against, and the relation labels
