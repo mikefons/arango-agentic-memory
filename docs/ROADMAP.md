@@ -66,7 +66,7 @@ Status: ✅ shipped · 🔄 built, merge pending · ✖ closed (won't do). Unmar
 | 32 | GW-3 | Graph rerank slots + bridge context ✅ — 5 graph-only memories join the rerank window, read behind their bridge entity and seed; 2Wiki held-out top-10 0.767 → 0.853 and answer accuracy 0.418 → 0.517, LongMemEval unchanged; on by default for reranked reads. Wider rerank window, larger cross-encoder and pair scoring measured for the rest of the gap and dropped (DESIGN §23 rev 113) | M | GW-2 |
 | 33 | GW-4 | LoCoMo graph on/off ✅ — the graph **lowers** top-10 recall 0.729 → 0.703 with the GW-3 defaults; the bridge context lifts look-alikes that share only the speaker's name (DESIGN §23 rev 115). Fixed by GW-5 | S–M | GW-3 |
 | 34 | GW-5 | Bridge-entity limit ✅ — graph slots and the bridge reading only through entities with ≤ 5 mentions (`GRAPH_BRIDGE_MAX_MENTIONS`); LoCoMo top-10 recall 0.703 → 0.730 (graph off 0.730), 2Wiki held out keeps 0.853, LongMemEval unchanged (DESIGN §23 rev 117) | S | GW-4 |
-| 35 | DM-1 | Merging duplicate entities: five open problems to find better solutions for — not scheduled | M | — |
+| 35 | DM-1 | Merging duplicate entities: six open problems to find better solutions for — not scheduled | M | — |
 
 Recommended sequence: **MA-1 → MA-2 → MA-3 → MA-4 → MA-5 → MA-6**, with MA-7/MA-8
 schedulable any time (no dependencies on the others). MA-1…MA-8 are **shipped**. **RQ-1**
@@ -2474,6 +2474,9 @@ merges first, since they cost more than missed ones.
    only one-word names with a single longer match, and it reads no memories.
    *Ideas:* show the check the relations each entity has, not only its latest memories; pick the
    memories most alike instead of the newest; let the short-name rule propose pairs and the check decide.
+   *Tried, not adopted (2026-12-28):* quoting the names and ending on a direct question merged 42 of 63
+   real duplicates instead of 35, but wrong merges rose from 1 to 6 of 294. Asked why, the model often
+   takes the subject of a name's first statement for the name itself.
 2. **Differently worded measures are no longer merged.** "99.9% production uptime" / "99.9% uptime" was
    merged in 5 of 6 checks before and 0 of 6 now.
    *Ideas:* treat an equal amount plus an equal measure as evidence, the reverse of the rule that keeps
@@ -2489,3 +2492,6 @@ merges first, since they cost more than missed ones.
 5. **The graph no longer shows that a merge happened.** No `Supersedes` edge is written, and `/v1/graph`
    leaves the merged entity out; only `GET /v1/entities/merges` tells.
    *Ideas:* return each entity's merged names with it, which would also help search by an old name.
+6. **A pair in two graph communities is never checked.** In one Due-Diligence run that hid 17 of 56
+   lookalike pairs, four of them arguably the same thing. Lifting the rule would gain nothing today: the check
+   kept all 16 it was shown apart, in 8 tries each. Look again once the check finds more real duplicates.

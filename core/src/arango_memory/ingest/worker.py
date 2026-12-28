@@ -198,11 +198,9 @@ class WriteWorker:
     def _batchable(intent: Intent) -> bool:
         """Intents `store_many` commits exactly like `store()`. It skips full-mode prospective
         indexing, working-capacity eviction and per-session topic tracking, so anything that
-        needs those (a session, working memory, full mode) stays on the per-intent path, and so
-        does a pin: `store_many` neither skips its extraction nor marks a stored memory pinned."""
+        needs those (a session, working memory, full mode) stays on the per-intent path."""
         return (
             isinstance(intent, WriteIntent)
-            and not intent.pin
             and intent.session_id is None
             and intent.memory_type == "episodic"
             and settings.memory_mode == "lite"
@@ -218,6 +216,7 @@ class WriteWorker:
                 turn_index=c.intent.turn_index,
                 source_reliability=c.intent.source_reliability,
                 event_time=c.intent.event_time,
+                pin=c.intent.pin,
             )
             for c in group
             if isinstance(c.intent, WriteIntent)

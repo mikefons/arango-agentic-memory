@@ -21,6 +21,8 @@ repository.
 
 ### Changed
 
+- **Pinned notes are saved in batches.** With `WRITE_BATCH_SIZE` above 1, queued writes with `"pin": true` were
+  still committed one at a time, about four database calls each.
 - **`POST /v1/dream` no longer rewrites summaries that would not change.** Every run asked the model again
   about every well-attested entity. It now skips one whose memories, and model, are the same as last time.
 - **`POST /v1/dream` is faster on tenants with many entities.** Its conflict checks and entity summaries
@@ -32,6 +34,8 @@ repository.
 
 ### Fixed
 
+- **A dated mention is no longer a second entity.** "CRM export (as of 2026-03-05)" and "CRM export" are one
+  name now. Entities already stored under both names stay apart.
 - **Dream State checks lookalike entities against what was said about them.** It saw only the two names,
   so "Northwind CRM" could be retired as a duplicate of "Northwind". It now reads the latest memories
   that mention each, and keeps the two apart when those don't settle it.

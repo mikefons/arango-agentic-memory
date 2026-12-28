@@ -6,7 +6,7 @@ so `mention_count` stays stable). For each extracted entity:
       ≥ merge_threshold → treat as the same entity (bump its mention_count)
       ≥ flag_threshold  → create, but mark `needs_review` for Dream State (§13)
       otherwise         → create
-  - One entity per tenant and name (`name_key`: type and legal suffix ignored), so a
+  - One entity per tenant and name (`name_key`: type, legal suffix and "(as of …)" ignored), so a
     repeated name just increments.
 Then write `mentions` (memory→entity), `produced_by` (entity→episode), and
 `relates_to` (entity↔entity co-occurrence) edges, all idempotently.
@@ -186,13 +186,17 @@ IN relates_to
 _LEGAL_SUFFIX = re.compile(
     r"[\s,]+(?:inc|incorporated|llc|llp|ltd|limited|corp|corporation|plc|gmbh)\.?$"
 )
+# The date a statement holds at, copied into the name ("CRM export (as of 2026-03-05)").
+_AS_OF = re.compile(r"\s*\(as of [^()]*\)$")
 
 
 def name_key(name: str) -> str:
     """What makes two entity names the same one: the words, ignoring case, spacing, a
-    possessive ending and a trailing legal suffix. The extractor's type is deliberately not
-    part of it, since one name often comes back with different types."""
-    folded = strip_possessive(" ".join(name.casefold().split())) or name.casefold()
+    possessive ending, a trailing legal suffix and a trailing "(as of …)". The extractor's type
+    is deliberately not part of it, since one name often comes back with different types."""
+    folded = " ".join(name.casefold().split())
+    folded = _AS_OF.sub("", folded) or folded
+    folded = strip_possessive(folded) or name.casefold()
     return _LEGAL_SUFFIX.sub("", folded).strip(" .,") or folded
 
 

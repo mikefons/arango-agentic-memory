@@ -51,6 +51,7 @@ class StoreItem:
     source_reliability: float = 1.0
     memory_type: str = "episodic"
     event_time: str | None = None  # IN-4: when the memory's content happened (a timestamp/date)
+    pin: bool = False
 
 
 def _episode_doc(
@@ -117,6 +118,12 @@ LET recorded = (
 RETURN APPEND(resent, fresh)
 """
 
+# Pins text that was already stored unpinned: the batch insert left that memory as it was.
+_PIN_STORED = """
+FOR key IN @keys
+  UPDATE key WITH { pinned: true, pinned_at: @now } IN memories
+"""
+
 
 def store_many(
     db: StandardDatabase,
@@ -139,10 +146,12 @@ def store_many(
 
     Full-mode prospective indexing, working-capacity eviction, and topic-shift tracking stay
     per-item concerns in `store()`; `store_many` records working memories with their TTL but
-    skips the capacity sweep.
+    skips the capacity sweep. A pinned item is treated as in `store()`: kept out of the graph.
     """
     if not items:
         return []
+    if any(i.pin and i.memory_type == "working" for i in items):
+        raise ValueError("working memory can't be pinned")
     items = [replace(i, event_time=normalize_event_time(i.event_time))
              for i in items]
     emb = embedder or get_embedder()
@@ -172,6 +181,7 @@ def store_many(
     memories: list[dict[str, Any]] = []
     order: list[tuple[str, str]] = []  # (episode_key, memory_key), for building results
     graph_candidates: list[GraphMemory] = []
+    pins: set[str] = set()  # memory keys
     for item, content, ep_key in prepared:
         is_working = item.memory_type == "working"
         mem_key = f"{ep_key}-mem"
@@ -185,11 +195,14 @@ def store_many(
             is_working=is_working, expires_at=_working_expires(now) if is_working else None,
             session_id=item.session_id, agent_id=agent_id, tenant_id=tenant_id,
             emb=emb, prospective=[], now=now, event_time=item.event_time,
-            turn_index=item.turn_index,
+            turn_index=item.turn_index, pinned=item.pin,
         ))
         order.append((ep_key, mem_key))
-        # Working memory never mints durable entities.
-        if extract and not is_working:
+        if item.pin:
+            pins.add(mem_key)
+        # Working memory never mints durable entities, and neither does a pin (nor a repeat of
+        # one: its text is already stored by then).
+        if extract and not is_working and mem_key not in pins:
             graph_candidates.append(GraphMemory(
                 memory_key=mem_key, episode_key=ep_key, content=content,
                 source_reliability=item.source_reliability,
@@ -204,6 +217,11 @@ def store_many(
                 bind_vars={"episodes": episodes, "memories": memories, "op": new_op()},
             )))
             fresh = {key for key in next(iter(cursor)) if key}
+        if pins:
+            with timer.stage("pin"):
+                bind: dict[str, Any] = {"keys": sorted(pins), "now": now}
+                retry_on_conflict(partial(db.aql.execute, _PIN_STORED, bind_vars=bind))
+                _enforce_pin_capacity(db, tenant_id=tenant_id, agent_id=agent_id, now=now)
         # Only new episodes feed the graph (a replay must not count twice), once each even if
         # repeated within the batch (mirrors _store_impl's `is_new` gate).
         graph_inputs = list(

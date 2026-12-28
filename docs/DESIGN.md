@@ -382,7 +382,8 @@ Stage 4: Prospective Indexing  [FULL MODE ONLY]
   ▼
 Stage 5: Graph Write (concurrent-safe, idempotent, durable)
   - Episode: INSERT ... with idempotency_key (unique) — dedupe on retry
-  - Entities: an existing entity of the same name (type ignored) is corroborated; a new one is
+  - Entities: an existing entity of the same name (type, legal suffix and a trailing "(as of …)"
+    ignored) is corroborated; a new one is
     UPSERTed under a key derived from (tenant_id, name), so concurrent writers converge
   - Memory: INSERT with idempotency_key; TTL if working
   - Edges: INSERT; _rev optimistic locking for updates;
