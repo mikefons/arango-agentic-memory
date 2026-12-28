@@ -302,3 +302,45 @@ def test_resolution_cost_is_independent_of_other_tenants(
     assert small == large
     assert not any("APPROX_NEAR" in q for q in large[0])
     assert large[2] == 5
+
+
+def test_write_entities_many_uses_batched_haiku_extractor(db: StandardDatabase) -> None:
+    from arango_memory.generation import FakeGenerator
+
+    calls: list[str] = []
+
+    def handler(prompt: str, system: str | None) -> str:
+        calls.append(prompt)
+        return (
+            '{"items": ['
+            '{"index": 1, "entities": [{"name": "Northwind", "label": "Organization"},'
+            ' {"name": "Orion", "label": "Organization"}],'
+            ' "relations": [{"source": "Northwind", "target": "Orion",'
+            ' "relationship": "associated_with"}]},'
+            '{"index": 2, "entities": [{"name": "Northwind", "label": "Organization"},'
+            ' {"name": "Vertex", "label": "Organization"}],'
+            ' "relations": [{"source": "Vertex", "target": "Northwind",'
+            ' "relationship": "caused_by"}]},'
+            '{"index": 3, "entities": [{"name": "Halcyon", "label": "Organization"}],'
+            ' "relations": []}'
+            ']}'
+        )
+
+    ext = HaikuExtractor(generator=FakeGenerator(handler))
+    store_many(
+        db,
+        [
+            StoreItem(content="Northwind sells to Orion.", turn_index=0),
+            StoreItem(content="Vertex sued Northwind.", turn_index=1),
+            StoreItem(content="Halcyon signed an LOI.", turn_index=2),
+        ],
+        tenant_id="haiku_batch",
+        agent_id="a",
+        extract=True,
+        extractor=ext,
+    )
+    assert len(calls) == 1  # all 3 memories extracted in 1 LLM call
+    ents = _entities(db, "haiku_batch")
+    assert set(ents) == {"Northwind", "Orion", "Vertex", "Halcyon"}
+    assert ents["Northwind"][0] == 2
+    assert any(rel == "caused_by" for rel, _, _ in _relates(db, "haiku_batch"))

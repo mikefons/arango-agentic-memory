@@ -22,7 +22,9 @@ from __future__ import annotations
 import json
 import re
 import threading
+from collections import OrderedDict
 from collections.abc import Callable, Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
@@ -282,16 +284,30 @@ _HAIKU_SYSTEM = (
     "Use these entity labels: {labels}. Use these relationship labels: {relations}. "
     "Names in relations must match extracted entity names. No prose, no code fences."
 )
+_HAIKU_BATCH_SYSTEM = (
+    "You extract a knowledge graph from each numbered passage below. Return ONLY JSON of the "
+    'form {{"items": [{{"index": int, "entities": [{{"name": str, "label": str}}], '
+    '"relations": [{{"source": str, "target": str, "relationship": str}}]}}]}} '
+    "with one entry for every input index (1..N). "
+    "Use these entity labels: {labels}. Use these relationship labels: {relations}. "
+    "Names in relations must match extracted entity names in that same item. "
+    "No prose, no code fences."
+)
 # Added only when the deployment names its own types: the base ones are stored undirected.
 _HAIKU_DIRECTION = (
     ' Read each relation as source, relationship, target: "A owns B" has source A and target B. '
     "Use the most specific relationship label that the text supports."
 )
+_HAIKU_CACHE_MAX = 2048
+_HAIKU_BATCH_MIN_MAX_TOKENS = 4096
 
 
 class HaikuExtractor:
     """Tier C — LLM extraction via a `Generator` (keyless in CI via `FakeGenerator`).
-    One LLM call per text serves both `extract` and `extract_relations` (cached)."""
+    One LLM call per text serves both `extract` and `extract_relations` (cached).
+    During bulk writes (`write_entities_many`), `extract_batch` packs up to
+    `settings.extraction_batch_size` passages per LLM call and falls back per-item for
+    any missing/truncated entry."""
 
     io_bound = True
 
@@ -302,6 +318,7 @@ class HaikuExtractor:
         entity_labels: Sequence[str] = (),
         relation_labels: Sequence[str] = (),
         max_tokens: int = 2048,
+        max_cache_size: int = _HAIKU_CACHE_MAX,
     ) -> None:
         self.name = "haiku"
         self._gen = generator
@@ -310,10 +327,10 @@ class HaikuExtractor:
         ]
         self.relation_labels = list(relation_labels) or list(RELATION_LABELS)
         self.max_tokens = max_tokens
-        # Per-text cache so `extract` + `extract_relations` for one memory share a single LLM
-        # call. A dict (not a single slot) + a lock so concurrent extraction (IN-7) can't clobber
-        # one text's result with another's — that would silently double the (paid) LLM calls.
-        self._cache: dict[str, dict[str, Any]] = {}
+        self._max_cache_size = max_cache_size
+        # Bounded per-text LRU cache so `extract` + `extract_relations` for one memory share a
+        # single LLM call without growing unboundedly across a long-lived server process.
+        self._cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._lock = threading.Lock()
 
     def _generator(self) -> Any:
@@ -324,16 +341,35 @@ class HaikuExtractor:
                 self._gen = get_generator()
             return self._gen
 
-    def _call(self, text: str) -> dict[str, Any]:
-        with self._lock:
-            cached = self._cache.get(text)
-        if cached is not None:
-            return cached
-        system = _HAIKU_SYSTEM.format(
+    def _system_prompt(self, template: str) -> str:
+        system = template.format(
             labels=", ".join(self.entity_labels), relations=", ".join(self.relation_labels)
         )
         if not set(self.relation_labels) <= set(RELATION_LABELS):
             system += _HAIKU_DIRECTION
+        return system
+
+    def _cache_get(self, text: str) -> dict[str, Any] | None:
+        with self._lock:
+            data = self._cache.get(text)
+            if data is not None:
+                self._cache.move_to_end(text)
+            return data
+
+    def _cache_put(self, text: str, data: dict[str, Any]) -> None:
+        if self._max_cache_size <= 0:
+            return
+        with self._lock:
+            self._cache[text] = data
+            self._cache.move_to_end(text)
+            while len(self._cache) > self._max_cache_size:
+                self._cache.popitem(last=False)
+
+    def _call(self, text: str) -> dict[str, Any]:
+        cached = self._cache_get(text)
+        if cached is not None:
+            return cached
+        system = self._system_prompt(_HAIKU_SYSTEM)
         raw = self._generator().complete(text, system=system, max_tokens=self.max_tokens)
         data = _parse_json_object(raw)
         if getattr(raw, "truncated", False):
@@ -343,12 +379,66 @@ class HaikuExtractor:
             logger.warning("haiku extraction cut off at max_tokens",
                            extra={"max_tokens": self.max_tokens})
             data = data or _salvage_entities(raw)
-        with self._lock:
-            self._cache[text] = data
+        self._cache_put(text, data)
         return data
 
-    def extract(self, text: str) -> list[ExtractedEntity]:
-        data = self._call(text)
+    def _safe_call(self, text: str) -> dict[str, Any]:
+        try:
+            return self._call(text)
+        except Exception as exc:  # noqa: BLE001 — degrade on any extractor fault, never break ingest
+            logger.warning("entity extraction failed; skipping this memory's entities",
+                           extra={"reason": type(exc).__name__, "detail": str(exc)})
+            return {}
+
+    def _call_chunk(self, chunk: Sequence[str]) -> dict[str, dict[str, Any]]:
+        """Extract a chunk of unique uncached texts in one LLM call, falling back per item
+        for any index the batch dropped, truncated, or failed on."""
+        if len(chunk) == 1:
+            return {chunk[0]: self._safe_call(chunk[0])}
+        system = self._system_prompt(_HAIKU_BATCH_SYSTEM)
+        prompt = "\n\n".join(f"[{i}] {text}" for i, text in enumerate(chunk, start=1))
+        batch_max_tokens = max(self.max_tokens, _HAIKU_BATCH_MIN_MAX_TOKENS)
+        parsed: dict[int, dict[str, Any]] = {}
+        try:
+            raw = self._generator().complete(prompt, system=system, max_tokens=batch_max_tokens)
+            truncated = bool(getattr(raw, "truncated", False))
+            if truncated:
+                metrics.emit("degraded", op="extract", reason="truncated")
+                logger.warning("haiku batch extraction cut off; falling back per item",
+                               extra={"batch_size": len(chunk), "max_tokens": batch_max_tokens})
+            else:
+                obj = _parse_json_object(raw)
+                items = obj.get("items")
+                if isinstance(items, list):
+                    for item in items:
+                        if not isinstance(item, dict):
+                            continue
+                        idx = item.get("index")
+                        if (
+                            isinstance(idx, int)
+                            and not isinstance(idx, bool)
+                            and 1 <= idx <= len(chunk)
+                        ):
+                            parsed[idx] = {
+                                "entities": item.get("entities", []),
+                                "relations": item.get("relations", []),
+                            }
+        except Exception as exc:  # noqa: BLE001 — batch fault falls back per item
+            logger.warning("haiku batch extraction failed; falling back per item",
+                           extra={"batch_size": len(chunk), "reason": type(exc).__name__,
+                                  "detail": str(exc)})
+
+        results: dict[str, dict[str, Any]] = {}
+        for i, text in enumerate(chunk, start=1):
+            data = parsed.get(i)
+            if data is not None:
+                self._cache_put(text, data)
+                results[text] = data
+            else:
+                results[text] = self._safe_call(text)
+        return results
+
+    def _entities_from(self, data: dict[str, Any]) -> list[ExtractedEntity]:
         ents = (
             ExtractedEntity(name=str(e["name"]), label=str(e.get("label", "Concept")))
             for e in data.get("entities", [])
@@ -356,10 +446,7 @@ class HaikuExtractor:
         )
         return _dedupe_entities(ents)
 
-    def extract_relations(
-        self, text: str, entities: Sequence[ExtractedEntity]
-    ) -> list[ExtractedRelation]:
-        data = self._call(text)
+    def _relations_from(self, data: dict[str, Any]) -> list[ExtractedRelation]:
         out: list[ExtractedRelation] = []
         for r in data.get("relations", []):
             if isinstance(r, dict) and r.get("source") and r.get("target"):
@@ -368,6 +455,53 @@ class HaikuExtractor:
                     label = coerce_relation(str(r.get("relationship", "")), self.relation_labels)
                     out.append(ExtractedRelation(src, tgt, label))
         return out
+
+    def extract(self, text: str) -> list[ExtractedEntity]:
+        return self._entities_from(self._call(text))
+
+    def extract_relations(
+        self, text: str, entities: Sequence[ExtractedEntity]
+    ) -> list[ExtractedRelation]:
+        return self._relations_from(self._call(text))
+
+    def extract_batch(
+        self,
+        texts: Sequence[str],
+        *,
+        batch_size: int | None = None,
+        concurrency: int | None = None,
+    ) -> list[tuple[list[ExtractedEntity], list[ExtractedRelation]]]:
+        """Extract entities + relations for every text in `texts`, packing up to `batch_size`
+        uncached passages per LLM call and running chunks concurrently."""
+        if not texts:
+            return []
+        bs = batch_size if batch_size is not None else settings.extraction_batch_size
+        workers = concurrency if concurrency is not None else settings.extraction_concurrency
+        by_text: dict[str, dict[str, Any]] = {}
+        uncached: list[str] = []
+        for text in dict.fromkeys(texts):
+            cached = self._cache_get(text)
+            if cached is not None:
+                by_text[text] = cached
+            else:
+                uncached.append(text)
+        if uncached:
+            step = max(1, bs)
+            chunks = [uncached[i : i + step] for i in range(0, len(uncached), step)]
+            if len(chunks) == 1 or workers <= 1:
+                for chunk in chunks:
+                    by_text.update(self._call_chunk(chunk))
+            else:
+                with ThreadPoolExecutor(max_workers=min(workers, len(chunks))) as executor:
+                    for chunk_res in executor.map(self._call_chunk, chunks):
+                        by_text.update(chunk_res)
+        return [
+            (
+                self._entities_from(by_text.get(text, {})),
+                self._relations_from(by_text.get(text, {})),
+            )
+            for text in texts
+        ]
 
 
 class LayeredExtractor:

@@ -210,3 +210,85 @@ def test_explicit_valid_time_on_entities(db: StandardDatabase) -> None:
     )
     assert berlin["valid_time_explicit"] is True
     assert berlin["valid_time"].startswith("2019-01-01")
+
+
+# ── HaikuExtractor.extract_batch & bounded cache ──────────
+def test_haiku_extractor_batch_packs_texts_and_populates_cache() -> None:
+    calls: list[str] = []
+
+    def handler(prompt: str, system: str | None) -> str:
+        calls.append(prompt)
+        return (
+            '{"items": ['
+            '{"index": 1, "entities": [{"name": "Alice", "label": "Person"}], "relations": []},'
+            '{"index": 2, "entities": [{"name": "Acme", "label": "Organization"}, '
+            '{"name": "Berlin", "label": "Location"}], '
+            '"relations": [{"source": "Acme", "target": "Berlin", "relationship": "subtopic_of"}]}'
+            ']}'
+        )
+
+    ext = HaikuExtractor(generator=FakeGenerator(handler))
+    out = ext.extract_batch(["Alice arrived.", "Acme opened in Berlin.", "Alice arrived."])
+    assert len(calls) == 1  # deduplicated + packed into 1 LLM call
+    assert [e.name for e in out[0][0]] == ["Alice"]
+    assert [e.name for e in out[1][0]] == ["Acme", "Berlin"]
+    assert out[1][1] == [ExtractedRelation("Acme", "Berlin", "subtopic_of")]
+    assert [e.name for e in out[2][0]] == ["Alice"]
+    # Follow-up single calls hit the populated cache without extra LLM calls.
+    assert [e.name for e in ext.extract("Alice arrived.")] == ["Alice"]
+    assert len(calls) == 1
+
+
+def test_haiku_extractor_batch_falls_back_only_for_missing_items() -> None:
+    calls: list[str] = []
+
+    def handler(prompt: str, system: str | None) -> str:
+        calls.append(prompt)
+        if "[1]" in prompt:
+            # Drop index 2 intentionally → only index 2 should fall back.
+            return (
+                '{"items": ['
+                '{"index": 1, "entities": [{"name": "Alpha", "label": "Concept"}],'
+                ' "relations": []},'
+                '{"index": 3, "entities": [{"name": "Gamma", "label": "Concept"}],'
+                ' "relations": []}'
+                ']}'
+            )
+        return '{"entities": [{"name": "Beta", "label": "Concept"}], "relations": []}'
+
+    ext = HaikuExtractor(generator=FakeGenerator(handler))
+    out = ext.extract_batch(["Alpha text", "Beta text", "Gamma text"])
+    assert len(calls) == 2  # 1 batch call + 1 fallback call for the missing item
+    assert [[e.name for e in ents] for ents, _ in out] == [["Alpha"], ["Beta"], ["Gamma"]]
+
+
+def test_haiku_extractor_batch_is_fail_soft_on_errors() -> None:
+    def handler(prompt: str, system: str | None) -> str:
+        if "[1]" in prompt:
+            raise RuntimeError("batch 503")
+        if "Bad" in prompt:
+            raise RuntimeError("item 503")
+        return '{"entities": [{"name": "Good", "label": "Concept"}], "relations": []}'
+
+    ext = HaikuExtractor(generator=FakeGenerator(handler))
+    out = ext.extract_batch(["Good text", "Bad text"])
+    assert [[e.name for e in ents] for ents, _ in out] == [["Good"], []]
+
+
+def test_haiku_extractor_cache_evicts_oldest_when_full() -> None:
+    calls: list[str] = []
+
+    def handler(prompt: str, system: str | None) -> str:
+        calls.append(prompt)
+        return '{"entities": [{"name": "X", "label": "Concept"}], "relations": []}'
+
+    ext = HaikuExtractor(generator=FakeGenerator(handler), max_cache_size=2)
+    ext.extract("t1")
+    ext.extract("t2")
+    ext.extract("t1")  # touch t1 so t2 becomes oldest
+    ext.extract("t3")  # evicts t2
+    assert len(calls) == 3
+    ext.extract("t1")  # still cached
+    assert len(calls) == 3
+    ext.extract("t2")  # evicted → re-fetched
+    assert len(calls) == 4
