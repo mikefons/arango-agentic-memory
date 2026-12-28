@@ -8,9 +8,17 @@ vector-index tests can run once they land in later steps.
 
 from __future__ import annotations
 
+import os
 import time
 import uuid
 from collections.abc import Callable, Iterator, Sequence
+
+# Pin fake providers before importing arango_memory so a local core/.env (e.g.
+# EMBEDDING_PROVIDER=openai / EXTRACTION_PROVIDER=haiku) never leaks real providers into
+# local pytest runs. Set ARANGO_MEMORY_TEST_LIVE_PROVIDERS=1 to opt out.
+if os.environ.get("ARANGO_MEMORY_TEST_LIVE_PROVIDERS") != "1":
+    for _provider in ("EMBEDDING", "EXTRACTION", "GENERATION", "RERANKER"):
+        os.environ[f"{_provider}_PROVIDER"] = "fake"
 
 import pytest
 from arango import ArangoClient

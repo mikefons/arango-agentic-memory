@@ -179,3 +179,59 @@ def test_cli_threads_read_size_answer_style_and_lenient_judge() -> None:
     defaults = _build_parser().parse_args(["d.json"])
     assert defaults.answer_style == "reasoned" and defaults.lenient_judge is False
     assert defaults.max_memory_tokens == 1500
+
+
+def test_benchmark_bulk_ingests_supports_no_extract_skip_ingest_and_concurrency(
+    db: StandardDatabase, client: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import arango_memory.eval.locomo as locomo
+    from arango_memory.client import ArangoMemoryClient
+
+    assert isinstance(client, ArangoMemoryClient)
+    sample = Sample(
+        sample_id="bench_fast",
+        sessions=[
+            [
+                Turn(speaker="User", text="Alice adopted a golden retriever named Rex."),
+                Turn(speaker="Assistant", text="Rex sounds wonderful!"),
+            ],
+            [
+                Turn(speaker="User", text="Bob moved to Zurich for work."),
+            ],
+        ],
+        qa=[
+            QA(question="What is the dog's name?", answer="Rex", gold_fact="named Rex"),
+            QA(question="Where did Bob move?", answer="Zurich", gold_fact="moved to Zurich"),
+        ],
+    )
+
+    # extract=False skips entity extraction while still indexing memories for retrieval.
+    r1 = run_benchmark(db, [sample], k=10, extract=False)
+    assert r1.recall_at_k == 1.0
+    ents = list(db.aql.execute("FOR e IN entities FILTER e.tenant_id == 'bench_fast' RETURN 1"))
+    assert ents == []
+
+    # skip_ingest=True re-scores the existing tenant without calling store_many again.
+    monkeypatch.setattr(
+        locomo, "store_many", lambda *a, **k: pytest.fail("store_many called on skip_ingest")
+    )
+    r2 = run_benchmark(
+        db,
+        [sample],
+        k=10,
+        skip_ingest=True,
+        concurrency=2,
+        db_factory=lambda: ArangoMemoryClient(client.config).connect(),
+    )
+    assert r2.n_questions == 2
+    assert r2.recall_at_k == 1.0
+
+
+def test_cli_accepts_perf_and_ablation_flags() -> None:
+    args = _build_parser().parse_args(
+        ["d.json", "--no-extract", "--skip-ingest", "--concurrency", "4", "--max-samples", "2"]
+    )
+    assert args.no_extract is True
+    assert args.skip_ingest is True
+    assert args.concurrency == 4
+    assert args.max_samples == 2
