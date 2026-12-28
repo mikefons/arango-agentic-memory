@@ -20,7 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -90,6 +90,10 @@ def run_benchmark(
     scores_out: Path | None = None,
     answer_style: AnswerStyle = "reasoned",
     lenient_judge: bool = False,
+    extract: bool = True,
+    skip_ingest: bool = False,
+    concurrency: int = 1,
+    db_factory: Callable[[], StandardDatabase] | None = None,
 ) -> BenchmarkReport:
     """Run every sample, aggregate to overall + per-category metrics vs §23 targets.
 
@@ -103,14 +107,18 @@ def run_benchmark(
     for i, sample in enumerate(samples, 1):
         turns = sum(len(session) for session in sample.sessions)
         if progress:
+            verb = "re-scoring" if skip_ingest else f"ingesting {turns} turns, scoring"
             print(
-                f"[{i}/{total}] {sample.sample_id}: ingesting {turns} turns, "
-                f"scoring {len(sample.qa)} questions…",
+                f"[{i}/{total}] {sample.sample_id}: {verb} {len(sample.qa)} questions…",
                 file=sys.stderr, flush=True,
             )
-        result = run_eval(db, sample, mode=mode, k=k, max_memory_tokens=max_memory_tokens,
-                          rerank=rerank, judge=judge, event_times=event_times,
-                          answer_style=answer_style, lenient_judge=lenient_judge)
+        result = run_eval(
+            db, sample, mode=mode, k=k, max_memory_tokens=max_memory_tokens,
+            rerank=rerank, judge=judge, event_times=event_times,
+            answer_style=answer_style, lenient_judge=lenient_judge,
+            extract=extract, skip_ingest=skip_ingest,
+            concurrency=concurrency, db_factory=db_factory,
+        )
         scores.extend(result.questions)
         if scores_out is not None:
             with scores_out.open("a") as out:
@@ -217,6 +225,14 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="LLM-judge each generated answer (needs a real generator)")
     parser.add_argument("--no-event-times", action="store_true",
                         help="store turns without their session dates (the baseline arm)")
+    parser.add_argument("--no-extract", action="store_true",
+                        help="skip entity extraction during ingestion (fast retrieval-only run)")
+    parser.add_argument("--skip-ingest", action="store_true",
+                        help="re-score an already-ingested DB without re-storing turns")
+    parser.add_argument("--concurrency", type=int, default=1,
+                        help="score up to N QA questions per sample concurrently")
+    parser.add_argument("--max-samples", type=int, default=None,
+                        help="evaluate only the first N samples (fast ablation slice)")
     parser.add_argument("--scores-out", type=Path,
                         help="append one JSON line per question here, for pairing runs")
     return parser
@@ -229,11 +245,16 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     db = ArangoMemoryClient().connect()
     ensure_schema(db)
+    samples = load_dataset(args.dataset)
+    if args.max_samples is not None:
+        samples = samples[: args.max_samples]
     report = run_benchmark(
-        db, load_dataset(args.dataset), mode=args.mode, k=args.k,
+        db, samples, mode=args.mode, k=args.k,
         max_memory_tokens=args.max_memory_tokens, rerank=args.rerank, progress=True,
         judge=args.judge, event_times=not args.no_event_times, scores_out=args.scores_out,
         answer_style=args.answer_style, lenient_judge=args.lenient_judge,
+        extract=not args.no_extract, skip_ingest=args.skip_ingest,
+        concurrency=args.concurrency,
     )
     print(_format(report))
     return 0 if report.passed else 1

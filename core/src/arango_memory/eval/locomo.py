@@ -14,18 +14,21 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
 from arango.database import StandardDatabase
 
+from ..client import ArangoMemoryClient
 from ..config import settings
 from ..generation import Generator, get_generator
-from ..ingest.store import store
-from ..retrieve.search import retrieve
+from ..ingest.store import StoreItem, store_many
+from ..retrieve.search import force_view_sync, retrieve
 
 AnswerStyle = Literal["reasoned", "short"]
 
@@ -214,30 +217,48 @@ def run_eval(
     event_times: bool = True,
     answer_style: AnswerStyle = "reasoned",
     lenient_judge: bool = False,
+    extract: bool = True,
+    skip_ingest: bool = False,
+    concurrency: int = 1,
+    db_factory: Callable[[], StandardDatabase] | None = None,
 ) -> EvalResult:
     """Ingest a sample's sessions (tenant = sample_id), then score its QA pairs.
+
+    Uses `store_many` (single batch embed + bulk insert + batched graph pass) + `force_view_sync`
+    instead of serial per-turn `store()` calls. Set `extract=False` to skip entity extraction,
+    `skip_ingest=True` to re-score an already-ingested database when iterating on retrieval knobs,
+    and `concurrency > 1` to score QA pairs in parallel (each worker uses its own DB handle from
+    `db_factory` because a python-arango handle is not safe to share across threads).
 
     `judge=True` also grades each generated answer with the LongMemEval LLM judge (same
     generator), since token-F1 scores a right date written another way as wrong.
     `lenient_judge=True` also grades it with `judge_lenient`, for comparison with published
     LoCoMo scores; the strict judge stays the reported accuracy.
     `event_times=False` stores the turns without their session dates, the baseline arm."""
-    turn_index = 0
-    for session in sample.sessions:
-        for turn in session:
-            store(
+    if not skip_ingest:
+        items: list[StoreItem] = []
+        turn_index = 0
+        for session_idx, session in enumerate(sample.sessions):
+            sid = f"s{session_idx}"
+            for turn in session:
+                items.append(
+                    StoreItem(
+                        content=f"{turn.speaker}: {turn.text}",
+                        turn_index=turn_index,
+                        session_id=sid,
+                        event_time=turn.event_time if event_times else None,
+                    )
+                )
+                turn_index += 1
+        if items:
+            store_many(
                 db,
-                content=f"{turn.speaker}: {turn.text}",
+                items,
                 tenant_id=sample.sample_id,
                 agent_id=agent_id,
-                turn_index=turn_index,
-                event_time=turn.event_time if event_times else None,
+                extract=extract,
             )
-            turn_index += 1
-
-    _await_consistency(
-        db, sample, agent_id, attempts=consistency_attempts, delay=consistency_delay
-    )
+            force_view_sync(db, sample.sample_id)
 
     # Score F1 against a generated answer when a real generator is configured; otherwise
     # fall back to the top retrieved turn (a weak proxy — see the module docstring).
@@ -248,10 +269,9 @@ def run_eval(
     if judge:
         from .longmemeval import judge_correct, judge_lenient  # longmemeval imports this module
 
-    result = EvalResult(sample_id=sample.sample_id, k=k)
-    for qa in sample.qa:
+    def score_one(handle: StandardDatabase, qa: QA) -> QuestionScore:
         retrieved = retrieve(
-            db,
+            handle,
             query=qa.question,
             tenant_id=sample.sample_id,
             agent_id=agent_id,
@@ -259,6 +279,7 @@ def run_eval(
             k=k,
             max_memory_tokens=max_memory_tokens,
             rerank=rerank,
+            record_access=False,
         )
         hit_texts = [h.text for h in retrieved.hits]
         if answer_from_generation:
@@ -272,23 +293,37 @@ def run_eval(
         )
         support = qa.support()
         fraction = _recall_fraction(hit_texts, support)
-        result.questions.append(
-            QuestionScore(
-                question=qa.question,
-                # all-hops-present: for single-fact support this equals the old _recall_hit
-                recall_hit=bool(support) and fraction == 1.0,
-                f1=_token_f1(predicted, qa.answer),
-                category=qa.category,
-                tokens_injected=retrieved.tokens_injected,
-                recall_fraction=fraction,
-                correct=correct,
-                answer=predicted,
-                correct_lenient=(
-                    judge_lenient(qa.question, qa.answer, predicted, judge=generator)
-                    if judge and lenient_judge else None
-                ),
-            )
+        return QuestionScore(
+            question=qa.question,
+            # all-hops-present: for single-fact support this equals the old _recall_hit
+            recall_hit=bool(support) and fraction == 1.0,
+            f1=_token_f1(predicted, qa.answer),
+            category=qa.category,
+            tokens_injected=retrieved.tokens_injected,
+            recall_fraction=fraction,
+            correct=correct,
+            answer=predicted,
+            correct_lenient=(
+                judge_lenient(qa.question, qa.answer, predicted, judge=generator)
+                if judge and lenient_judge else None
+            ),
         )
+
+    result = EvalResult(sample_id=sample.sample_id, k=k)
+    if concurrency <= 1 or len(sample.qa) <= 1:
+        result.questions = [score_one(db, qa) for qa in sample.qa]
+    else:
+        factory = db_factory or (lambda: ArangoMemoryClient().connect())
+        local = threading.local()
+
+        def worker(qa: QA) -> QuestionScore:
+            handle = getattr(local, "db", None)
+            if handle is None:
+                handle = local.db = factory()
+            return score_one(handle, qa)
+
+        with ThreadPoolExecutor(max_workers=min(concurrency, len(sample.qa))) as executor:
+            result.questions = list(executor.map(worker, sample.qa))
     return result
 
 
