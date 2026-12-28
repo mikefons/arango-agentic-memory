@@ -8,15 +8,19 @@ threshold`):
     a false alarm just clears the flag. Names that state different amounts
     ("$2M annually", "$1.4M") are always a false alarm, without asking the model.
   - **Distillation** — a well-attested entity gets a one-sentence summary from
-    the memories that mention it, and is marked consolidated.
+    the memories that mention it, and is marked consolidated. An entity whose memories
+    haven't changed since its last summary is skipped.
 
 Two phases: decide everything first, then a **circuit breaker** halts the whole
 run (applies nothing) if too large a fraction would be deprecated — a poisoning
-safeguard. It's a callable pass (tested directly); scheduling is an ops concern.
+safeguard. A model call that fails costs only its own entity: the rest is applied, then the
+error is raised, and the next run does what is left. It's a callable pass (tested directly);
+scheduling is an ops concern.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -67,7 +71,7 @@ FOR e IN entities
 _MENTIONING = """
 FOR m IN 1..1 INBOUND @entity_id mentions
   FILTER m.invalid_at == null
-  SORT NOT_NULL(m.event_time, m.created_at) DESC
+  SORT NOT_NULL(m.event_time, m.created_at) DESC, m._key
   LIMIT @limit
   RETURN m.text
 """
@@ -112,12 +116,25 @@ def _different_amounts(a: str, b: str) -> bool:
     return bool(in_a and in_b) and in_a.isdisjoint(in_b)
 
 
-def _complete_all(gen: Generator, calls: list[tuple[str, str]]) -> list[str]:
-    """Replies to (system, prompt) calls, in order. The first call that fails raises."""
+def _source(gen: Generator, prompt: str) -> str:
+    """Identifies everything a summary is made from: same source, no need to write it again."""
+    raw = "\x1f".join((gen.model, _DISTILL_SYSTEM, prompt))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _complete_all(gen: Generator, calls: list[tuple[str, str]]) -> list[str | Exception]:
+    """Replies to (system, prompt) calls, in order; the error in place of a call that failed."""
     if not calls:
         return []
+
+    def complete(call: tuple[str, str]) -> str | Exception:
+        try:
+            return gen.complete(call[1], system=call[0])
+        except Exception as exc:
+            return exc
+
     with ThreadPoolExecutor(max_workers=min(settings.dream_concurrency, len(calls))) as executor:
-        return list(executor.map(lambda call: gen.complete(call[1], system=call[0]), calls))
+        return list(executor.map(complete, calls))
 
 
 def run_dream_state(
@@ -168,11 +185,11 @@ def run_dream_state(
 
     supersessions: list[tuple[str, str]] = []  # (new_key, old_key)
     clears: list[str] = []
-    summaries: list[tuple[str, str]] = []
+    summaries: list[tuple[str, str, str]] = []  # (key, summary, source)
 
     # Read everything first, on this thread: the database handle isn't shared with the pool.
     conflicts: list[tuple[dict[str, Any], dict[str, Any]]] = []  # (entity, target)
-    to_distill: list[tuple[str, str]] = []  # (key, prompt)
+    to_distill: list[tuple[str, str, str]] = []  # (key, prompt, source)
     for entity in candidates:
         key = entity["_key"]
         if entity.get("needs_review") and entity.get("conflict_with"):
@@ -199,14 +216,24 @@ def run_dream_state(
             texts = list(
                 cast(Cursor, db.aql.execute(_MENTIONING, bind_vars=mention_bind))
             )
-            to_distill.append((key, "\n".join(f"- {t}" for t in texts)))
+            prompt = "\n".join(f"- {t}" for t in texts)
+            source = _source(gen, prompt)
+            unchanged = entity.get("summary") and entity.get("summary_source") == source
+            if texts and not unchanged:
+                to_distill.append((key, prompt, source))
 
     replies = _complete_all(gen, [
         *((_CONFLICT_SYSTEM, f"A: {e['name']}\nB: {t['name']}") for e, t in conflicts),
-        *((_DISTILL_SYSTEM, prompt) for _, prompt in to_distill),
+        *((_DISTILL_SYSTEM, prompt) for _, prompt, _ in to_distill),
     ])
+    errors = [r for r in replies if isinstance(r, Exception)]
+    if errors:
+        logger.warning("dream model calls failed; applying the rest",
+                       extra={"failed": len(errors), "calls": len(replies)})
 
     for (entity, target), reply in zip(conflicts, replies[:len(conflicts)], strict=True):
+        if isinstance(reply, Exception):
+            continue  # still flagged, so the next run asks again
         if reply.strip().upper().startswith("CONTRADICTS"):
             # Tiebreaker (§12): the better-attested entity survives; the
             # weaker one is superseded. Belief, then mention_count.
@@ -218,13 +245,19 @@ def run_dream_state(
                 supersessions.append((entity["_key"], target["_key"]))  # entity wins
         else:
             clears.append(entity["_key"])
-    for (key, _), reply in zip(to_distill, replies[len(conflicts):], strict=True):
-        if summary := reply.strip():
-            summaries.append((key, summary))
+    for (key, _, source), reply in zip(to_distill, replies[len(conflicts):], strict=True):
+        if isinstance(reply, Exception):
+            continue
+        if getattr(reply, "truncated", False):  # half a sentence: keep the summary it has
+            metrics.emit("degraded", op="distill", reason="truncated")
+        elif summary := reply.strip():
+            summaries.append((key, summary, source))
 
     reviewed = len(candidates)
     if reviewed and len(supersessions) / reviewed > breaker:
         metrics.emit("consolidation", promoted=0, superseded=0, cleared=0, breaker_tripped=True)
+        if errors:
+            raise errors[0]
         return DreamResult(
             reviewed=reviewed, breaker_tripped=True, memories_superseded=linked, merged=merged,
             observations=observed)
@@ -236,8 +269,9 @@ def run_dream_state(
         entities.update({"_key": new_key, "needs_review": False})
     for key in clears:
         entities.update({"_key": key, "needs_review": False})
-    for key, summary in summaries:
-        entities.update({"_key": key, "summary": summary, "consolidated_at": now})
+    for key, summary, source in summaries:
+        entities.update({"_key": key, "summary": summary, "summary_source": source,
+                         "consolidated_at": now})
 
     metrics.emit(
         "consolidation",
@@ -246,6 +280,8 @@ def run_dream_state(
         cleared=len(clears),
         breaker_tripped=False,
     )
+    if errors:
+        raise errors[0]
     return DreamResult(
         reviewed=reviewed,
         superseded=len(supersessions),

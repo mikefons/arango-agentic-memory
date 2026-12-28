@@ -21,6 +21,8 @@ repository.
 
 ### Changed
 
+- **`POST /v1/dream` no longer rewrites summaries that would not change.** Every run asked the model again
+  about every well-attested entity. It now skips one whose memories, and model, are the same as last time.
 - **`POST /v1/dream` is faster on tenants with many entities.** Its conflict checks and entity summaries
   ran one model call at a time; now up to `DREAM_CONCURRENCY` (default 8) run at once. The Due-Diligence
   Room's pass needed about 24 calls and ran past the demo's 30-second limit.
@@ -30,6 +32,12 @@ repository.
 
 ### Fixed
 
+- **A failed model call no longer discards a whole Dream State run.** The replies that arrived are applied
+  before the error is returned, and the next run does only what is left. A summary cut off at the token
+  limit is no longer stored.
+- **Model calls are time-limited.** A call to the embedding or language model that got no answer could wait
+  10 minutes, the model libraries' default. It is now given up and tried again after `MODEL_TIMEOUT_SECONDS`
+  (default 60).
 - **Due-Diligence Room:** the evidence graph fills in as a live run goes. It was read when the run started
   and again when it ended, so after a reset it stayed empty for most of the run. The red-team's reply
   limit is doubled to 8,192 tokens: a live reply had reached 3,271 of 4,096, and one that is cut off

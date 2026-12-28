@@ -3007,7 +3007,8 @@ Conflict-resolution foundations (§5, §12), machinery-only. Delivered:
 Threshold-driven consolidation pass (§13) — completes Step 4. Delivered:
 - **`lifecycle/dream.py:run_dream_state`**: reviews flagged (`needs_review`) + well-attested (`mention_count ≥ threshold`) entities; two-phase (decide → circuit-breaker → apply).
 - **Conflict confirmation** (consumes `needs_review`): Haiku reviews the flagged entity vs its `conflict_with` target → `CONTRADICTS` ⇒ `supersede()` + clear; `DISTINCT` ⇒ clear. Two names that state different sums of money or percentages (`$2M annually`, `$1.4M`) are cleared as distinct without a model call.
-- **Distillation**: well-attested entities get a one-sentence `summary` + `consolidated_at` (new entity fields).
+- **Distillation**: well-attested entities get a one-sentence `summary` + `consolidated_at` (new entity fields). `summary_source` fingerprints what the summary was made from (model, prompt, memories), so an unchanged entity is skipped; a reply cut off at the token limit is not stored.
+- **Failed model calls**: one costs only its own entity. The rest is applied, then the error is raised; the next run does what is left.
 - **Circuit breaker**: halts the whole run (applies nothing) if planned supersessions exceed `dream_breaker_threshold` (poisoning safeguard).
 - **Verified**: 78 tests (4 + prior 74). *Deferred*: GAM session-topic trigger (separable); callable pass — scheduling → ops/Step 7; multi-tenant = caller iterates.
 

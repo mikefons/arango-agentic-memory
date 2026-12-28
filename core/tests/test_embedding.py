@@ -100,3 +100,10 @@ def test_get_embedder_openai_requires_key() -> None:
 def test_openai_embedder_waits_out_rate_limits() -> None:
     emb = OpenAIEmbedder(api_key="sk-test")
     assert emb._client.max_retries >= 8
+
+
+def test_openai_embedder_is_time_limited() -> None:
+    cfg = Settings(embedding_provider="openai", openai_api_key="sk-test", model_timeout_seconds=30)
+    emb = get_embedder(cfg)
+    assert isinstance(emb, OpenAIEmbedder)
+    assert emb._client.timeout == 30
