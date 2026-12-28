@@ -66,6 +66,7 @@ Status: ✅ shipped · 🔄 built, merge pending · ✖ closed (won't do). Unmar
 | 32 | GW-3 | Graph rerank slots + bridge context ✅ — 5 graph-only memories join the rerank window, read behind their bridge entity and seed; 2Wiki held-out top-10 0.767 → 0.853 and answer accuracy 0.418 → 0.517, LongMemEval unchanged; on by default for reranked reads. Wider rerank window, larger cross-encoder and pair scoring measured for the rest of the gap and dropped (DESIGN §23 rev 113) | M | GW-2 |
 | 33 | GW-4 | LoCoMo graph on/off ✅ — the graph **lowers** top-10 recall 0.729 → 0.703 with the GW-3 defaults; the bridge context lifts look-alikes that share only the speaker's name (DESIGN §23 rev 115). Fixed by GW-5 | S–M | GW-3 |
 | 34 | GW-5 | Bridge-entity limit ✅ — graph slots and the bridge reading only through entities with ≤ 5 mentions (`GRAPH_BRIDGE_MAX_MENTIONS`); LoCoMo top-10 recall 0.703 → 0.730 (graph off 0.730), 2Wiki held out keeps 0.853, LongMemEval unchanged (DESIGN §23 rev 117) | S | GW-4 |
+| 35 | DM-1 | Merging duplicate entities: five open problems to find better solutions for — not scheduled | M | — |
 
 Recommended sequence: **MA-1 → MA-2 → MA-3 → MA-4 → MA-5 → MA-6**, with MA-7/MA-8
 schedulable any time (no dependencies on the others). MA-1…MA-8 are **shipped**. **RQ-1**
@@ -2053,7 +2054,6 @@ proxy, three runs each:
 |---|---|---|---|
 | 16 | 16.6–17.4 s | 13.9–15.2 s | about 1.4 → 1.0 s |
 | 64 | 7.7–9.2 s | 6.9–8.5 s | about 1.7 → 1.3 s |
-| 65 | DM-1 | Merging duplicate entities: five open problems to find better solutions for — not scheduled | M | — |
 
 **Hosted run after #311 (2026-11-26, hard-reset room, batch 64, concurrency 4).** Verdict
 "pass", 11 contradictions, 102 claims, 7 batched commits, both flushes drained, 342 relationship
