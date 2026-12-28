@@ -14,7 +14,7 @@ export type CampaignEvent =
   | { type: "step"; step: CampaignStep }
   | { type: "disputes"; disputes: Dispute[] }
   | { type: "memo"; memo: Memo }
-  | { type: "done"; ok: boolean };
+  | { type: "done"; ok: boolean; error?: string };
 
 // ── Core graph (as returned by GET /v1/graph) ──────────────────────────────
 export interface CoreGraphNode {
@@ -75,6 +75,21 @@ export interface GraphView {
 export function nextGraph(shown: GraphView | null, loaded: GraphView): GraphView {
   if (!shown) return loaded;
   return loaded.fallback || JSON.stringify(loaded) === JSON.stringify(shown) ? shown : loaded;
+}
+
+/** Canonical signature of a graph's structure (nodes + edge pairs), ignoring belief/salience/
+ *  community floats. Used so metric-only refreshes update node/edge data in place without
+ *  re-running ELK layout or scrambling positions. */
+export function graphTopologyKey(view: GraphView): string {
+  const nodes = view.nodes
+    .map((n) => n.id)
+    .sort()
+    .join(",");
+  const edges = view.edges
+    .map((e) => `${e.source}>${e.target}:${e.relationship}`)
+    .sort()
+    .join(",");
+  return `${nodes}|${edges}`;
 }
 
 /**

@@ -53,14 +53,51 @@ export function liveSpecialist(roomId: string, config: SpecialistConfig) {
   });
 }
 
-/** Reconcile the Room's memory: salience + communities (best-effort so a slow pass can't
- *  stall the run). Dream-State is the heaviest pass — opt in with DILIGENCE_DREAM=1. */
-export async function liveConsolidate(roomId: string): Promise<void> {
-  await salience(roomId).catch(() => undefined);
-  await community(roomId).catch(() => undefined);
-  if (process.env.DILIGENCE_DREAM === "1") {
-    await dream(roomId).catch(() => undefined);
+export interface ConsolidateOutcome {
+  ok: boolean;
+  detail: string;
+}
+
+function errMsg(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** Reconcile the Room's memory: salience + communities in parallel, plus optional Dream State
+ *  (`DILIGENCE_DREAM=1`). Non-fatal so the campaign still advances to red-team, but every failure
+ *  is logged and reported in the step outcome instead of swallowed silently. */
+export async function liveConsolidate(roomId: string): Promise<ConsolidateOutcome> {
+  const ran: string[] = [];
+  const failures: string[] = [];
+
+  const [salRes, comRes] = await Promise.allSettled([salience(roomId), community(roomId)]);
+  if (salRes.status === "fulfilled") {
+    ran.push("salience");
+  } else {
+    console.error("[campaign] consolidate salience failed:", salRes.reason);
+    failures.push(`salience: ${errMsg(salRes.reason)}`);
   }
+  if (comRes.status === "fulfilled") {
+    ran.push("community");
+  } else {
+    console.error("[campaign] consolidate community failed:", comRes.reason);
+    failures.push(`community: ${errMsg(comRes.reason)}`);
+  }
+
+  if (process.env.DILIGENCE_DREAM === "1") {
+    try {
+      await dream(roomId);
+      ran.push("dream");
+    } catch (err) {
+      console.error("[campaign] consolidate dream failed:", err);
+      failures.push(`dream: ${errMsg(err)}`);
+    }
+  }
+
+  if (failures.length === 0) {
+    return { ok: true, detail: ran.join(" + ") };
+  }
+  const okPart = ran.length > 0 ? `${ran.join(" + ")} ok; ` : "";
+  return { ok: false, detail: `${okPart}${failures.join("; ")}` };
 }
 
 /** Cross-examine shared memory and record the red-team's disputes. */

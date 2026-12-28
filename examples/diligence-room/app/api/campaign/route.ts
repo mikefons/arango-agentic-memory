@@ -31,7 +31,10 @@ export async function POST(req: Request) {
     {
       runSpecialist: (config) => liveSpecialist(roomId, config),
       flush: async () => void (await liveFlush(roomId)),
-      consolidate: () => liveConsolidate(roomId),
+      consolidate: async () => {
+        const outcome = await liveConsolidate(roomId);
+        if (!outcome.ok) throw new Error(outcome.detail);
+      },
       runRedTeam: () => liveRedTeam(roomId),
       runSynthesis: () => liveSynthesis(roomId),
     },

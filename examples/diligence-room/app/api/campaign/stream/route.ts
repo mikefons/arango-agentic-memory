@@ -61,9 +61,20 @@ export async function GET(req: Request) {
             await sleep(ev.type === "step" ? 700 : 400);
           }
         }
-      } catch {
-        // A live read blew up → finish with the canned run so the demo still completes.
-        for (const ev of goldenEvents(GOLDEN_RUN)) send(ev);
+      } catch (err) {
+        if (runId) {
+          // Never silently substitute the canned golden replay for a live run the user asked for:
+          // surface the failure so they know the live stream broke instead of seeing fake results.
+          console.error("[campaign/stream] live stream failed:", err);
+          const detail = err instanceof Error ? err.message : String(err);
+          send({
+            type: "done",
+            ok: false,
+            error: `Live campaign stream failed (${detail}). Retry or turn off live mode for the canned demo.`,
+          });
+        } else {
+          for (const ev of goldenEvents(GOLDEN_RUN)) send(ev);
+        }
       } finally {
         controller.close();
       }

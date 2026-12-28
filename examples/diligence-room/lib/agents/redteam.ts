@@ -98,8 +98,8 @@ export function makeDisputeFinder(model: LanguageModel, onCall?: OnLlmCall): Dis
     const rendered = claims
       .map((c, i) => `${i + 1}. [${c.agent_id ?? "?"}] ${c.text}`)
       .join("\n");
+    const started = Date.now();
     try {
-      const started = Date.now();
       const result = await generateText({
         model,
         output: Output.object({ schema: DisputeSchema }),
@@ -113,12 +113,11 @@ export function makeDisputeFinder(model: LanguageModel, onCall?: OnLlmCall): Dis
       onCall?.(llmStats(Date.now() - started, result));
       return result.output.disputes;
     } catch (err) {
-      // The red-team is one big structured-output call (small model, whole claim pool, 60s abort) —
-      // the campaign's most fragile step. Degrade instead of hard-failing: log the real cause
-      // (schema/truncation vs timeout vs provider) to the server so it's visible in the platform
-      // logs, and return no disputes so the run still reaches synthesis and produces a memo.
+      // Never swallow a red-team failure into []: an empty dispute list would pass redteam as "ok"
+      // and let synthesis write a clean memo with zero cross-examination. Log and propagate so the
+      // workflow marks redteam failed and skips synthesis.
       console.error("[red-team] dispute finder failed:", err);
-      return [];
+      throw err;
     }
   };
 }

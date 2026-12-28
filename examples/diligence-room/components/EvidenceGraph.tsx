@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
   Controls,
@@ -20,7 +20,7 @@ import { EvidenceNode, type EvidenceFlowNode } from "./EvidenceNode";
 import { NODE_HEIGHT, communityHue, drawnEdges, nodeWidth, placeLabels, shortLabel } from "@/lib/graph-viz";
 import { highlightIds } from "@/lib/dispute-map";
 import type { Dispute } from "@/lib/agents/redteam";
-import { nextGraph, type GraphView, type GraphViewNode } from "@/lib/room-state";
+import { graphTopologyKey, nextGraph, type GraphView, type GraphViewNode } from "@/lib/room-state";
 
 /** How often a live graph reloads during a run. Claims are committed in the background, so the
  *  end of a phase says little about when they become readable. */
@@ -74,18 +74,26 @@ function Inner({
   const [nodes, setNodes, onNodesChange] = useNodesState<EvidenceFlowNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<RelationFlowEdge>([]);
   const [view, setView] = useState<GraphView | null>(null);
+  const lastTopologyRef = useRef<string>("");
+  const fittedRef = useRef(false);
   const rf = useReactFlow();
   const initialized = useNodesInitialized();
 
-  // Fit once React Flow has measured the custom nodes (fitView needs their real sizes).
+  // Fit once when a room's graph first becomes populated (or after switching room/canned),
+  // rather than hijacking the user's pan/zoom on every 4-second live poll.
   useEffect(() => {
-    if (initialized && nodes.length > 0) {
+    if (initialized && nodes.length > 0 && !fittedRef.current) {
+      fittedRef.current = true;
       rf.fitView({ padding: 0.16, duration: 500 });
     }
   }, [initialized, nodes.length, rf]);
 
   // Another room's graph, or the sample, is never kept on screen in place of this one.
-  useEffect(() => setView(null), [roomId, canned]);
+  useEffect(() => {
+    setView(null);
+    lastTopologyRef.current = "";
+    fittedRef.current = false;
+  }, [roomId, canned]);
 
   useEffect(() => {
     let current = true; // a slower, older response must not replace a newer graph
@@ -110,9 +118,41 @@ function Inner({
 
   useEffect(() => {
     if (!view) return;
+    const buildEdges = (v: GraphView): RelationFlowEdge[] =>
+      drawnEdges(v.edges).map((e, i) => ({
+        id: `e${i}`,
+        source: e.source,
+        target: e.target,
+        type: "relation",
+        data: { belief: e.belief, relations: e.relations },
+        markerEnd: e.directed ? { type: MarkerType.ArrowClosed, color: "#7f90a8" } : undefined,
+        style: {
+          stroke: e.relations.length ? "#7f90a8" : "#3a4453",
+          strokeWidth: e.relations.length ? 1.4 : 1,
+          opacity: edgeOpacity(e.belief),
+        },
+      }));
+
+    const topology = graphTopologyKey(view);
+    if (topology === lastTopologyRef.current) {
+      // Only metrics (belief / salience / community) changed — update node/edge data in place
+      // without re-running ELK or scrambling existing positions.
+      const byId = new Map(view.nodes.map((n) => [n.id, n]));
+      setNodes((prev) =>
+        prev.map((nd) => {
+          const updated = byId.get(nd.id);
+          return updated ? { ...nd, data: { ...nd.data, node: updated } } : nd;
+        }),
+      );
+      setEdges(buildEdges(view));
+      return;
+    }
+
     let alive = true;
     void layout(view).then((pos) => {
       if (!alive) return;
+      lastTopologyRef.current = topology;
+      if (view.nodes.length === 0) fittedRef.current = false;
       setNodes(
         view.nodes.map((n: GraphViewNode) => ({
           id: n.id,
@@ -121,51 +161,44 @@ function Inner({
           data: { node: n, dimmed: false },
         })),
       );
-      setEdges(
-        drawnEdges(view.edges).map((e, i) => ({
-          id: `e${i}`,
-          source: e.source,
-          target: e.target,
-          type: "relation",
-          data: { belief: e.belief, relations: e.relations },
-          markerEnd: e.directed ? { type: MarkerType.ArrowClosed, color: "#7f90a8" } : undefined,
-          style: {
-            stroke: e.relations.length ? "#7f90a8" : "#3a4453",
-            strokeWidth: e.relations.length ? 1.4 : 1,
-            opacity: edgeOpacity(e.belief),
-          },
-        })),
-      );
+      setEdges(buildEdges(view));
     });
     return () => {
       alive = false;
     };
   }, [view, setNodes, setEdges]);
 
-  // Cross-highlight: dim everything outside the active contradiction's cluster (no re-layout).
-  useEffect(() => {
-    const ids = view ? highlightIds(activeDispute, view.nodes) : null;
-    setNodes((nds) =>
-      nds.map((nd) => ({
+  // Derive cross-highlighting and label placement synchronously from current nodes/edges +
+  // activeDispute, so async poll/layout updates can never race and wipe out an active highlight.
+  const highlight = useMemo(
+    () => (view ? highlightIds(activeDispute, view.nodes) : null),
+    [activeDispute, view],
+  );
+
+  const displayNodes = useMemo(
+    () =>
+      nodes.map((nd) => ({
         ...nd,
-        data: { ...nd.data, dimmed: ids ? !ids.has(nd.id) : false, active: ids ? ids.has(nd.id) : false },
+        data: {
+          ...nd.data,
+          dimmed: highlight ? !highlight.has(nd.id) : false,
+          active: highlight ? highlight.has(nd.id) : false,
+        },
       })),
-    );
-    setEdges((eds) =>
-      eds.map((e) => {
-        const { belief = 0, relations = [] } = e.data ?? {};
-        const lit = ids ? ids.has(e.source) && ids.has(e.target) : true;
-        return {
-          ...e,
-          data: { belief, relations, faded: !lit },
-          style: { ...e.style, opacity: ids ? (lit ? 0.95 : 0.05) : edgeOpacity(belief) },
-        };
-      }),
-    );
-  }, [activeDispute, view, setNodes, setEdges]);
+    [nodes, highlight],
+  );
 
   // Placed from the boxes' current positions, so labels stay clear when a box is dragged.
-  const labelledEdges = useMemo(() => {
+  const displayEdges = useMemo(() => {
+    const styled = edges.map((e) => {
+      const { belief = 0, relations = [] } = e.data ?? {};
+      const lit = highlight ? highlight.has(e.source) && highlight.has(e.target) : true;
+      return {
+        ...e,
+        data: { belief, relations, faded: !lit },
+        style: { ...e.style, opacity: highlight ? (lit ? 0.95 : 0.05) : edgeOpacity(belief) },
+      };
+    });
     const boxes = new Map(
       nodes.map((n) => [
         n.id,
@@ -177,20 +210,20 @@ function Inner({
       ]),
     );
     const places = placeLabels(
-      edges.flatMap(({ id, source, target, data }) =>
+      styled.flatMap(({ id, source, target, data }) =>
         data && data.relations.length > 0 && !data.faded
           ? [{ id, source, target, text: shortLabel(data.relations), belief: data.belief }]
           : [],
       ),
       boxes,
     );
-    return edges.map((e) => (e.data ? { ...e, data: { ...e.data, labelAt: places.get(e.id) } } : e));
-  }, [nodes, edges]);
+    return styled.map((e) => (e.data ? { ...e, data: { ...e.data, labelAt: places.get(e.id) } } : e));
+  }, [nodes, edges, highlight]);
 
   return (
     <ReactFlow
-      nodes={nodes}
-      edges={labelledEdges}
+      nodes={displayNodes}
+      edges={displayEdges}
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
       nodeTypes={nodeTypes}

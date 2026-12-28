@@ -37,6 +37,13 @@ repository.
 
 ### Fixed
 
+- **Due-Diligence Room:** live failures are no longer hidden and the live evidence graph stays steady.
+  A failed red-team call now marks the step failed and skips synthesis instead of returning 0 disputes
+  and writing a clean memo; consolidation runs salience and communities in parallel, gives Dream State
+  a 120-second timeout (`CORE_DREAM_TIMEOUT_MS`), and reports pass failures instead of swallowing them;
+  a broken live campaign stream surfaces an error instead of silently replaying the canned golden run;
+  and `EvidenceGraph` avoids redundant fetches, skips ELK re-layout on metric-only updates, fits the
+  viewport once, and derives contradiction highlights synchronously so polls never clear them.
 - **A dated mention is no longer a second entity.** "CRM export (as of 2026-03-05)" and "CRM export" are one
   name now. Entities already stored under both names stay apart.
 - **Dream State checks lookalike entities against what was said about them.** It saw only the two names,

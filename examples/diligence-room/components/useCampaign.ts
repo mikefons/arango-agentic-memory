@@ -26,14 +26,27 @@ export function useCampaign() {
   /** Attach to a run/replay stream and fold its events. */
   const attach = useCallback(
     (query: string) => {
+      let finished = false;
       const es = new EventSource(`/api/campaign/stream?${query}`);
       esRef.current = es;
       es.onmessage = (e) => {
         const ev = JSON.parse(e.data) as CampaignEvent;
+        if (ev.type === "done") finished = true;
         setState((s) => reduceCampaign(s, ev));
         if (ev.type === "done") stop();
       };
-      es.onerror = () => stop();
+      es.onerror = () => {
+        stop();
+        if (!finished) {
+          setState((s) =>
+            reduceCampaign(s, {
+              type: "done",
+              ok: false,
+              error: "Lost connection to the campaign stream. Retry or turn off live mode for the canned demo.",
+            }),
+          );
+        }
+      };
     },
     [stop],
   );
@@ -44,21 +57,37 @@ export function useCampaign() {
       setState(initialWarState());
 
       if (opts?.canned === false && opts?.roomId) {
-        // Live: trigger the durable workflow, then stream its run.
+        // Live: trigger the durable workflow, then stream its run. Never silently fall back to
+        // canned replay while the user explicitly requested a live run.
         try {
           const res = await fetch("/api/campaign/start", {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ roomId: opts.roomId }),
           });
-          const { runId } = (await res.json()) as { runId?: string };
-          if (runId) {
-            history.replaceState(null, "", `?runId=${encodeURIComponent(runId)}`);
-            attach(`runId=${encodeURIComponent(runId)}`);
+          const body = (await res.json().catch(() => ({}))) as { runId?: string; error?: string };
+          if (!res.ok || !body.runId) {
+            setState((s) =>
+              reduceCampaign(s, {
+                type: "done",
+                ok: false,
+                error: body.error ?? `Could not start live campaign (HTTP ${res.status}).`,
+              }),
+            );
             return;
           }
-        } catch {
-          // fall through to canned if the trigger fails
+          history.replaceState(null, "", `?runId=${encodeURIComponent(body.runId)}`);
+          attach(`runId=${encodeURIComponent(body.runId)}`);
+          return;
+        } catch (err) {
+          setState((s) =>
+            reduceCampaign(s, {
+              type: "done",
+              ok: false,
+              error: `Could not start live campaign: ${err instanceof Error ? err.message : String(err)}`,
+            }),
+          );
+          return;
         }
       }
       attach("canned=1");

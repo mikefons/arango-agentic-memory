@@ -63,6 +63,8 @@ export interface WarState {
   memo?: Memo;
   /** The failure message of each errored phase (e.g. "no claims in shared memory — …"). */
   errors: Partial<Record<Phase, string>>;
+  /** Transport/start failure when a live campaign could not start or lost its stream. */
+  streamError?: string;
 }
 
 /** Map a phase name to the agent it belongs to (flush/consolidate belong to no agent). */
@@ -148,7 +150,11 @@ export function reduceCampaign(state: WarState, ev: CampaignEvent): WarState {
         },
       };
     case "done":
-      return { ...state, run: ev.ok ? "done" : "error" };
+      return {
+        ...state,
+        run: ev.ok ? "done" : "error",
+        streamError: !ev.ok && ev.error ? ev.error : state.streamError,
+      };
     default:
       return state;
   }

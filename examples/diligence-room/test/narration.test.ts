@@ -65,5 +65,17 @@ describe("narrate — error", () => {
     expect(n.line).toMatch(/stopped early/i);
     expect(n.note).toContain("Red-team failed: no claims in shared memory");
   });
+
+  it("shows a stream/start error when no individual phase failed", () => {
+    let s = initialWarState();
+    s = reduceCampaign(s, {
+      type: "done",
+      ok: false,
+      error: "Live campaign stream failed (timeout).",
+    });
+    const n = narrate(s);
+    expect(n.line).toMatch(/stopped early/i);
+    expect(n.note).toContain("Live campaign stream failed (timeout).");
+  });
 });
 

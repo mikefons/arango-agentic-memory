@@ -102,14 +102,14 @@ export function narrate(state: WarState): Narration {
   }
 
   if (state.run === "error") {
-    // Say why, not just that it stopped: the first failed phase's message (e.g. an empty room).
+    // Say why, not just that it stopped: the first failed phase's message, or a stream/start error.
     const failed = PHASES.find((p) => state.phases[p] === "error");
     const why = failed ? state.errors[failed] : undefined;
     return {
       line: "The campaign stopped early.",
       note: why
         ? `${PHASE_LABELS[failed as Phase]} failed: ${why}`
-        : "A step failed — check the pipeline for the phase that errored.",
+        : (state.streamError ?? "A step failed — check the pipeline for the phase that errored."),
       agent: null,
       step: PHASES.filter((p) => state.phases[p] === "done").length,
       total,
