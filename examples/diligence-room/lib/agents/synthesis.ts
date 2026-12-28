@@ -39,10 +39,12 @@ export type MemoWriter = (briefing: string) => Promise<Memo>;
 
 const FindingSchema = z.object({
   title: z.string(),
-  detail: z.string(),
-  evidence: z
-    .array(z.string())
-    .describe("The specific claims/sources that support this finding."),
+  detail: z.string().describe("One or two concise sentences summarizing the finding and impact."),
+  // DR-7: cite 1-based [N] indices instead of repeating claim prose — cuts output tokens ~50%
+  // and guarantees every evidence chain item comes verbatim from shared memory.
+  evidence_ids: z
+    .array(z.number().int().min(1))
+    .describe("1-based [N] indices of the briefing items that ground this finding."),
   confidence: z.number().min(0).max(1),
 });
 
@@ -52,43 +54,95 @@ const MemoSchema = z.object({
   target: z.string(),
   recommendation: z.enum(["proceed", "proceed_with_conditions", "pass"]),
   thesis: z.string().describe("Two or three sentences: the investment thesis and the verdict."),
-  risks: z.array(FindingSchema).describe("The material red flags, each with its evidence chain."),
+  risks: z.array(FindingSchema).describe("The material red flags, each with its evidence_ids."),
   strengths: z
     .array(FindingSchema)
-    .describe("Confirmed reasons to invest, each with its evidence chain. Empty if there are none."),
+    .describe("Confirmed reasons to invest, each with its evidence_ids. Empty if there are none."),
 });
 
 const SYSTEM =
   "You are the partner writing the investment memo for a due-diligence deal. You are given a " +
-  "briefing assembled from the deal team's shared memory: the specialists' claims and the " +
-  "red-team's disputes, each tagged with source and reliability. Write a decision-useful memo. " +
-  "Ground every finding in the briefing — cite the specific claims/sources as its evidence " +
-  "chain. Prefer audited/high-trust and later-dated facts over management claims. Lead with the " +
-  "risks the red-team surfaced. A strength is a reason to invest that still stands once every " +
-  "dispute is resolved, and that an auditor, a signed contract, a customer record or an independent " +
-  "test supports. Give the confirmed figure, not management's. Who owns the company, how good the " +
-  "records are, and what only management, a press release or a blog says are not strengths. If " +
-  "nothing qualifies, list none. Do not invent facts not present in the briefing.";
+  "numbered briefing assembled from the deal team's shared memory: the specialists' claims and the " +
+  "red-team's disputes, each tagged with [N], its source, and reliability. Write a decision-useful " +
+  "memo. Ground every finding in the briefing by citing the [N] numbers in `evidence_ids` — do not " +
+  "copy the claim text into evidence. Prefer audited/high-trust and later-dated facts over " +
+  "management claims. Lead with the risks the red-team surfaced. A strength is a reason to invest " +
+  "that still stands once every dispute is resolved, and that an auditor, a signed contract, a " +
+  "customer record or an independent test supports. Give the confirmed figure, not management's. " +
+  "Who owns the company, how good the records are, and what only management, a press release or a " +
+  "blog says are not strengths. If nothing qualifies, list none. Do not invent facts not present " +
+  "in the briefing.";
+
+export interface IndexedBriefing {
+  /** Briefing with every evidence item prefixed by `[1]`, `[2]`, … for compact citation. */
+  numbered: string;
+  /** 0-based array of verbatim item texts (`items[id - 1]` for 1-based `[id]`). */
+  items: string[];
+}
+
+/** Number every bullet line in a briefing (`- text` → `[N] text`) so the memo model outputs short
+ *  integer indices instead of repeating claim prose. Falls back to numbering non-heading lines if
+ *  the briefing has no bullets. */
+export function indexBriefing(briefing: string): IndexedBriefing {
+  const lines = briefing.split("\n");
+  const hasBullets = lines.some((l) => /^\s*-\s+/.test(l));
+  const items: string[] = [];
+  const numbered = lines
+    .map((line) => {
+      if (hasBullets) {
+        const m = line.match(/^(\s*)-\s+(.+)$/);
+        if (!m) return line;
+        items.push(m[2].trim());
+        return `${m[1]}[${items.length}] ${m[2].trim()}`;
+      }
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) return line;
+      items.push(trimmed);
+      return `[${items.length}] ${trimmed}`;
+    })
+    .join("\n");
+  return { numbered, items };
+}
+
+/** Expand 1-based `[N]` indices back into verbatim memory strings, deduplicating and dropping
+ *  out-of-range ids so no fabricated evidence can enter the memo. */
+export function expandEvidence(ids: number[], items: string[]): string[] {
+  const seen = new Set<number>();
+  const out: string[] = [];
+  for (const id of ids) {
+    if (!Number.isInteger(id) || id < 1 || id > items.length || seen.has(id)) continue;
+    seen.add(id);
+    out.push(items[id - 1]);
+  }
+  return out;
+}
 
 /** Build a MemoWriter bound to a model. */
 export function makeMemoWriter(model: LanguageModel, onCall?: OnLlmCall): MemoWriter {
   return async (briefing: string): Promise<Memo> => {
+    const { numbered, items } = indexBriefing(briefing);
     const started = Date.now();
     const result = await generateText({
       model,
       output: Output.object({ schema: MemoSchema }),
       instructions: SYSTEM,
       ...agentCallOptions(),
-      prompt: `Deal-team briefing (from shared memory):\n${briefing}\n\nWrite the investment memo.`,
+      prompt: `Deal-team briefing (from shared memory):\n${numbered}\n\nWrite the investment memo.`,
     });
     onCall?.(llmStats(Date.now() - started, result));
     const { risks, strengths, ...memo } = result.output;
+    const expand = (
+      list: typeof risks,
+      kind: "risk" | "strength",
+    ): Finding[] =>
+      list.map(({ evidence_ids, ...rest }) => ({
+        ...rest,
+        kind,
+        evidence: expandEvidence(evidence_ids, items),
+      }));
     return {
       ...memo,
-      findings: [
-        ...risks.map((f) => ({ ...f, kind: "risk" as const })),
-        ...strengths.map((f) => ({ ...f, kind: "strength" as const })),
-      ],
+      findings: [...expand(risks, "risk"), ...expand(strengths, "strength")],
     };
   };
 }

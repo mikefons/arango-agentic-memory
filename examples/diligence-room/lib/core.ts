@@ -161,7 +161,7 @@ const GATHER_QUERY =
  */
 export async function gatherClaims(roomId: string): Promise<RetrieveResult["hits"]> {
   const pools = await Promise.all(
-    [...SPECIALIST_AGENTS, SHARED_AGENT].map((agent) =>
+    SPECIALIST_AGENTS.map((agent) =>
       retrieve(roomId, GATHER_QUERY, "redteam", [agent], REDTEAM_K_PER_SPECIALIST),
     ),
   );

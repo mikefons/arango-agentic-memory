@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { LanguageModel } from "ai";
-import { disputeText, makeDisputeFinder, runRedTeam } from "../lib/agents/redteam";
+import { MockLanguageModelV4 } from "ai/test";
+import { dedupeDisputes, disputeText, makeDisputeFinder, runRedTeam } from "../lib/agents/redteam";
 import type { ClaimRecord, Dispute, DisputeFinder } from "../lib/agents/redteam";
 
 const CLAIMS: ClaimRecord[] = [
@@ -106,23 +106,76 @@ describe("makeDisputeFinder — error propagation", () => {
   it("propagates model/timeout errors instead of silently returning []", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
-      const brokenModel = {
-        specificationVersion: "v2",
-        provider: "test",
-        modelId: "broken",
-        supportedUrls: {},
+      const brokenModel = new MockLanguageModelV4({
         doGenerate: async () => {
           throw new Error("AbortError: timeout");
         },
-        doStream: async () => {
-          throw new Error("not used");
-        },
-      } as unknown as LanguageModel;
+      });
       const find = makeDisputeFinder(brokenModel);
       await expect(find(CLAIMS)).rejects.toThrow(/timeout/);
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe("dedupeDisputes", () => {
+  it("merges duplicate same-kind disputes on the same subject, keeping higher confidence", () => {
+    const out = dedupeDisputes([
+      { subject: "Northwind ARR", kind: "temporal_drift", summary: "short", confidence: 0.7 },
+      { subject: "Northwind Robotics ARR", kind: "temporal_drift", summary: "audited $5.2M supersedes $8.0M", confidence: 0.95 },
+    ]);
+    expect(out).toHaveLength(1);
+    expect(out[0].confidence).toBe(0.95);
+    expect(out[0].summary).toContain("$5.2M");
+  });
+
+  it("keeps distinct kinds on the same subject and distinct subjects of the same kind", () => {
+    const out = dedupeDisputes([
+      { subject: "Northwind ARR", kind: "temporal_drift", summary: "drift", confidence: 0.9 },
+      { subject: "Northwind ARR", kind: "reliability", summary: "reliability", confidence: 0.8 },
+      { subject: "Vertex litigation", kind: "contradiction", summary: "suit", confidence: 0.85 },
+      { subject: "Net revenue retention", kind: "contradiction", summary: "nrr", confidence: 0.75 },
+    ]);
+    expect(out).toHaveLength(4);
+    expect(out.map((d) => d.confidence)).toEqual([0.9, 0.85, 0.8, 0.75]);
+  });
+});
+
+describe("makeDisputeFinder — parallel groups", () => {
+  it("runs all three category groups in parallel, aggregates stats, and merges results", async () => {
+    let calls = 0;
+    const responses = [
+      { disputes: [{ subject: "Vertex litigation", kind: "contradiction", summary: "suit", confidence: 0.9 }], unconfirmed: [] },
+      { disputes: [{ subject: "Northwind ARR", kind: "temporal_drift", summary: "drift", confidence: 0.95 }], unconfirmed: [] },
+      { disputes: [{ subject: "Orion Retail", kind: "related_party", summary: "affiliate", confidence: 0.85 }], unconfirmed: [] },
+    ];
+    const mockModel = new MockLanguageModelV4({
+      doGenerate: async () => {
+        const idx = calls++;
+        return {
+          content: [{ type: "text" as const, text: JSON.stringify(responses[idx]) }],
+          finishReason: { unified: "stop" as const, raw: "stop" },
+          usage: {
+            inputTokens: { total: 100, noCache: 100, cacheRead: 0, cacheWrite: 0 },
+            outputTokens: { total: 50, text: 50, reasoning: 0 },
+          },
+          warnings: [],
+        };
+      },
+    });
+
+    let seenStats: { inputTokens?: number; outputTokens?: number; finishReason?: string } | undefined;
+    const find = makeDisputeFinder(mockModel, (s) => {
+      seenStats = s;
+    });
+    const disputes = await find(CLAIMS);
+
+    expect(calls).toBe(3);
+    expect(disputes.map((d) => d.kind)).toEqual(["temporal_drift", "contradiction", "related_party"]);
+    expect(seenStats?.inputTokens).toBe(300);
+    expect(seenStats?.outputTokens).toBe(150);
+    expect(seenStats?.finishReason).toBe("stop");
   });
 });
 

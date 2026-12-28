@@ -21,6 +21,10 @@ repository.
 
 ### Changed
 
+- **Due-Diligence Room (DR-7):** the red-team now splits cross-examination into three parallel category
+  calls over the full claim pool (with subject-level deduplication), synthesis cites 1-based `[N]`
+  briefing indices expanded verbatim from shared memory instead of repeating claim prose, and
+  `gatherClaims` skips the unused `diligence::shared` read.
 - **Pinned notes are saved in batches.** With `WRITE_BATCH_SIZE` above 1, queued writes with `"pin": true` were
   still committed one at a time, about four database calls each.
 - **`POST /v1/dream` no longer rewrites summaries that would not change.** Every run asked the model again

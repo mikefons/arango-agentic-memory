@@ -51,7 +51,7 @@ function mockModel(json: unknown) {
 }
 
 it("memo writer lists risks before strengths, each with its kind", async () => {
-  const f = (title: string) => ({ title, detail: "d", evidence: ["e"], confidence: 0.8 });
+  const f = (title: string) => ({ title, detail: "d", evidence_ids: [1], confidence: 0.8 });
   const write = makeMemoWriter(
     mockModel({
       target: "Northwind",
@@ -61,7 +61,7 @@ it("memo writer lists risks before strengths, each with its kind", async () => {
       risks: [f("lawsuit"), f("churn")],
     }),
   );
-  expect((await write("briefing")).findings.map((x) => [x.kind, x.title])).toEqual([
+  expect((await write("- audit")).findings.map((x) => [x.kind, x.title])).toEqual([
     ["risk", "lawsuit"],
     ["risk", "churn"],
     ["strength", "audited revenue"],
@@ -69,12 +69,12 @@ it("memo writer lists risks before strengths, each with its kind", async () => {
 });
 
 describe("the model calls report their stats without changing what they return", () => {
-  it("dispute finder", async () => {
+  it("dispute finder aggregates stats across the three parallel category groups", async () => {
     const calls: LlmCallStats[] = [];
     const find = makeDisputeFinder(mockModel({ disputes: [], unconfirmed: ["gross margin"] }), (s) => calls.push(s));
     expect(await find([{ text: "ARR is $5M", agent_id: "financial" }])).toEqual([]);
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ inputTokens: 120, outputTokens: 30, finishReason: "stop" });
+    expect(calls[0]).toMatchObject({ inputTokens: 360, outputTokens: 90, finishReason: "stop" });
   });
 
   it("a reply cut off at the limit has no output, so the memo writer throws", async () => {
@@ -95,11 +95,14 @@ describe("the model calls report their stats without changing what they return",
   it("memo writer", async () => {
     const calls: LlmCallStats[] = [];
     const memo = { target: "Northwind", recommendation: "pass", thesis: "t" };
-    const risk = { title: "ARR", detail: "d", evidence: ["audit"], confidence: 0.9 };
+    const risk = { title: "ARR", detail: "d", evidence_ids: [1], confidence: 0.9 };
     const write = makeMemoWriter(mockModel({ ...memo, risks: [risk], strengths: [] }), (s) =>
       calls.push(s),
     );
-    expect(await write("briefing")).toEqual({ ...memo, findings: [{ ...risk, kind: "risk" }] });
+    expect(await write("- audit")).toEqual({
+      ...memo,
+      findings: [{ title: "ARR", detail: "d", evidence: ["audit"], confidence: 0.9, kind: "risk" }],
+    });
     expect(calls).toHaveLength(1);
     expect(calls[0].ms).toBeGreaterThanOrEqual(0);
     expect(calls[0]).toMatchObject({ inputTokens: 120, outputTokens: 30 });
