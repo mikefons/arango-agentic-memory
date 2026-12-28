@@ -365,3 +365,65 @@ def test_an_unfinished_merge_is_finished_by_the_next_run(
     run_dream_state(db, tenant_id=t, generator=_gen())
     assert _linked(db, globex) == set()
     assert len(_linked(db, acme)) == 2
+
+
+def test_dream_db_round_trips_do_not_grow_with_candidate_count(
+    db: StandardDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Batched target/mention reads and flag/summary writes stay O(1) as entities grow."""
+    from arango.aql import AQL
+    from arango.collection import StandardCollection
+
+    def measure(tenant: str, pairs: int) -> int:
+        names = [
+            ("Orion", "Vega"),
+            ("Cygnus", "Draco"),
+            ("Lyra", "Taurus"),
+            ("Hydra", "Perseus"),
+            ("Carina", "Cetus"),
+            ("Pavo", "Tucana"),
+        ]
+        for i, (a_name, b_name) in enumerate(names[:pairs]):
+            ra = store(
+                db, content=f"{a_name} Corp builds rockets {i}", tenant_id=tenant, agent_id="a"
+            )
+            rb = store(
+                db, content=f"{b_name} Labs builds probes {i}", tenant_id=tenant, agent_id="a"
+            )
+            ak, bk = ra.entity_ids[0], rb.entity_ids[0]
+            _flag(db, ak, bk)
+            db.collection("entities").update({"_key": ak, "mention_count": 5})
+
+        calls = 0
+        orig_aql = AQL.execute
+        orig_get = StandardCollection.get
+        orig_upd = StandardCollection.update
+
+        def count_aql(self: AQL, *args: object, **kwargs: object) -> object:
+            nonlocal calls
+            calls += 1
+            return orig_aql(self, *args, **kwargs)
+
+        def count_get(self: StandardCollection, *args: object, **kwargs: object) -> object:
+            nonlocal calls
+            calls += 1
+            return orig_get(self, *args, **kwargs)
+
+        def count_upd(self: StandardCollection, *args: object, **kwargs: object) -> object:
+            nonlocal calls
+            calls += 1
+            return orig_upd(self, *args, **kwargs)
+
+        with monkeypatch.context() as m:
+            m.setattr(AQL, "execute", count_aql)
+            m.setattr(StandardCollection, "get", count_get)
+            m.setattr(StandardCollection, "update", count_upd)
+            res = run_dream_state(
+                db, tenant_id=tenant, generator=_gen(conflict="DIFFERENT", summary="Summary.")
+            )
+        assert res.cleared == pairs and res.consolidated == pairs
+        return calls
+
+    small = measure("t_dream_rt_small", 2)
+    large = measure("t_dream_rt_large", 6)
+    assert small == large, f"dream DB round trips grew with candidates: {small} -> {large}"
