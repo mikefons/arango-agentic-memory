@@ -357,8 +357,8 @@ absent or forgotten. Embeddings excluded.
 ```
 
 #### `GET /v1/entities/merges` · *read* · *experimental*
-`?tenant_id=&limit=50` (1–200) → short names merged into longer ones (`MERGE_SHORT_FORMS`),
-newest first, with up to 3 memories on each side to judge a merge by. `samples` used the short
+`?tenant_id=&limit=50` (1–200) → entities merged into another: ones a dream conflict check found
+to be the same thing, and short names (`MERGE_SHORT_FORMS`). Newest first, with up to 3 memories on each side to judge a merge by. `samples` used the short
 name: their link was moved by the merge, or their text has it without the longer name.
 `into_samples` use the longer name; either list can be empty. `into_retired_at` is set if the
 longer entity has since been retired. A credential bound to agents sees only their memories,
@@ -406,7 +406,7 @@ soft-deprecates `old` (`invalid_at`).
 
 #### `POST /v1/dream` · *write*
 Run Dream State consolidation (§13): review flagged/well-attested entities, confirm
-conflicts → supersede (better-attested survives), distill summaries; circuit breaker. With
+duplicates → merge (better-attested survives and takes over the links; `superseded` counts them), distill summaries; circuit breaker. With
 `MERGE_SHORT_FORMS=true` (experimental) it first merges short entity names into longer ones (`merged`).
 ```jsonc
 { "ctx": { "tenant_id": "acme", "agent_id": "a", "access_level": "write" } }

@@ -32,6 +32,13 @@ repository.
 
 ### Fixed
 
+- **Dream State checks lookalike entities against what was said about them.** It saw only the two names,
+  so "Northwind CRM" could be retired as a duplicate of "Northwind". It now reads the latest memories
+  that mention each, and keeps the two apart when those don't settle it.
+- **Merging a duplicate entity keeps its links.** The duplicate was retired with its memories and
+  relationships still attached, so the graph lost them. They now move to the entity that stays, later
+  writes of the old name go there too, and `GET /v1/entities/merges` lists the merge. No `Supersedes`
+  edge is written for these any more.
 - **A failed model call no longer discards a whole Dream State run.** The replies that arrived are applied
   before the error is returned, and the next run does only what is left. A summary cut off at the token
   limit is no longer stored.

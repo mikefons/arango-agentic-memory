@@ -64,7 +64,7 @@ def test_dream_tiebreaker_keeps_better_attested(db: StandardDatabase) -> None:
     ents.insert({"_key": "strong", "name": "StrongClaim", "mention_count": 5, "belief": 0.95,
                  "reliability_sum": 5.0, "needs_review": False, "conflict_with": None, **common})
 
-    gen = FakeGenerator(lambda prompt, system: "CONTRADICTS")
+    gen = FakeGenerator(lambda prompt, system: "SAME")
     # high mention threshold → only the flagged 'weak' is a candidate; breaker off
     run_dream_state(
         db, tenant_id="cc4", generator=gen, mention_threshold=100, breaker_threshold=1.0

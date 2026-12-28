@@ -1,4 +1,7 @@
-"""Merging short entity names into longer ones (off by default, `MERGE_SHORT_FORMS`).
+"""Merging two entities that are one thing, and the short-name rule that finds some of them.
+
+`merge_entities` joins pairs the caller has decided on (Dream State's conflict check does).
+`merge_short_forms` (off by default, `MERGE_SHORT_FORMS`) finds its own:
 
 "Ridgeline" and "Ridgeline Ventures" are two entities at write time, since which longer names
 exist depends on what has arrived. A Dream State pass merges a one-word name into a longer
@@ -6,8 +9,8 @@ name that begins with it, when the tenant has exactly one live name that qualifi
 added are capitalised and not acronyms). Types are ignored, as they are when names are first
 matched: one thing often comes back with different ones.
 
-The merged entity stays, retired, with `merged_into` naming the longer one: that is what sends
-later writes of the short name there (`ingest.entities`). Its counts and edges then move over.
+The merged entity stays, retired, with `merged_into` naming the other: that is what sends
+later writes of its name there (`ingest.entities`). Its counts and edges then move over.
 Every statement does nothing when repeated, and a run finishes whatever an earlier one, or a
 write that arrived during it, left behind.
 """
@@ -48,6 +51,16 @@ _POINTERS = """
 FOR e IN entities
   FILTER e.tenant_id == @tenant_id AND e.merged_into != null
   RETURN [e._key, e.merged_into]
+"""
+
+# An entity merged into one that was itself merged later belongs to the last of them.
+_FOLLOW = """
+FOR s IN entities
+  FILTER s.tenant_id == @tenant_id AND s.merged_into != null
+  LET t = DOCUMENT(entities, s.merged_into)
+  FILTER t.merged_into != null
+  UPDATE s WITH { merged_into: t.merged_into } IN entities
+  RETURN 1
 """
 
 # Retired entities that still hold counts or edges.
@@ -214,7 +227,21 @@ def merge_short_forms(db: StandardDatabase, *, tenant_id: str) -> int:
     for short, target in plan_merges(rows):
         merged += len(_query(
             db, _RETIRE, tenant_id=tenant_id, short=short, target=target, now=now))
-    _settle(db, tenant_id)
+    settle(db, tenant_id=tenant_id)
+    return merged
+
+
+def merge_entities(
+    db: StandardDatabase, *, tenant_id: str, pairs: Sequence[tuple[str, str]]
+) -> list[tuple[str, str]]:
+    """Merge each (key, into key) pair and return those that were. A pair is left out when an
+    earlier one, or another run, has already retired either side."""
+    now = utcnow_iso()
+    merged = [
+        (key, into) for key, into in pairs
+        if _query(db, _RETIRE, tenant_id=tenant_id, short=key, target=into, now=now)
+    ]
+    settle(db, tenant_id=tenant_id)
     return merged
 
 
@@ -223,7 +250,10 @@ def _query(db: StandardDatabase, query: str, **bind: Any) -> list[Any]:
         lambda: list(cast(Cursor, db.aql.execute(query, bind_vars=bind))))
 
 
-def _settle(db: StandardDatabase, tenant_id: str) -> None:
+def settle(db: StandardDatabase, *, tenant_id: str) -> None:
+    """Move whatever merged entities still hold to the ones they were merged into."""
+    while _query(db, _FOLLOW, tenant_id=tenant_id):
+        pass
     unsettled: list[list[str]] = _query(db, _UNSETTLED, tenant_id=tenant_id)
     if not unsettled:
         return
