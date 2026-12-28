@@ -53,6 +53,9 @@ repository.
 - **Due-Diligence Room:** a specialist keeps a list from a document as one claim. The pitch deck's three
   top customers could be stored as three "top customer is" claims, which the red-team then reported as a
   contradiction.
+- **Due-Diligence Room:** the red-team no longer reports a claim that only lacks support as a
+  contradiction with an invented opposing claim, and the memo lists a strength only when a source other
+  than management supports it. With no such strength, the memo has no strengths section.
 - **Due-Diligence Room:** a live run re-opened from its link shows its own graph, not the canned one.
 - **Due-Diligence Room:** labels in the evidence graph no longer overlap each other or cover a box. The
   best supported relationships are placed first; hover a line to read one that did not fit.

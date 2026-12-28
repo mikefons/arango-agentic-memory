@@ -69,17 +69,26 @@ const DisputeSchema = z.object({
       }),
     )
     .describe("Every material discrepancy found across the claims."),
+  // Read by nobody: it gives the model somewhere to put these. Without it, it files them as disputes
+  // with an invented opposing claim.
+  unconfirmed: z
+    .array(z.string())
+    .describe("Subjects of claims that only lack support, with no claim in the list against them."),
 });
 
 const SYSTEM =
   "You are the red-team on a due-diligence deal. You are given the claims that specialist " +
   "analysts wrote to shared memory, each tagged with its source and an 'as of' date. Find every " +
   "material discrepancy a partner must know before investing:\n" +
-  "- contradiction: two claims assert incompatible values for the same subject.\n" +
+  "- contradiction: two claims assert incompatible values for the same subject, even if the matter " +
+  "is still open. A source that is silent or vague about it contradicts nothing.\n" +
   "- temporal_drift: a later-dated source supersedes an earlier claim (prefer the later/audited one).\n" +
   "- reliability: a low-trust source (blog, management deck) overstates vs a high-trust one (audited filing, signed contract).\n" +
   "- related_party: a 'customer' or counterparty is secretly owned by or affiliated with an investor/officer.\n" +
-  "- stale: an old claim no later source refutes — flag as unverified-current.\n" +
+  "- stale: a dated count of the company's current operations (sites, regions, staff) that no later " +
+  "source confirms or refutes — flag as unverified-current.\n" +
+  "A claim that merely lacks support, with no claim in the list against it, is not a dispute: put it " +
+  "under unconfirmed. A denial that another source contradicts is a dispute, never unconfirmed.\n" +
   "Only raise disputes grounded in the claims provided. For each, name the winner and loser and " +
   "your confidence. Do not invent facts.";
 

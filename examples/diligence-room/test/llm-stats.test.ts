@@ -50,10 +50,28 @@ function mockModel(json: unknown) {
   });
 }
 
+it("memo writer lists risks before strengths, each with its kind", async () => {
+  const f = (title: string) => ({ title, detail: "d", evidence: ["e"], confidence: 0.8 });
+  const write = makeMemoWriter(
+    mockModel({
+      target: "Northwind",
+      recommendation: "pass",
+      thesis: "t",
+      strengths: [f("audited revenue")],
+      risks: [f("lawsuit"), f("churn")],
+    }),
+  );
+  expect((await write("briefing")).findings.map((x) => [x.kind, x.title])).toEqual([
+    ["risk", "lawsuit"],
+    ["risk", "churn"],
+    ["strength", "audited revenue"],
+  ]);
+});
+
 describe("the model calls report their stats without changing what they return", () => {
   it("dispute finder", async () => {
     const calls: LlmCallStats[] = [];
-    const find = makeDisputeFinder(mockModel({ disputes: [] }), (s) => calls.push(s));
+    const find = makeDisputeFinder(mockModel({ disputes: [], unconfirmed: ["gross margin"] }), (s) => calls.push(s));
     expect(await find([{ text: "ARR is $5M", agent_id: "financial" }])).toEqual([]);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ inputTokens: 120, outputTokens: 30, finishReason: "stop" });
@@ -76,9 +94,12 @@ describe("the model calls report their stats without changing what they return",
 
   it("memo writer", async () => {
     const calls: LlmCallStats[] = [];
-    const memo = { target: "Northwind", recommendation: "pass", thesis: "t", findings: [] };
-    const write = makeMemoWriter(mockModel(memo), (s) => calls.push(s));
-    expect(await write("briefing")).toEqual(memo);
+    const memo = { target: "Northwind", recommendation: "pass", thesis: "t" };
+    const risk = { title: "ARR", detail: "d", evidence: ["audit"], confidence: 0.9 };
+    const write = makeMemoWriter(mockModel({ ...memo, risks: [risk], strengths: [] }), (s) =>
+      calls.push(s),
+    );
+    expect(await write("briefing")).toEqual({ ...memo, findings: [{ ...risk, kind: "risk" }] });
     expect(calls).toHaveLength(1);
     expect(calls[0].ms).toBeGreaterThanOrEqual(0);
     expect(calls[0]).toMatchObject({ inputTokens: 120, outputTokens: 30 });
