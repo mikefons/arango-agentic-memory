@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from arango_memory.config import settings
 from arango_memory.ingest.queue import WriteIntent
-from arango_memory.ingest.store import store
+from arango_memory.ingest.store import StoreItem, store, store_many
 from arango_memory.ingest.worker import WriteWorker
 from arango_memory.lifecycle.decay import decay_sweep
 from arango_memory.mcp import tools
@@ -95,12 +95,44 @@ def test_pinned_memory_keeps_full_strength_in_ranking(
     assert hits[0].text == "hotel signal pinned"
 
 
-def test_pin_travels_through_the_queue_and_skips_batching() -> None:
+def test_pin_travels_through_the_queue() -> None:
     intent = WriteIntent(content="x", tenant_id="t", agent_id="a", pin=True)
     assert intent.retried().pin is True
-    assert not WriteWorker._batchable(intent)
-    assert WriteWorker._batchable(WriteIntent(content="x", tenant_id="t", agent_id="a")) \
-        == (settings.memory_mode == "lite")
+    assert WriteWorker._batchable(intent) == (settings.memory_mode == "lite")
+
+
+def test_a_batch_keeps_its_pins_out_of_the_graph(db: StandardDatabase) -> None:
+    ctx = {"tenant_id": "t_pin_batch", "agent_id": "a"}
+    stored = store(db, content="Alice lives in Rome", turn_index=9, **ctx).memory_ids[0]
+    before = _mentions(db, stored)
+    got = store_many(db, [
+        StoreItem(content="Bob prefers Berlin", turn_index=0, pin=True),
+        StoreItem(content="Bob prefers Berlin", turn_index=0),  # a repeat of the pin
+        StoreItem(content="Carol met Dave", turn_index=1),
+        StoreItem(content="Alice lives in Rome", turn_index=9, pin=True),  # already stored
+    ], extract=True, **ctx)
+    pinned, repeat, plain, again = (r.memory_ids[0] for r in got)
+    mems = db.collection("memories")
+    assert pinned == repeat and again == stored
+    assert [mems.get(k)["pinned"] for k in (pinned, plain, stored)] == [True, False, True]
+    assert mems.get(stored)["pinned_at"] is not None
+    assert _mentions(db, pinned) == 0 and _mentions(db, plain) > 0
+    assert _mentions(db, stored) == before
+    with pytest.raises(ValueError, match="pinned"):
+        store_many(db, [StoreItem(content="x", memory_type="working", pin=True)], **ctx)
+
+
+def test_a_batch_of_pins_respects_the_cap(
+    db: StandardDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "pin_capacity", 2)
+    ctx = {"tenant_id": "t_pin_batch_cap", "agent_id": "a"}
+    old = store(db, content="kilo old", pin=True, **ctx).memory_ids[0]
+    store_many(db, [StoreItem(content=f"kilo {i}", pin=True) for i in range(2)], **ctx)
+    pinned = list(db.aql.execute(
+        "FOR m IN memories FILTER m.tenant_id == @t AND m.pinned RETURN m._key",
+        bind_vars={"t": ctx["tenant_id"]}))
+    assert len(pinned) == 2 and old not in pinned
 
 
 def test_api_store_pins_and_rejects_pinned_working_memory(

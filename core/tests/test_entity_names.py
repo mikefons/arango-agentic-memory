@@ -61,6 +61,9 @@ def _count(db: StandardDatabase, query: str) -> int:
     ("Acme's", "acme"), ("Acme Foods'", "acme foods"), ("Acme Foods\u2019", "acme foods"),
     ("Acme Inc.'s", "acme"), ("O'Brien", "o'brien"), ("Rock 'n' Roll", "rock 'n' roll"),
     ("'s", "'s"),
+    ("CRM export (as of 2026-03-05)", "crm export"), ("Acme Inc. (As of May)", "acme"),
+    ("ARR 84% (as of 2026-03-05)", "arr 84%"), ("Acme (Europe)", "acme (europe)"),
+    ("(as of 2026)", "(as of 2026)"),
 ])
 def test_name_key(name: str, key: str) -> None:
     assert name_key(name) == key
@@ -90,6 +93,13 @@ def test_a_possessive_is_the_same_name(db: StandardDatabase, batched: bool) -> N
     _write(db, "Acme Foods:Organization", "Acme Foods':Organization;Zed's:Person",
            "Zed:Person", batched=batched)
     assert [(name_key(r[0]), r[2]) for r in _entities(db)] == [("acme foods", 2), ("zed", 2)]
+
+
+@pytest.mark.parametrize("batched", [True, False], ids=["batched", "single"])
+def test_a_dated_mention_is_the_same_name(db: StandardDatabase, batched: bool) -> None:
+    _write(db, "CRM export:Technology", "CRM export (as of 2026-03-05):Technology",
+           batched=batched)
+    assert _entities(db) == [("CRM export", "Technology", 2)]
 
 
 def test_a_typed_form_names_a_new_entity(db: StandardDatabase) -> None:
