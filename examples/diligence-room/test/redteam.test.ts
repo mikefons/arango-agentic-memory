@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { disputeText, runRedTeam } from "../lib/agents/redteam";
+import { describe, expect, it, vi } from "vitest";
+import type { LanguageModel } from "ai";
+import { disputeText, makeDisputeFinder, runRedTeam } from "../lib/agents/redteam";
 import type { ClaimRecord, Dispute, DisputeFinder } from "../lib/agents/redteam";
 
 const CLAIMS: ClaimRecord[] = [
@@ -98,6 +99,30 @@ describe("runRedTeam — recording", () => {
     expect([...seen].sort()).toEqual(disputes.map((d) => d.subject).sort());
     expect(peak).toBeGreaterThan(1);
     expect(peak).toBeLessThanOrEqual(4);
+  });
+});
+
+describe("makeDisputeFinder — error propagation", () => {
+  it("propagates model/timeout errors instead of silently returning []", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const brokenModel = {
+        specificationVersion: "v2",
+        provider: "test",
+        modelId: "broken",
+        supportedUrls: {},
+        doGenerate: async () => {
+          throw new Error("AbortError: timeout");
+        },
+        doStream: async () => {
+          throw new Error("not used");
+        },
+      } as unknown as LanguageModel;
+      const find = makeDisputeFinder(brokenModel);
+      await expect(find(CLAIMS)).rejects.toThrow(/timeout/);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

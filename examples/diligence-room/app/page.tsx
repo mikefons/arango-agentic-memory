@@ -9,7 +9,7 @@ import { Narration } from "@/components/Narration";
 import { MemoPanel } from "@/components/MemoPanel";
 import { MemoReadyNotice } from "@/components/MemoReadyNotice";
 import { WhyStrip } from "@/components/WhySharedMemory";
-import { finishedPhases, memoNoticeVisible } from "@/lib/campaign-state";
+import { memoNoticeVisible } from "@/lib/campaign-state";
 import { RECOMMENDATION } from "@/lib/memo-export";
 import { useCampaign } from "@/components/useCampaign";
 
@@ -86,7 +86,13 @@ export default function WarRoom() {
   }, []);
 
   const running = state.run === "running";
-  const runLabel = running ? "running…" : state.run === "done" ? "↻ replay" : "▶ run campaign";
+  const runLabel = running
+    ? "running…"
+    : state.run === "done"
+      ? "↻ replay"
+      : state.run === "error"
+        ? "↻ retry"
+        : "▶ run campaign";
 
   return (
     <main className="war-room">
@@ -117,7 +123,7 @@ export default function WarRoom() {
               >
                 {resetting ? "resetting…" : "⌫ reset room"}
               </button>
-              <label className="wr-live" title="Run the real agents against the core (falls back to canned if no key)">
+              <label className="wr-live" title="Run the real agents against the core">
                 <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} disabled={running} />
                 live
               </label>
@@ -151,7 +157,7 @@ export default function WarRoom() {
           <EvidenceGraph
             canned={!live}
             roomId={live ? ROOM_ID : undefined}
-            refreshKey={`${state.run}:${live ? finishedPhases(state) : 0}:${resetNonce}`}
+            refreshKey={`${state.run}:${resetNonce}`}
             polling={live && running}
             activeDispute={active === null ? null : (state.disputes[active] ?? null)}
           />

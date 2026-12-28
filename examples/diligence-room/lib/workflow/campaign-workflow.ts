@@ -73,8 +73,8 @@ async function flushStep(roomId: string, phase: "flush:specialists" | "flush:red
 async function consolidateStep(roomId: string): Promise<void> {
   "use step";
   const t0 = Date.now();
-  await liveConsolidate(roomId);
-  await emitStep("consolidate", "ok", t0);
+  const outcome = await liveConsolidate(roomId);
+  await emitStep("consolidate", outcome.ok ? "ok" : "error", t0, outcome.detail);
 }
 
 /** Cross-examine shared memory; emit the disputes. Returns whether the phase succeeded. */

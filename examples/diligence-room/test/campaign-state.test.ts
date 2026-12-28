@@ -72,10 +72,11 @@ describe("reduceCampaign — full golden run", () => {
 });
 
 describe("reduceCampaign — failure", () => {
-  it("reports error status when done reports failure", () => {
+  it("reports error status and preserves a streamError when done reports failure", () => {
     let s = initialWarState();
-    s = reduceCampaign(s, { type: "done", ok: false });
+    s = reduceCampaign(s, { type: "done", ok: false, error: "Live campaign stream failed" });
     expect(s.run).toBe("error");
+    expect(s.streamError).toBe("Live campaign stream failed");
   });
 });
 

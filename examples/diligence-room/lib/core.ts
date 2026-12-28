@@ -33,6 +33,9 @@ const DEFAULT_TIMEOUT_MS = Number(process.env.CORE_TIMEOUT_MS ?? 30000);
 // The briefing read is the heaviest call (k=40 across every agent) and runs right after the
 // write-heavy phases, so give it more headroom than the default. Override with CORE_PRIME_TIMEOUT_MS.
 const PRIME_TIMEOUT_MS = Number(process.env.CORE_PRIME_TIMEOUT_MS ?? 60000);
+// Dream State runs conflict-confirmation and distillation LLM calls across the Room's entities,
+// so give it its own timeout instead of aborting at 30s while the core holds maintenance_lock.
+const DREAM_TIMEOUT_MS = Number(process.env.CORE_DREAM_TIMEOUT_MS ?? 120_000);
 
 // A queued write normally answers in about 0.1s, so one still open after this long is stuck.
 const QUEUED_WRITE_TIMEOUT_MS = Math.min(10_000, DEFAULT_TIMEOUT_MS);
@@ -264,5 +267,5 @@ export function community(roomId: string): Promise<{ entities?: number; communit
 
 /** Run Dream-State consolidation — confirm conflicts, distil summaries (§13). */
 export function dream(roomId: string): Promise<unknown> {
-  return memory().dream({ ctx: consolidateCtx(roomId) });
+  return memory().dream({ ctx: consolidateCtx(roomId) }, { timeoutMs: DREAM_TIMEOUT_MS });
 }

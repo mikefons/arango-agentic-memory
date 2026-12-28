@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextGraph, toGraphView, summarizeClaims, agentColor } from "../lib/room-state";
+import { graphTopologyKey, nextGraph, toGraphView, summarizeClaims, agentColor } from "../lib/room-state";
 import type { CoreGraph } from "../lib/room-state";
 import { goldenEvents } from "../lib/campaign-stream";
 import { GOLDEN_RUN, GOLDEN_GRAPH } from "../lib/fixtures/golden/run";
@@ -52,6 +52,24 @@ describe("nextGraph", () => {
   it("keeps the graph on screen when nothing changed or the core could not be read", () => {
     expect(nextGraph(shown, structuredClone(shown))).toBe(shown);
     expect(nextGraph(shown, { ...grown, fallback: true })).toBe(shown);
+  });
+});
+
+describe("graphTopologyKey", () => {
+  const base = toGraphView(GOLDEN_GRAPH, { limit: 6 });
+
+  it("is unchanged when only belief, salience, or community values change", () => {
+    const updated = structuredClone(base);
+    updated.nodes[0].belief = 0.12;
+    updated.nodes[0].salience = 0.99;
+    updated.nodes[0].community = 7;
+    if (updated.edges[0]) updated.edges[0].belief = 0.11;
+    expect(graphTopologyKey(updated)).toBe(graphTopologyKey(base));
+  });
+
+  it("changes when a node or edge is added or removed", () => {
+    const grown = toGraphView(GOLDEN_GRAPH, { limit: 7 });
+    expect(graphTopologyKey(grown)).not.toBe(graphTopologyKey(base));
   });
 });
 
