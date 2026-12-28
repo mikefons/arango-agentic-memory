@@ -99,7 +99,13 @@ export default function WarRoom() {
       <header className="wr-header">
         <div className="wr-brand">
           <span className="wr-kicker">Multi-agent due diligence · shared memory · arango-agentic-memory</span>
-          <h1 className="wr-title">The Due-Diligence Room</h1>
+          <div className="wr-title-row">
+            <h1 className="wr-title">The Due-Diligence Room</h1>
+            {/* A new tab, so opening it never drops a run in progress. */}
+            <a className="wr-how" href="/how-it-works" target="_blank" rel="noopener">
+              How it works
+            </a>
+          </div>
         </div>
         <div className="wr-case">
           <span className="wr-q">Should we invest in <b>Northwind Robotics</b>?</span>

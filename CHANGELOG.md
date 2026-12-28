@@ -18,6 +18,8 @@ repository.
   are stored with a direction and one edge per type, so a customer that also sues its supplier keeps
   both facts. Use the `haiku` extractor for them: `gliner`, and `layered`, which asks it first, does not
   tell direction reliably and can store a relation both ways. The four default types are stored as before.
+- **Due-Diligence Room:** a "How it works" page (`/how-it-works`) that follows one claim through the agents, the
+  core and ArangoDB, with the code, request and query behind each step. It needs no key and no core.
 
 ### Changed
 

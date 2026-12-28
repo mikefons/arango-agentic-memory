@@ -184,6 +184,26 @@ body {
   cursor: pointer;
 }
 
+/* ── How it works (opens the explainer page) ── */
+.wr-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.wr-how {
+  padding: 0.1rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.wr-how:hover {
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
 /* ── Run button ── */
 .wr-run {
   padding: 0.35rem 0.85rem;

@@ -114,6 +114,14 @@ is. An arrow is a typed relationship, and a plain line means two entities appear
 that has no free space is left out: hover its line to read it. Open the memo to see each finding's **evidence
 chain** back to the source that grounds it.
 
+## How it works page
+
+The **How it works** button opens `/how-it-works` in a new tab, so a run in progress is not lost. It
+follows one claim (the ARR figure) through seven steps, from the documents to the memo, and shows the
+agent code, the core request and the AQL behind each. It needs no key and no core. Its search results are a
+recording (`lib/fixtures/golden/search.json`), and `test/explainer.test.ts` fails if a snippet no longer
+matches the file it names.
+
 ## Reliability — the golden run
 
 A live campaign is stochastic. The **golden fixture** (`lib/fixtures/golden/`) is the reliable

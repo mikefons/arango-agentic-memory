@@ -1,0 +1,290 @@
+{
+  "recorded": "2026-12-28",
+  "question": "Who really owns Orion Retail?",
+  "claims": [
+    {
+      "agent": "legal",
+      "text": "Orion Retail — is majority-owned by: Ridgeline Ventures. Source: Northwind counsel (as of 2026-02-01)."
+    },
+    {
+      "agent": "financial",
+      "text": "Orion Retail — is majority-owned by: Ridgeline Ventures. Source: Northwind counsel (as of 2026-02-01)."
+    },
+    {
+      "agent": "financial",
+      "text": "Ridgeline Ventures ownership of Orion Retail — holds: a majority stake. Source: Northwind counsel (as of 2026-02-01)."
+    },
+    {
+      "agent": "legal",
+      "text": "Ridgeline Ventures ownership in Orion Retail — holds: a majority stake. Source: Northwind counsel (as of 2026-02-01)."
+    },
+    {
+      "agent": "legal",
+      "text": "Related-party relationship: Ridgeline Ventures and Orion Retail — has: a majority-stake ownership relationship in which Ridgeline Ventures, the lead investor in Northwind Robotics, controls Orion Retail. Source: Northwind counsel (as of 2026-02-01)."
+    },
+    {
+      "agent": "legal",
+      "text": "Transactions with Orion Retail — are: related-party in nature. Source: Northwind counsel (as of 2026-02-01)."
+    },
+    {
+      "agent": "financial",
+      "text": "Orion Retail share of Northwind Robotics total revenue — represented: 41% of the total. Source: Brayton & Kell LLP (auditor) (as of 2026-03-10)."
+    },
+    {
+      "agent": "financial",
+      "text": "Northwind Robotics related-party relationship — involves: Ridgeline Ventures, which holds 22% of Northwind Robotics and owns a majority stake in Orion Retail, with Ridgeline partner Marcus Cole serving as CFO of Northwind Robotics. Source: Northwind counsel (as of 2026-02-01)."
+    },
+    {
+      "agent": "market",
+      "text": "Orion Retail deployment with Northwind Robotics — is: flagship reference customer and largest deployment (source: Northwind management, as of 2026-01-18; cited as evidence of commercial traction). Source: Northwind management (as of 2026-01-18)."
+    },
+    {
+      "agent": "financial",
+      "text": "Orion Retail — is: flagship reference customer of Northwind Robotics with the largest deployment. Source: Northwind management (as of 2026-01-18)."
+    }
+  ],
+  "results": {
+    "keyword+meaning+graph": [
+      {
+        "claim": 0,
+        "ranks": {
+          "keyword": 1,
+          "meaning": 1
+        }
+      },
+      {
+        "claim": 1,
+        "ranks": {
+          "keyword": 2,
+          "meaning": 2
+        }
+      },
+      {
+        "claim": 2,
+        "ranks": {
+          "keyword": 7,
+          "meaning": 3
+        }
+      },
+      {
+        "claim": 3,
+        "ranks": {
+          "keyword": 6,
+          "meaning": 4
+        }
+      },
+      {
+        "claim": 4,
+        "ranks": {
+          "keyword": 3,
+          "meaning": 8
+        }
+      },
+      {
+        "claim": 5,
+        "ranks": {
+          "keyword": 5,
+          "meaning": 9
+        }
+      }
+    ],
+    "keyword+meaning": [
+      {
+        "claim": 0,
+        "ranks": {
+          "keyword": 1,
+          "meaning": 1
+        }
+      },
+      {
+        "claim": 1,
+        "ranks": {
+          "keyword": 2,
+          "meaning": 2
+        }
+      },
+      {
+        "claim": 2,
+        "ranks": {
+          "keyword": 7,
+          "meaning": 3
+        }
+      },
+      {
+        "claim": 3,
+        "ranks": {
+          "keyword": 6,
+          "meaning": 4
+        }
+      },
+      {
+        "claim": 4,
+        "ranks": {
+          "keyword": 3,
+          "meaning": 8
+        }
+      },
+      {
+        "claim": 5,
+        "ranks": {
+          "keyword": 5,
+          "meaning": 9
+        }
+      }
+    ],
+    "keyword+graph": [
+      {
+        "claim": 0,
+        "ranks": {
+          "keyword": 1
+        }
+      },
+      {
+        "claim": 1,
+        "ranks": {
+          "keyword": 2
+        }
+      },
+      {
+        "claim": 4,
+        "ranks": {
+          "keyword": 3
+        }
+      },
+      {
+        "claim": 6,
+        "ranks": {
+          "keyword": 11,
+          "graph": 2
+        }
+      },
+      {
+        "claim": 7,
+        "ranks": {
+          "keyword": 4
+        }
+      },
+      {
+        "claim": 5,
+        "ranks": {
+          "keyword": 5
+        }
+      }
+    ],
+    "keyword": [
+      {
+        "claim": 0,
+        "ranks": {
+          "keyword": 1
+        }
+      },
+      {
+        "claim": 1,
+        "ranks": {
+          "keyword": 2
+        }
+      },
+      {
+        "claim": 4,
+        "ranks": {
+          "keyword": 3
+        }
+      },
+      {
+        "claim": 7,
+        "ranks": {
+          "keyword": 4
+        }
+      },
+      {
+        "claim": 5,
+        "ranks": {
+          "keyword": 5
+        }
+      },
+      {
+        "claim": 3,
+        "ranks": {
+          "keyword": 6
+        }
+      }
+    ],
+    "meaning+graph": [
+      {
+        "claim": 0,
+        "ranks": {
+          "meaning": 1
+        }
+      },
+      {
+        "claim": 1,
+        "ranks": {
+          "meaning": 2
+        }
+      },
+      {
+        "claim": 2,
+        "ranks": {
+          "meaning": 3
+        }
+      },
+      {
+        "claim": 8,
+        "ranks": {
+          "meaning": 11,
+          "graph": 1
+        }
+      },
+      {
+        "claim": 3,
+        "ranks": {
+          "meaning": 4
+        }
+      },
+      {
+        "claim": 6,
+        "ranks": {
+          "meaning": 5
+        }
+      }
+    ],
+    "meaning": [
+      {
+        "claim": 0,
+        "ranks": {
+          "meaning": 1
+        }
+      },
+      {
+        "claim": 1,
+        "ranks": {
+          "meaning": 2
+        }
+      },
+      {
+        "claim": 2,
+        "ranks": {
+          "meaning": 3
+        }
+      },
+      {
+        "claim": 3,
+        "ranks": {
+          "meaning": 4
+        }
+      },
+      {
+        "claim": 6,
+        "ranks": {
+          "meaning": 5
+        }
+      },
+      {
+        "claim": 9,
+        "ranks": {
+          "meaning": 6
+        }
+      }
+    ]
+  }
+}
