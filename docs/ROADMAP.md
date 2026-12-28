@@ -2053,6 +2053,7 @@ proxy, three runs each:
 |---|---|---|---|
 | 16 | 16.6–17.4 s | 13.9–15.2 s | about 1.4 → 1.0 s |
 | 64 | 7.7–9.2 s | 6.9–8.5 s | about 1.7 → 1.3 s |
+| 65 | DM-1 | Merging duplicate entities: five open problems to find better solutions for — not scheduled | M | — |
 
 **Hosted run after #311 (2026-11-26, hard-reset room, batch 64, concurrency 4).** Verdict
 "pass", 11 contradictions, 102 claims, 7 batched commits, both flushes drained, 342 relationship
@@ -2457,3 +2458,34 @@ retrieve clears the cache and answers without the vector arm.
   sentence-transformers and the model SDKs behind.
 - **The cross-encoder reranker's 3.3 s on CPU** for 50 candidates. It is off by default and not in
   the image, so it is a separate decision if production turns it on.
+
+---
+
+## DM-1 — Merging duplicate entities: open problems
+
+Dream State checks lookalike entities against the memories that mention them, and a merge takes the
+links along (#485, DESIGN §12). On 71 hand-labelled pairs, 6 checks each, that cut wrong merges from
+23 to 3 of 318 and raised correct ones from 46 to 67 of 108. These are its known limits. None is
+scheduled; the ideas are starting points and untested. Measure any change on labelled pairs, wrong
+merges first, since they cost more than missed ones.
+
+1. **About a third of real duplicates stay apart.** Mostly short names ("Halcyon" / "Halcyon Grocers",
+   "Northwind" / "Northwind Robotics"): 0 of 6 checks merged them. `MERGE_SHORT_FORMS` joins many, but
+   only one-word names with a single longer match, and it reads no memories.
+   *Ideas:* show the check the relations each entity has, not only its latest memories; pick the
+   memories most alike instead of the newest; let the short-name rule propose pairs and the check decide.
+2. **Differently worded measures are no longer merged.** "99.9% production uptime" / "99.9% uptime" was
+   merged in 5 of 6 checks before and 0 of 6 now.
+   *Ideas:* treat an equal amount plus an equal measure as evidence, the reverse of the rule that keeps
+   different amounts apart; or stop storing measured values as entities.
+3. **A merge cannot be undone.** Moved links make a wrong one harder to untangle than when the
+   duplicate was only retired. Only `mentions` edges record where they came from (`merged_short`).
+   *Ideas:* record the origin on every moved edge and count, and add an unmerge call; or hold
+   less certain merges for review, as ontology proposals are.
+4. **Duplicates retired before #485 keep their links.** They have a `Supersedes` edge and no
+   `merged_into`, so nothing moves what they hold.
+   *Ideas:* an ops command that lists them, checks each pair again with its memories, then merges or
+   restores it. It must not touch entities retired through `POST /v1/supersede`, which look the same.
+5. **The graph no longer shows that a merge happened.** No `Supersedes` edge is written, and `/v1/graph`
+   leaves the merged entity out; only `GET /v1/entities/merges` tells.
+   *Ideas:* return each entity's merged names with it, which would also help search by an old name.
