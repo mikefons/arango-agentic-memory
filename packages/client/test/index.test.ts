@@ -39,6 +39,18 @@ describe('MemoryClient requests', () => {
     const second = client();
     await second.memory.store({ content: 'c', ctx: { ...ctx, access_level: 'read' } });
     expect(second.sent().body.ctx.access_level).toBe('read');
+
+    const bulk = client();
+    await bulk.memory.storeMany({ items: [{ content: 'a' }, { content: 'b', pin: true }], ctx });
+    expect(bulk.sent()).toEqual({
+      url: 'http://core/v1/store_many',
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer k' },
+      body: {
+        items: [{ content: 'a' }, { content: 'b', pin: true }],
+        ctx: { ...ctx, access_level: 'write' },
+      },
+    });
   });
 
   it('never fills in write access for forget', async () => {

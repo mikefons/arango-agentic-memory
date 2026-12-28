@@ -61,8 +61,25 @@ def test_every_write_route_is_accounted_for(api: TestClient) -> None:
         if isinstance(r, APIRoute) and "POST" in r.methods
     }
     reads = {"/v1/retrieve", "/v1/prime", "/v1/flush"}
-    per_agent = {"/v1/store", "/v1/step", "/v1/forget", "/v1/seed", "/v1/supersede"}
+    per_agent = {
+        "/v1/store", "/v1/store_many", "/v1/step", "/v1/forget", "/v1/seed", "/v1/supersede",
+    }
     assert posts == reads | per_agent | set(_TENANT_WIDE)
+
+
+# ── store_many ────────────────────────────────────────────
+@pytest.mark.parametrize(("key", "agent", "status"), [
+    ("bound_write", "mine", 200),
+    ("bound_write", "other", 403),
+    ("bound_write", "crew::insight", 403),
+    ("bound_cons", "crew::insight", 200),
+    ("free_write", "other", 200),
+    ("free_write", "crew::insight", 403),
+])
+def test_store_many_follows_the_agent_rules(
+    api: TestClient, keys: None, key: str, agent: str, status: int
+) -> None:
+    assert _post(api, "/v1/store_many", key, agent, items=[{"content": "hi"}]) == status
 
 
 # ── seed ──────────────────────────────────────────────────

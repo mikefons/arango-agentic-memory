@@ -14,6 +14,7 @@ import {
   gatherClaims,
   salience,
   storeClaim,
+  storeClaims,
   teamBriefing,
 } from "../core";
 import type { Claim, FlushResult } from "../types";
@@ -42,13 +43,18 @@ const FLUSH_TIMEOUT_MS = Number(process.env.DILIGENCE_FLUSH_MS ?? 30000);
 // out, 2026-11-20). The core has changed since, but that setting has not been re-tested.
 const SYNC_WRITES = process.env.DILIGENCE_SYNC_WRITES === "1";
 
-/** Run one specialist with the real extractor + store (drained at flush:specialists). */
+/** Run one specialist with the real extractor + bulk store (drained at flush:specialists). */
 export function liveSpecialist(roomId: string, config: SpecialistConfig) {
   const extract = makeExtractor(getModel());
   return runSpecialist(config, {
     extract,
-    store: async (agentId, doc, triple) => {
-      await storeClaim(roomId, agentId, claimFromDoc(doc, triple), { sync: SYNC_WRITES });
+    storeMany: async (agentId, entries) => {
+      await storeClaims(
+        roomId,
+        agentId,
+        entries.map(({ doc, triple }) => claimFromDoc(doc, triple)),
+        { sync: SYNC_WRITES },
+      );
     },
   });
 }
@@ -112,15 +118,15 @@ export async function liveRedTeam(roomId: string) {
     find: makeDisputeFinder(getModel(), (s) => {
       seen.llm = s;
     }),
-    record: async (d) => {
-      const finding: Claim = {
+    recordMany: async (disputes) => {
+      const findings: Claim[] = disputes.map((d) => ({
         subject: d.subject,
         predicate: `dispute:${d.kind}`,
         value: disputeText(d),
         source: "red-team analysis",
         source_reliability: d.confidence,
-      };
-      await storeClaim(roomId, "redteam", finding, { sync: SYNC_WRITES, note: true });
+      }));
+      await storeClaims(roomId, "redteam", findings, { sync: SYNC_WRITES, note: true });
     },
   });
   // Where this step's time goes: the core read, the model call, then recording the findings.

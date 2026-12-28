@@ -41,6 +41,13 @@ export interface StoreResult {
   memory_ids: string[];
 }
 
+export interface StoreManyResult {
+  status: "queued" | "committed";
+  count: number;
+  episode_ids: string[];
+  memory_ids: string[];
+}
+
 export interface RetrieveHit {
   text: string;
   score: number;

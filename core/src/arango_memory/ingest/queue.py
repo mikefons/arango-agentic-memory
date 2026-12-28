@@ -118,6 +118,7 @@ class Claim:
 
 class WriteQueue(Protocol):
     def enqueue(self, intent: Intent) -> None: ...
+    def enqueue_many(self, intents: Sequence[Intent]) -> None: ...
     def claim(self) -> Claim | None: ...
     def claim_many(self, limit: int) -> list[Claim]: ...  # up to `limit`, oldest first
     def ack(self, claim: Claim) -> None: ...
@@ -145,6 +146,12 @@ class InProcessQueue:
     def enqueue(self, intent: Intent) -> None:
         with self._lock:
             self._pending.append(intent)
+
+    def enqueue_many(self, intents: Sequence[Intent]) -> None:
+        if not intents:
+            return
+        with self._lock:
+            self._pending.extend(intents)
 
     def claim(self) -> Claim | None:
         with self._lock:
@@ -248,6 +255,12 @@ FOR k IN @keys
   REMOVE k IN @@coll OPTIONS { ignoreErrors: true }
 """
 
+# Persist a batch of write intents in one round trip; transport resends hit the same `_key`.
+_ENQUEUE_MANY = """
+FOR doc IN @docs
+  INSERT doc INTO @@coll OPTIONS { overwriteMode: "ignore" }
+"""
+
 _PENDING = """
 RETURN LENGTH(
   FOR d IN @@coll FILTER d.leased_until == null OR d.leased_until < @now RETURN 1
@@ -320,6 +333,25 @@ class ArangoQueue:
             # a resent insert (`transport`) finds its own document: not an error
             db.collection(WRITE_QUEUE_COLLECTION).insert(
                 doc, overwrite_mode="ignore", silent=True)
+
+    def enqueue_many(self, intents: Sequence[Intent]) -> None:
+        if not intents:
+            return
+        base = datetime.fromisoformat(utcnow_iso())
+        docs = [
+            {
+                "_key": uuid.uuid4().hex,
+                "kind": "step" if isinstance(intent, StepIntent) else "write",
+                "intent": dataclasses.asdict(intent),
+                # Preserve caller order when `_CLAIM_MANY` sorts by `enqueued_at`.
+                "enqueued_at": (base + timedelta(microseconds=i)).isoformat(),
+                "leased_until": None,
+            }
+            for i, intent in enumerate(intents)
+        ]
+        bind: dict[str, Any] = {"@coll": WRITE_QUEUE_COLLECTION, "docs": docs}
+        with self._pool.lease() as db:
+            db.aql.execute(_ENQUEUE_MANY, bind_vars=bind)
 
     def claim(self) -> Claim | None:
         now = utcnow_iso()

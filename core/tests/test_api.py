@@ -174,3 +174,84 @@ def test_step_queue_then_lookup(api: TestClient) -> None:
     assert len(steps) == 1
     assert steps[0]["tool_name"] == "search"
     assert steps[0]["use_count"] == 1
+
+
+def test_store_many_queued_flush_and_idempotency(
+    api: TestClient, db: StandardDatabase
+) -> None:
+    ctx = {"tenant_id": "t_bulk_async", "agent_id": "a_bulk", "access_level": "write"}
+    items = [
+        {
+            "content": "Northwind ARR is 5.2M",
+            "source_reliability": 0.95,
+            "event_time": "2026-03-10",
+        },
+        {"content": "Northwind gross churn is 11%", "source_reliability": 0.9, "pin": True},
+    ]
+    first = api.post("/v1/store_many", json={"items": items, "ctx": ctx})
+    assert first.status_code == 200
+    body = first.json()
+    assert body["status"] == "queued"
+    assert body["count"] == 2
+    assert len(body["episode_ids"]) == 2
+    assert body["memory_ids"] == [f"{k}-mem" for k in body["episode_ids"]]
+
+    # Re-sending the exact batch converges on the same idempotency keys (no duplicates).
+    second = api.post("/v1/store_many", json={"items": items, "ctx": ctx})
+    assert second.status_code == 200
+    assert second.json()["episode_ids"] == body["episode_ids"]
+
+    assert api.post("/v1/flush", json={"ctx": ctx}).json()["status"] == "flushed"
+    docs = list(db.aql.execute(
+        "FOR m IN memories FILTER m.tenant_id == 't_bulk_async' SORT m.text RETURN m"
+    ))
+    assert len(docs) == 2
+    by_text = {d["text"]: d for d in docs}
+    assert by_text["Northwind ARR is 5.2M"]["event_time"] == "2026-03-10"
+    assert by_text["Northwind ARR is 5.2M"]["pinned"] is False
+    assert by_text["Northwind gross churn is 11%"]["pinned"] is True
+
+
+def test_store_many_sync_commits_immediately(api: TestClient) -> None:
+    ctx = {"tenant_id": "t_bulk_sync", "agent_id": "a_sync", "access_level": "write"}
+    resp = api.post(
+        "/v1/store_many",
+        json={
+            "items": [
+                {"content": "cobalt nebula beacon", "event_time": "2026-02-01"},
+                {"content": "crimson orbital relay", "pin": True},
+            ],
+            "ctx": ctx,
+            "sync": True,
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "committed"
+    assert body["count"] == 2
+
+    read_ctx = {"tenant_id": "t_bulk_sync", "agent_id": "a_sync"}
+    ret = api.post("/v1/retrieve", json={"query": "cobalt nebula beacon", "ctx": read_ctx})
+    assert ret.status_code == 200
+    assert any("cobalt nebula beacon" in h["text"] for h in ret.json()["hits"])
+
+
+def test_store_many_validation_errors(api: TestClient) -> None:
+    ctx = {"tenant_id": "t_bulk_val", "agent_id": "a", "access_level": "write"}
+    # Empty batch rejected
+    assert api.post("/v1/store_many", json={"items": [], "ctx": ctx}).status_code == 422
+    # Bad event_time rejected
+    assert api.post(
+        "/v1/store_many",
+        json={"items": [{"content": "x", "event_time": "not-a-date"}], "ctx": ctx},
+    ).status_code == 422
+    # Working + pin rejected
+    assert api.post(
+        "/v1/store_many",
+        json={"items": [{"content": "x", "memory_type": "working", "pin": True}], "ctx": ctx},
+    ).status_code == 422
+    # Write access required
+    assert api.post(
+        "/v1/store_many",
+        json={"items": [{"content": "x"}], "ctx": {"tenant_id": "t_bulk_val", "agent_id": "a"}},
+    ).status_code == 403

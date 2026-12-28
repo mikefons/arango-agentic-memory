@@ -7,6 +7,7 @@ import {
   resetRoom,
   roomTenant,
   storeClaim,
+  storeClaims,
   teamBriefing,
 } from "../lib/core";
 
@@ -180,8 +181,11 @@ describe("storeClaim", () => {
   it("keeps a conclusion as a note, and mines only a claim for entities", async () => {
     const { sent } = stubCore([200, 200]);
     await storeClaim("northwind", "redteam", claim, { sync: false, note: true });
-    await storeClaim("northwind", "financial", claim, { sync: false });
-    expect(sent.map((body) => (JSON.parse(body) as { pin: boolean }).pin)).toEqual([true, false]);
+    await storeClaim("northwind", "financial", { ...claim, as_of: "2026-03-10" }, { sync: false });
+    const parsed = sent.map((body) => JSON.parse(body) as { pin: boolean; event_time?: string });
+    expect(parsed.map((b) => b.pin)).toEqual([true, false]);
+    expect(parsed[0].event_time).toBeUndefined();
+    expect(parsed[1].event_time).toBe("2026-03-10");
   });
 
   it("gives up after the second attempt", async () => {
@@ -198,6 +202,103 @@ describe("storeClaim", () => {
     const slow = stubCore([hang]);
     await expect(storeClaim("northwind", "redteam", claim, { sync: true })).rejects.toThrow("timeout");
     expect(slow.sent).toHaveLength(1);
+  });
+});
+
+describe("storeClaims", () => {
+  const claims = [
+    {
+      subject: "Northwind ARR",
+      predicate: "reported",
+      value: "$5.2M",
+      source: "Brayton & Kell LLP",
+      source_reliability: 0.95,
+      as_of: "2026-03-10",
+    },
+    {
+      subject: "Northwind churn",
+      predicate: "reported",
+      value: "11%",
+      source: "CRM export",
+      source_reliability: 0.9,
+    },
+  ];
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("sends a single /v1/store_many request with event_time, reliability, and pin", async () => {
+    const calls: { url: string; body: Record<string, unknown> }[] = [];
+    vi.stubGlobal("fetch", async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), body: JSON.parse(init?.body as string) });
+      return Response.json({
+        status: "queued",
+        count: 2,
+        episode_ids: ["e1", "e2"],
+        memory_ids: ["e1-mem", "e2-mem"],
+      });
+    });
+
+    const res = await storeClaims("Northwind Robotics", "financial", claims, { sync: false });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toMatch(/\/v1\/store_many$/);
+    expect(calls[0].body.ctx).toEqual({
+      tenant_id: "room:northwind-robotics",
+      agent_id: "financial",
+      access_level: "write",
+    });
+    expect(calls[0].body.sync).toBe(false);
+    const items = calls[0].body.items as {
+      content: string;
+      source_reliability: number;
+      event_time?: string;
+      pin: boolean;
+    }[];
+    expect(items).toHaveLength(2);
+    expect(items[0].event_time).toBe("2026-03-10");
+    expect(items[0].source_reliability).toBe(0.95);
+    expect(items[0].pin).toBe(false);
+    expect(items[1].event_time).toBeUndefined();
+    expect(res.count).toBe(2);
+    expect(res.episode_ids).toEqual(["e1", "e2"]);
+  });
+
+  it("does not call the core when given an empty claim list", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await storeClaims("northwind", "financial", [], { sync: false });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(res).toEqual({ status: "queued", count: 0, episode_ids: [], memory_ids: [] });
+  });
+
+  it("retries an unanswered async bulk write once with the exact same payload", async () => {
+    const sent: string[] = [];
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException("deadline", "TimeoutError")), 5);
+      return controller.signal;
+    });
+    vi.stubGlobal("fetch", (_url: string | URL | Request, init?: RequestInit) => {
+      sent.push(init?.body as string);
+      if (sent.length === 1) {
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        });
+      }
+      return Promise.resolve(
+        Response.json({ status: "queued", count: 2, episode_ids: ["a", "b"], memory_ids: ["a-mem", "b-mem"] }),
+      );
+    });
+
+    const res = await storeClaims("northwind", "financial", claims, { sync: false });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toBe(sent[0]);
+    expect(res.count).toBe(2);
   });
 });
 

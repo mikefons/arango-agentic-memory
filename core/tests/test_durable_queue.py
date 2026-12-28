@@ -115,3 +115,13 @@ def test_claim_many_leases_the_oldest_free_intents_once(db: StandardDatabase) ->
     assert db.collection("write_intents").count() == 0
     assert q.pending_count("dq_many") == 0
 
+
+def test_enqueue_many_preserves_order_in_one_batch(db: StandardDatabase) -> None:
+    q = ArangoQueue(db, lease_seconds=60)
+    q.enqueue_many([_intent(f"b{i}", "dq_enq_many") for i in range(4)])
+    assert len(q) == 4
+    claimed = q.claim_many(10)
+    assert [c.intent.content for c in claimed] == ["b0", "b1", "b2", "b3"]  # type: ignore[union-attr]
+    q.ack_many(claimed)
+    assert q.pending_count("dq_enq_many") == 0
+
