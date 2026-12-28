@@ -50,6 +50,9 @@ repository.
   open-source fork. `DILIGENCE_REDTEAM_K_PER_SPECIALIST` (default 40) replaces `DILIGENCE_REDTEAM_K`.
 - **Due-Diligence Room:** the memo is written from every red-team dispute. They competed with the
   specialists' claims for room in the briefing, so a live memo could miss one the panel showed.
+- **Due-Diligence Room:** a specialist keeps a list from a document as one claim. The pitch deck's three
+  top customers could be stored as three "top customer is" claims, which the red-team then reported as a
+  contradiction.
 - **Due-Diligence Room:** a live run re-opened from its link shows its own graph, not the canned one.
 - **Due-Diligence Room:** labels in the evidence graph no longer overlap each other or cover a box. The
   best supported relationships are placed first; hover a line to read one that did not fit.
