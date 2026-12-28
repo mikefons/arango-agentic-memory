@@ -66,6 +66,15 @@ export interface GraphView {
   nodes: GraphViewNode[];
   edges: GraphViewEdge[];
   communities: number;
+  /** The sample graph, sent for a live room because the core could not be read. */
+  fallback?: boolean;
+}
+
+/** The graph to show after a reload. A failed reload keeps what is on screen, and an unchanged
+ *  one keeps the same object, so the graph is not laid out again. */
+export function nextGraph(shown: GraphView | null, loaded: GraphView): GraphView {
+  if (!shown) return loaded;
+  return loaded.fallback || JSON.stringify(loaded) === JSON.stringify(shown) ? shown : loaded;
 }
 
 /**

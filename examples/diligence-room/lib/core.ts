@@ -95,12 +95,16 @@ export async function health(): Promise<boolean> {
  * A queued write that gets no answer is sent once more: a hosted database can drop one without
  * replying, and a single lost write used to end the campaign. If both arrive the core keeps one,
  * since it keys a write by its content. A `sync` write is not repeated: it can just be slow.
+ *
+ * `note` keeps a conclusion about the evidence (a dispute, the verdict) without mining it for
+ * entities. It only rewords what the claims already name, so each run used to add about twenty
+ * near-copies ("Gross churn" for "gross revenue churn") to the graph after its duplicates were merged.
  */
 export async function storeClaim(
   roomId: string,
   agentId: string,
   claim: Claim,
-  opts?: { sync?: boolean },
+  opts?: { sync?: boolean; note?: boolean },
 ): Promise<StoreResult> {
   const sync = opts?.sync ?? true;
   const body = {
@@ -109,6 +113,7 @@ export async function storeClaim(
     // Reliability weights belief (CC-*); kept out of the text so it doesn't pollute extraction.
     source_reliability: claim.source_reliability,
     sync,
+    pin: opts?.note ?? false,
   } satisfies Parameters<MemoryClient["store"]>[0];
   if (sync) return (await memory().store(body)) as StoreResult;
   try {

@@ -20,7 +20,11 @@ import { EvidenceNode, type EvidenceFlowNode } from "./EvidenceNode";
 import { NODE_HEIGHT, communityHue, drawnEdges, nodeWidth, placeLabels, shortLabel } from "@/lib/graph-viz";
 import { highlightIds } from "@/lib/dispute-map";
 import type { Dispute } from "@/lib/agents/redteam";
-import type { GraphView, GraphViewNode } from "@/lib/room-state";
+import { nextGraph, type GraphView, type GraphViewNode } from "@/lib/room-state";
+
+/** How often a live graph reloads during a run. Claims are committed in the background, so the
+ *  end of a phase says little about when they become readable. */
+const RELOAD_MS = 4000;
 
 /** Edge stroke opacity from belief (dim → solid). */
 function edgeOpacity(belief: number): number {
@@ -58,11 +62,13 @@ function Inner({
   roomId,
   canned,
   refreshKey,
+  polling,
   activeDispute,
 }: {
   roomId?: string;
   canned: boolean;
   refreshKey?: string | number;
+  polling: boolean;
   activeDispute?: Dispute | null;
 }) {
   const [nodes, setNodes, onNodesChange] = useNodesState<EvidenceFlowNode>([]);
@@ -78,19 +84,29 @@ function Inner({
     }
   }, [initialized, nodes.length, rf]);
 
+  // Another room's graph, or the sample, is never kept on screen in place of this one.
+  useEffect(() => setView(null), [roomId, canned]);
+
   useEffect(() => {
     let current = true; // a slower, older response must not replace a newer graph
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       const qs = canned ? "canned=1" : `roomId=${encodeURIComponent(roomId ?? "")}`;
-      const res = await fetch(`/api/room/graph?${qs}&limit=34`, { cache: "no-store" });
-      const next = (await res.json()) as GraphView;
-      if (current) setView(next);
+      try {
+        const res = await fetch(`/api/room/graph?${qs}&limit=34`, { cache: "no-store" });
+        const loaded = (await res.json()) as GraphView;
+        if (current) setView((shown) => nextGraph(shown, loaded));
+      } catch {
+        // keep the graph on screen; the next reload tries again
+      }
+      if (current && polling) timer = setTimeout(load, RELOAD_MS);
     };
     void load();
     return () => {
       current = false;
+      clearTimeout(timer);
     };
-  }, [roomId, canned, refreshKey]);
+  }, [roomId, canned, refreshKey, polling]);
 
   useEffect(() => {
     if (!view) return;
@@ -198,11 +214,14 @@ export function EvidenceGraph({
   roomId,
   canned = true,
   refreshKey,
+  polling = false,
   activeDispute,
 }: {
   roomId?: string;
   canned?: boolean;
   refreshKey?: string | number;
+  /** Keep reloading, because the room is being written to. */
+  polling?: boolean;
   activeDispute?: Dispute | null;
 }) {
   const legend = useMemo(
@@ -217,7 +236,7 @@ export function EvidenceGraph({
   return (
     <div className="ev-graph">
       <ReactFlowProvider>
-        <Inner roomId={roomId} canned={canned} refreshKey={refreshKey} activeDispute={activeDispute} />
+        <Inner roomId={roomId} canned={canned} refreshKey={refreshKey} polling={polling} activeDispute={activeDispute} />
       </ReactFlowProvider>
       <div className="ev-legend">
         {legend.map((l) => (

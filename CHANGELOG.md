@@ -26,6 +26,9 @@ repository.
 - **`POST /v1/dream` is faster on tenants with many entities.** Its conflict checks and entity summaries
   ran one model call at a time; now up to `DREAM_CONCURRENCY` (default 8) run at once. The Due-Diligence
   Room's pass needed about 24 calls and ran past the demo's 30-second limit.
+- **Due-Diligence Room:** a live run's evidence graph fills in while claims are being saved, instead of staying
+  blank until all of them are. The red-team's disputes and the memo's verdict are kept as notes and add no
+  entities, so they no longer put reworded copies in the graph.
 - **Due-Diligence Room:** the evidence graph names its relationships and shows which way they run. The
   README's core settings now use the `haiku` extractor with a vocabulary for the data room, and the
   canned graph was captured again with them.

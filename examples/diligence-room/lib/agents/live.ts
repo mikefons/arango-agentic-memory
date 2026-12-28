@@ -83,7 +83,7 @@ export async function liveRedTeam(roomId: string) {
         source: "red-team analysis",
         source_reliability: d.confidence,
       };
-      await storeClaim(roomId, "redteam", finding, { sync: SYNC_WRITES });
+      await storeClaim(roomId, "redteam", finding, { sync: SYNC_WRITES, note: true });
     },
   });
   // Where this step's time goes: the core read, the model call, then recording the findings.
@@ -124,7 +124,7 @@ export async function liveSynthesis(roomId: string): Promise<Memo> {
     source: "synthesis",
     source_reliability: 0.9,
   };
-  await storeClaim(roomId, "synthesis", verdict, { sync: false });
+  await storeClaim(roomId, "synthesis", verdict, { sync: false, note: true });
   console.log(
     stageLine("synthesis", [
       [

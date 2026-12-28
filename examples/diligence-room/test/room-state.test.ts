@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toGraphView, summarizeClaims, agentColor } from "../lib/room-state";
+import { nextGraph, toGraphView, summarizeClaims, agentColor } from "../lib/room-state";
 import type { CoreGraph } from "../lib/room-state";
 import { goldenEvents } from "../lib/campaign-stream";
 import { GOLDEN_RUN, GOLDEN_GRAPH } from "../lib/fixtures/golden/run";
@@ -37,6 +37,21 @@ describe("toGraphView", () => {
     expect(north.salience).toBe(1.0);
     expect(north.belief).toBeCloseTo(0.96);
     expect(view.communities).toBe(3); // communities 0,1,2 among live nodes
+  });
+});
+
+describe("nextGraph", () => {
+  const shown = toGraphView(GOLDEN_GRAPH, { limit: 5 });
+  const grown = toGraphView(GOLDEN_GRAPH, { limit: 8 });
+
+  it("shows a graph that changed, and any graph when there is none yet", () => {
+    expect(nextGraph(shown, grown)).toBe(grown);
+    expect(nextGraph(null, { ...grown, fallback: true }).nodes).toHaveLength(8);
+  });
+
+  it("keeps the graph on screen when nothing changed or the core could not be read", () => {
+    expect(nextGraph(shown, structuredClone(shown))).toBe(shown);
+    expect(nextGraph(shown, { ...grown, fallback: true })).toBe(shown);
   });
 });
 
