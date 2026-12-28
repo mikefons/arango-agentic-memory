@@ -83,6 +83,11 @@ class Settings(BaseSettings):
     # Dimensionality for the fake embedder + the vector index when fake is used.
     embedding_dimensions: int = 256
 
+    # How long one call to the embedding or language model may go without an answer before it is
+    # given up and tried again. The model libraries wait 10 minutes. A language-model call that
+    # allows a long reply gets longer (`generation.py`).
+    model_timeout_seconds: float = Field(default=60.0, gt=0)
+
     # Background / extraction LLM
     anthropic_api_key: str | None = None
     background_model: str = "claude-haiku-5-5"

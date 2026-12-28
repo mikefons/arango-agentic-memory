@@ -268,8 +268,7 @@ def test_anthropic_generator_reports_a_cut_off_reply(stop_reason: str, cut: bool
     reply = SimpleNamespace(
         content=[SimpleNamespace(type="text", text="partial")], stop_reason=stop_reason
     )
-    generator = AnthropicGenerator.__new__(AnthropicGenerator)
-    generator.model, generator._thinking = "m", False
+    generator = AnthropicGenerator(api_key="test-not-a-key", model="m")
     generator._client = SimpleNamespace(messages=SimpleNamespace(create=lambda **_: reply))
     out = generator.complete("hi")
     assert out == "partial" and out.truncated is cut

@@ -104,13 +104,15 @@ class OpenAIEmbedder:
 
     _DIMENSIONS = {"text-embedding-3-small": 1536, "text-embedding-3-large": 3072}
 
-    def __init__(self, api_key: str, model: str = "text-embedding-3-small") -> None:
+    def __init__(
+        self, api_key: str, model: str = "text-embedding-3-small", *, timeout: float = 60.0,
+    ) -> None:
         from openai import OpenAI
 
         # A bulk store sends batches of ~100k tokens, so a 1M tokens-per-minute limit is easy to
         # reach; the default 2 retries give up before the window resets. The client honours the
         # API's retry-after, so more retries just wait the limit out.
-        self._client = OpenAI(api_key=api_key, max_retries=_OPENAI_MAX_RETRIES)
+        self._client = OpenAI(api_key=api_key, max_retries=_OPENAI_MAX_RETRIES, timeout=timeout)
         self.model = model
         self.version = model
         self.dimensions = self._DIMENSIONS.get(model, 1536)
@@ -139,4 +141,5 @@ def get_embedder(config: Settings | None = None) -> Embedder:
             "embedding_provider='openai' but OPENAI_API_KEY is unset; "
             "set the key or use embedding_provider='fake'."
         )
-    return OpenAIEmbedder(api_key=cfg.openai_api_key, model=cfg.embedding_model)
+    return OpenAIEmbedder(
+        api_key=cfg.openai_api_key, model=cfg.embedding_model, timeout=cfg.model_timeout_seconds)

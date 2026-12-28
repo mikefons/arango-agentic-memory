@@ -57,6 +57,11 @@ class FakeGenerator:
 _THINKING_OFF: dict[str, dict[str, str]] = {"claude-sonnet-5-5": {"type": "between_tools"}}
 
 
+# Slower than any current model writes. A reply arrives in one piece, so a call that allows a
+# long one must wait at least as long as writing it could take.
+_MIN_TOKENS_PER_SECOND = 40
+
+
 class AnthropicGenerator:
     """Real completions via the Anthropic API (default `claude-haiku-5-5`). `thinking=False`
     turns thinking off in the form the model accepts (see `settings.background_thinking`); a
@@ -64,13 +69,15 @@ class AnthropicGenerator:
     opinion"."""
 
     def __init__(
-        self, api_key: str, model: str = "claude-haiku-5-5", *, thinking: bool = False
+        self, api_key: str, model: str = "claude-haiku-5-5", *, thinking: bool = False,
+        timeout: float = 60.0,
     ) -> None:
         from anthropic import Anthropic
 
         self._client = Anthropic(api_key=api_key)
         self.model = model
         self._thinking = thinking
+        self._timeout = timeout
 
     def complete(self, prompt: str, *, system: str | None = None, max_tokens: int = 512) -> str:
         system_blocks = (
@@ -85,6 +92,7 @@ class AnthropicGenerator:
             max_tokens=max_tokens,
             system=system_blocks,  # type: ignore[arg-type]
             messages=[{"role": "user", "content": prompt}],
+            timeout=max(self._timeout, max_tokens / _MIN_TOKENS_PER_SECOND),
             **extra,
         )
         parts = [block.text for block in resp.content if block.type == "text"]
@@ -111,4 +119,5 @@ def get_generator(
         api_key=cfg.anthropic_api_key,
         model=model or cfg.background_model,
         thinking=cfg.background_thinking if thinking is None else thinking,
+        timeout=cfg.model_timeout_seconds,
     )

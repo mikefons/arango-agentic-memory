@@ -8,9 +8,10 @@ import pytest
 from arango.database import StandardDatabase
 
 from arango_memory.config import settings
-from arango_memory.generation import FakeGenerator
+from arango_memory.generation import Completion, FakeGenerator
 from arango_memory.ingest.store import store
 from arango_memory.lifecycle.dream import _different_amounts, run_dream_state
+from arango_memory.security.forget import forget_memories
 
 
 def _key_of(db: StandardDatabase, tenant: str, name: str) -> str:
@@ -147,7 +148,7 @@ def test_model_calls_overlap_and_each_reply_reaches_its_entity(db: StandardDatab
     assert entities.get(keys["Globex Inc"])["invalid_at"] is not None
 
 
-def test_failed_model_call_applies_nothing(db: StandardDatabase) -> None:
+def test_failed_model_call_costs_only_its_own_entity(db: StandardDatabase) -> None:
     t = "t_d7"
     keys = _conflict_and_two_summaries(db, t)
 
@@ -159,9 +160,80 @@ def test_failed_model_call_applies_nothing(db: StandardDatabase) -> None:
     with pytest.raises(RuntimeError, match="model down"):
         run_dream_state(db, tenant_id=t, generator=FakeGenerator(handler=handler))
     entities = db.collection("entities")
-    assert entities.get(keys["Acme Corp"])["summary"] == ""
+    assert entities.get(keys["Acme Corp"])["summary"] == "About Acme."
+    assert entities.get(keys["Acme Corp"])["needs_review"] is False
+    assert entities.get(keys["Globex Inc"])["invalid_at"] is not None
+    assert entities.get(keys["Zeta"])["summary"] == ""
+
+    # The next run asks only for what failed.
+    prompts: list[str] = []
+    gen = FakeGenerator(handler=lambda p, s: prompts.append(p) or "About Zeta.")
+    assert run_dream_state(db, tenant_id=t, generator=gen).consolidated == 1
+    assert prompts == ["- Zeta launched"]
+    assert entities.get(keys["Zeta"])["summary"] == "About Zeta."
+
+
+def test_failed_conflict_check_stays_flagged(db: StandardDatabase) -> None:
+    t = "t_d9"
+    keys = _conflict_and_two_summaries(db, t)
+
+    def handler(prompt: str, system: str | None) -> str:
+        if system and "DISTINCT" in system:
+            raise RuntimeError("model down")
+        return "A summary."
+
+    with pytest.raises(RuntimeError, match="model down"):
+        run_dream_state(db, tenant_id=t, generator=FakeGenerator(handler=handler))
+    entities = db.collection("entities")
     assert entities.get(keys["Acme Corp"])["needs_review"] is True
     assert entities.get(keys["Globex Inc"])["invalid_at"] is None
+    assert entities.get(keys["Zeta"])["summary"] == "A summary."
+
+
+def test_summary_is_rewritten_only_when_its_source_changes(db: StandardDatabase) -> None:
+    t = "t_d10"
+    store(db, content="Zeta launched", tenant_id=t, agent_id="a", event_time="2024-01-01T00:00:00Z")
+    zeta = _key_of(db, t, "Zeta")
+    db.collection("entities").update({"_key": zeta, "mention_count": 5})
+    prompts: list[str] = []
+
+    def dream(model: str = "m1") -> int:
+        prompts.clear()
+        gen = FakeGenerator(handler=lambda p, s: prompts.append(p) or "About Zeta.", model=model)
+        run_dream_state(db, tenant_id=t, generator=gen)
+        return len(prompts)
+
+    assert (dream(), dream()) == (1, 0)
+
+    later = store(db, content="Zeta closed", tenant_id=t, agent_id="a",
+                  event_time="2024-02-01T00:00:00Z")
+    assert dream() == 1
+    assert prompts == ["- Zeta closed\n- Zeta launched"]
+    assert dream() == 0
+
+    forget_memories(db, tenant_id=t, memory_keys=later.memory_ids)
+    assert dream() == 1
+    assert prompts == ["- Zeta launched"]
+    assert (dream("m2"), dream("m2")) == (1, 0)
+
+
+def test_entity_with_no_memories_left_is_not_summarised(db: StandardDatabase) -> None:
+    t = "t_d11"
+    stored = store(db, content="Zeta launched", tenant_id=t, agent_id="a")
+    db.collection("entities").update({"_key": _key_of(db, t, "Zeta"), "mention_count": 5})
+    forget_memories(db, tenant_id=t, memory_keys=stored.memory_ids)
+    assert run_dream_state(db, tenant_id=t, generator=_gen(summary="Made up.")).consolidated == 0
+
+
+def test_cut_off_summary_is_not_stored(db: StandardDatabase) -> None:
+    t = "t_d12"
+    store(db, content="Zeta launched", tenant_id=t, agent_id="a")
+    zeta = _key_of(db, t, "Zeta")
+    db.collection("entities").update({"_key": zeta, "mention_count": 5, "summary": "Old."})
+    cut = Completion("Zeta is a company that")
+    cut.truncated = True
+    assert run_dream_state(db, tenant_id=t, generator=_gen(summary=cut)).consolidated == 0
+    assert db.collection("entities").get(zeta)["summary"] == "Old."
 
 
 @pytest.mark.parametrize(

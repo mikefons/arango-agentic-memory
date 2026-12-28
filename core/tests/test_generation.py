@@ -82,3 +82,15 @@ def test_thinking_off_uses_the_form_each_model_accepts() -> None:
     gen.model = "claude-sonnet-5-5"
     gen.complete("q")
     assert stub.calls[0]["thinking"] == {"type": "between_tools"}
+
+
+def test_anthropic_calls_are_time_limited() -> None:
+    cfg = Settings(generation_provider="anthropic", anthropic_api_key="test-not-a-key",
+                   model_timeout_seconds=30)
+    gen = get_generator(cfg)
+    assert isinstance(gen, AnthropicGenerator)
+    stub = _StubMessages([SimpleNamespace(type="text", text="ok")])
+    gen._client = SimpleNamespace(messages=stub)  # type: ignore[assignment]
+    gen.complete("q", max_tokens=512)
+    gen.complete("q", max_tokens=8000)  # a long reply takes longer to write
+    assert [c["timeout"] for c in stub.calls] == [30, 200]
