@@ -213,6 +213,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/memories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Memories Endpoint */
+        get: operations["memories_endpoint_v1_memories_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ontology/approve": {
         parameters: {
             query?: never;
@@ -635,6 +652,11 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** MemoriesResponse */
+        MemoriesResponse: {
+            /** Memories */
+            memories: components["schemas"]["MemoryRecord"][];
+        };
         /** MemoryHit */
         MemoryHit: {
             /** Agent Id */
@@ -645,6 +667,25 @@ export interface components {
             source: string;
             /** Text */
             text: string;
+        };
+        /** MemoryRecord */
+        MemoryRecord: {
+            /** Agent Id */
+            agent_id: string;
+            /** Created At */
+            created_at: string | null;
+            /** Event Time */
+            event_time: string | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string | null;
+            /** Pinned */
+            pinned: boolean;
+            /** Text */
+            text: string;
+            /** Type */
+            type: string;
         };
         /** MergesResponse */
         MergesResponse: {
@@ -1269,6 +1310,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GraphResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    memories_endpoint_v1_memories_get: {
+        parameters: {
+            query: {
+                tenant_id: string;
+                agent_ids?: string[] | null;
+                limit?: number;
+                include_observations?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoriesResponse"];
                 };
             };
             /** @description Validation Error */

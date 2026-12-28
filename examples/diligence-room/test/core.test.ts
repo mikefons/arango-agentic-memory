@@ -65,16 +65,29 @@ describe("teamBriefing", () => {
     vi.unstubAllGlobals();
   });
 
-  /** Stub the core's two reads; returns the request bodies by route. */
+  /** Stub the core's two reads (`GET /v1/memories` + `POST /v1/prime`). */
   function stubCore(disputes: string[], primed: string) {
-    const bodies: Record<string, { ctx: { read_agent_ids: string[] }; opts: { k: number } }> = {};
+    const seen: {
+      memoriesUrl?: URL;
+      prime?: { ctx: { read_agent_ids: string[] }; opts: { k: number } };
+    } = {};
     vi.stubGlobal("fetch", async (url: string | URL | Request, init?: RequestInit) => {
-      const route = String(url).replace(/^.*\/v1\//, "");
-      bodies[route] = JSON.parse(init?.body as string);
-      const hits = disputes.map((text) => ({ text, score: 1, source: "bm25", agent_id: "redteam" }));
-      return Response.json(route === "retrieve" ? { hits } : { context: primed });
+      const parsed = new URL(String(url));
+      if (parsed.pathname.endsWith("/v1/memories")) {
+        seen.memoriesUrl = parsed;
+        const memories = disputes.map((text, i) => ({
+          id: `d${i}`,
+          text,
+          agent_id: "redteam",
+          type: "episodic",
+          pinned: true,
+        }));
+        return Response.json({ memories });
+      }
+      seen.prime = JSON.parse(init?.body as string);
+      return Response.json({ context: primed });
     });
-    return bodies;
+    return seen;
   }
 
   it("puts every dispute ahead of the primed findings", async () => {
@@ -90,12 +103,13 @@ describe("teamBriefing", () => {
     expect(briefing.context.endsWith("\n\n## Relevant history\n- ARR: $5.2M")).toBe(true);
   });
 
-  it("reads the disputes on their own, so they are not in the primed part twice", async () => {
-    const bodies = stubCore(["RED-TEAM dispute"], "history");
+  it("lists redteam disputes via /v1/memories without duplicating them in prime", async () => {
+    const seen = stubCore(["RED-TEAM dispute"], "history");
     await teamBriefing("northwind", "Invest?");
-    expect(bodies.retrieve.ctx.read_agent_ids).toEqual(["redteam"]);
-    expect(bodies.prime.ctx.read_agent_ids).not.toContain("redteam");
-    expect(bodies.prime.ctx.read_agent_ids).toContain("technical");
+    expect(seen.memoriesUrl?.searchParams.get("tenant_id")).toBe("room:northwind");
+    expect(seen.memoriesUrl?.searchParams.getAll("agent_ids")).toEqual(["redteam"]);
+    expect(seen.prime?.ctx.read_agent_ids).not.toContain("redteam");
+    expect(seen.prime?.ctx.read_agent_ids).toContain("technical");
   });
 
   it("is empty when the Room is, so the memo step can refuse to invent one", async () => {
@@ -109,26 +123,37 @@ describe("gatherClaims", () => {
     vi.unstubAllGlobals();
   });
 
-  it("reads each specialist on its own, without an extra read for unused shared tier", async () => {
-    const written: Record<string, number> = { financial: 200, legal: 23, technical: 10, market: 200 };
-    const calls: string[][] = [];
-    vi.stubGlobal("fetch", async (_url: string | URL | Request, init?: RequestInit) => {
-      const { ctx, opts } = JSON.parse(init?.body as string);
-      calls.push(ctx.read_agent_ids as string[]);
-      const all = (ctx.read_agent_ids as string[]).flatMap((agent_id) =>
-        Array.from({ length: written[agent_id] ?? 0 }, (_, i) => ({ text: `${agent_id} ${i}`, agent_id })),
-      );
-      return Response.json({ hits: all.slice(0, opts.k) });
+  it("lists all four specialists' claims in one GET /v1/memories call without a keyword query", async () => {
+    const urls: URL[] = [];
+    vi.stubGlobal("fetch", async (url: string | URL | Request) => {
+      urls.push(new URL(String(url)));
+      return Response.json({
+        memories: [
+          { id: "m1", text: "ARR is $5.2M", agent_id: "financial", event_time: "2026-03-10" },
+          { id: "m2", text: "Vertex lawsuit filed", agent_id: "legal" },
+          { id: "m3", text: "Uptime 99.1%", agent_id: "technical" },
+          { id: "m4", text: "Orion Retail channel", agent_id: "market" },
+        ],
+      });
     });
 
-    const claims = await gatherClaims("northwind");
+    const claims = await gatherClaims("Northwind Robotics");
 
-    expect(calls).toHaveLength(4);
-    const count = (id: string) => claims.filter((c) => c.agent_id === id).length;
-    expect(count("technical")).toBe(10);
-    expect(count("legal")).toBe(23);
-    expect(count("financial")).toBe(40);
-    expect(count("market")).toBe(40);
+    expect(urls).toHaveLength(1);
+    expect(urls[0].pathname).toMatch(/\/v1\/memories$/);
+    expect(urls[0].searchParams.get("tenant_id")).toBe("room:northwind-robotics");
+    expect(urls[0].searchParams.getAll("agent_ids")).toEqual([
+      "financial",
+      "legal",
+      "technical",
+      "market",
+    ]);
+    expect(claims).toEqual([
+      { text: "ARR is $5.2M", agent_id: "financial", event_time: "2026-03-10" },
+      { text: "Vertex lawsuit filed", agent_id: "legal" },
+      { text: "Uptime 99.1%", agent_id: "technical" },
+      { text: "Orion Retail channel", agent_id: "market" },
+    ]);
   });
 });
 

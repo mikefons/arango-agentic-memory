@@ -21,6 +21,8 @@ export type FlushResponse = Schemas['FlushResponse'];
 export type RetrieveRequest = Schemas['RetrieveRequest'];
 export type RetrieveResponse = Schemas['RetrieveResponse'];
 export type RetrieveOptions = Schemas['RetrieveOptions'];
+export type MemoryRecord = Schemas['MemoryRecord'];
+export type MemoriesResponse = Schemas['MemoriesResponse'];
 export type PrimeRequest = Schemas['PrimeRequest'];
 export type PrimeResponse = Schemas['PrimeResponse'];
 export type StepRequest = Schemas['StepRequest'];
@@ -102,7 +104,10 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 const FLUSH_BARRIER_MS = 5000;
 const FLUSH_MARGIN_MS = 10_000;
 
-type Params = Record<string, string | number | null | undefined>;
+type Params = Record<
+  string,
+  string | number | boolean | readonly string[] | null | undefined
+>;
 
 export class MemoryClient {
   readonly #baseUrl: string;
@@ -154,6 +159,13 @@ export class MemoryClient {
   // ── retrieval ──
   retrieve(body: RetrieveRequest, call?: CallOptions): Promise<RetrieveResponse> {
     return this.#post('/v1/retrieve', body, call);
+  }
+
+  memories(
+    query: Query<'memories_endpoint_v1_memories_get'>,
+    call?: CallOptions,
+  ): Promise<MemoriesResponse> {
+    return this.#get('/v1/memories', query, call);
   }
 
   prime(body: PrimeRequest, call?: CallOptions): Promise<PrimeResponse> {
@@ -261,7 +273,12 @@ export class MemoryClient {
   #get<T>(path: string, params: Params, call?: CallOptions): Promise<T> {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null) query.set(key, String(value));
+      if (value === undefined || value === null) continue;
+      if (Array.isArray(value)) {
+        for (const item of value) query.append(key, String(item));
+      } else {
+        query.set(key, String(value));
+      }
     }
     const suffix = query.size ? `?${query}` : '';
     return this.#send(path, { method: 'GET' }, call, [], suffix);

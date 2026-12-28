@@ -255,3 +255,68 @@ def test_store_many_validation_errors(api: TestClient) -> None:
         "/v1/store_many",
         json={"items": [{"content": "x"}], "ctx": {"tenant_id": "t_bulk_val", "agent_id": "a"}},
     ).status_code == 403
+
+
+def test_list_memories_filters_by_agent_excludes_observations_and_never_exposes_embeddings(
+    api: TestClient, db: StandardDatabase
+) -> None:
+    for agent, text, extra in (
+        ("fin", "ARR is 5.2M", {"event_time": "2026-03-10"}),
+        ("tech", "Uptime was 99.1%", {"pin": True}),
+        ("redteam", "RED-TEAM dispute on ARR", {"pin": True}),
+    ):
+        ctx = {"tenant_id": "t_list_mem", "agent_id": agent, "access_level": "write"}
+        res = api.post("/v1/store", json={"content": text, "ctx": ctx, "sync": True, **extra})
+        assert res.status_code == 200
+
+    # Insert an observation directly to verify include_observations filtering.
+    db.collection("memories").insert({
+        "_key": "obs-t-list-mem",
+        "idempotency_key": "obs-t-list-mem",
+        "tenant_id": "t_list_mem",
+        "agent_id": "fin",
+        "text": "Consolidated observation",
+        "type": "semantic",
+        "kind": "observation",
+        "invalid_at": None,
+        "expires_at": None,
+        "created_at": "2026-03-11T00:00:00+00:00",
+        "embedding": [0.1, 0.2],
+    })
+
+    # Scoped to specialists only (excludes redteam + observation by default).
+    res = api.get(
+        "/v1/memories",
+        params={"tenant_id": "t_list_mem", "agent_ids": ["fin", "tech"]},
+    )
+    assert res.status_code == 200
+    rows = res.json()["memories"]
+    assert {r["agent_id"] for r in rows} == {"fin", "tech"}
+    assert len(rows) == 2
+    for row in rows:
+        assert "embedding" not in row
+    by_agent = {r["agent_id"]: r for r in rows}
+    assert by_agent["fin"]["event_time"] == "2026-03-10"
+    assert by_agent["fin"]["pinned"] is False
+    assert by_agent["tech"]["pinned"] is True
+
+    # Opt in to observations.
+    with_obs = api.get(
+        "/v1/memories",
+        params={"tenant_id": "t_list_mem", "agent_ids": ["fin"], "include_observations": True},
+    )
+    assert with_obs.status_code == 200
+    assert len(with_obs.json()["memories"]) == 2
+    assert any(r["kind"] == "observation" for r in with_obs.json()["memories"])
+
+    # Soft-forgotten memories disappear from /v1/memories.
+    forget_res = api.post(
+        "/v1/forget",
+        json={"tenant_id": "t_list_mem", "agent_id": "tech", "access_level": "write"},
+    )
+    assert forget_res.status_code == 200
+    after_forget = api.get(
+        "/v1/memories",
+        params={"tenant_id": "t_list_mem", "agent_ids": ["fin", "tech"]},
+    )
+    assert [r["agent_id"] for r in after_forget.json()["memories"]] == ["fin"]
