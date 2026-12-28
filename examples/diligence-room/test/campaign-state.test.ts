@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   PHASES,
+  finishedPhases,
   initialWarState,
   memoNoticeVisible,
   phaseAgent,
@@ -42,6 +43,18 @@ describe("reduceCampaign — live cursor", () => {
     expect(s.phases["specialist:legal"]).toBe("running"); // the cursor
     expect(s.agents.financial).toEqual({ status: "done", count: 5 });
     expect(s.agents.legal.status).toBe("running");
+  });
+});
+
+describe("finishedPhases", () => {
+  it("goes up once for each phase that ends, whether it worked or failed", () => {
+    let s = initialWarState();
+    expect(finishedPhases(s)).toBe(0);
+    s = reduceCampaign(s, { type: "step", step: { name: "specialist:financial", status: "ok" } });
+    expect(finishedPhases(s)).toBe(1); // the next phase is running, not finished
+    s = reduceCampaign(s, { type: "step", step: { name: "specialist:legal", status: "error" } });
+    expect(finishedPhases(s)).toBe(2);
+    expect(finishedPhases(play())).toBe(PHASES.length);
   });
 });
 

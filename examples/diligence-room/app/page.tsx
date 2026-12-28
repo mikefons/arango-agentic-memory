@@ -9,7 +9,7 @@ import { Narration } from "@/components/Narration";
 import { MemoPanel } from "@/components/MemoPanel";
 import { MemoReadyNotice } from "@/components/MemoReadyNotice";
 import { WhyStrip } from "@/components/WhySharedMemory";
-import { memoNoticeVisible } from "@/lib/campaign-state";
+import { finishedPhases, memoNoticeVisible } from "@/lib/campaign-state";
 import { RECOMMENDATION } from "@/lib/memo-export";
 import { useCampaign } from "@/components/useCampaign";
 
@@ -151,7 +151,7 @@ export default function WarRoom() {
           <EvidenceGraph
             canned={!live}
             roomId={live ? ROOM_ID : undefined}
-            refreshKey={`${state.run}:${resetNonce}`}
+            refreshKey={`${state.run}:${live ? finishedPhases(state) : 0}:${resetNonce}`}
             activeDispute={active === null ? null : (state.disputes[active] ?? null)}
           />
         </div>
