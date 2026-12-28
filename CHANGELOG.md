@@ -30,6 +30,10 @@ repository.
 
 ### Fixed
 
+- **Due-Diligence Room:** the evidence graph fills in as a live run goes. It was read when the run started
+  and again when it ended, so after a reset it stayed empty for most of the run. The red-team's reply
+  limit is doubled to 8,192 tokens: a live reply had reached 3,271 of 4,096, and one that is cut off
+  loses every dispute.
 - **A database connection that goes silent no longer holds a call for a minute.** Connections to a hosted
   database can stop answering without being closed, even while in use, and the call then waited out the
   60-second request timeout and failed. The core now gives such a connection up after

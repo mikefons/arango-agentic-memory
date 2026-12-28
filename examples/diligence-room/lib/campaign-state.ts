@@ -88,6 +88,12 @@ export function initialWarState(): WarState {
   };
 }
 
+/** How many phases have finished. Each may have changed the room's memory, so a live evidence
+ *  graph reloads when this changes. */
+export function finishedPhases(state: WarState): number {
+  return PHASES.filter((p) => state.phases[p] === "done" || state.phases[p] === "error").length;
+}
+
 /** Parse the leading integer out of a step detail like "5 claim(s)" → 5. */
 function countFromDetail(detail?: string): number {
   const m = detail?.match(/^(\d+)/);

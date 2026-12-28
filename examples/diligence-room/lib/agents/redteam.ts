@@ -105,9 +105,9 @@ export function makeDisputeFinder(model: LanguageModel, onCall?: OnLlmCall): Dis
         output: Output.object({ schema: DisputeSchema }),
         instructions: SYSTEM,
         ...agentCallOptions(),
-        // Cap the structured output so a long disputes list can't truncate mid-JSON — a truncated
-        // response has no output, so reading it throws and fails the whole phase.
-        maxOutputTokens: 4096,
+        // Bounds a runaway reply. Keep it far above a real one (about 3,300 tokens for 18
+        // disputes): a reply cut off here is not valid JSON, and every dispute in it is lost.
+        maxOutputTokens: 8192,
         prompt: `Claims in shared memory:\n${rendered}\n\nFind the disputes.`,
       });
       onCall?.(llmStats(Date.now() - started, result));
