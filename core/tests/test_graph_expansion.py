@@ -206,3 +206,23 @@ def test_reranked_read_carries_the_bridge_of_a_graph_only_hit(
     assert tea.bridge == "[via Orion: Orion merged Halcyon quarterly]"
     # GW-5: the row carries the bridge's mention count, so a common name can be passed over.
     assert next(r for r in rows if r["text"] == "Orion bought tea")["bridge_mentions"] == 2
+
+
+def test_structural_graph_caps_memories_per_entity_without_starving_other_entities(
+    db: StandardDatabase,
+    wait_for_searchable: Callable[..., RetrieveResult],
+    monkeypatch: Any,
+) -> None:
+    """Subquery LIMIT bounds each related entity independently instead of capping the query."""
+    from arango_memory.config import settings as s
+
+    monkeypatch.setattr(s, "graph_scoring", "structural")
+    monkeypatch.setattr(s, "graph_max_memories_per_entity", 1)
+    ctx = {"tenant_id": "t_struct_cap", "agent_id": "a"}
+    _store_rare_and_hub(db, ctx)
+    wait_for_searchable(db, query="quarterly", **ctx)
+
+    result = retrieve(db, query="quarterly", **ctx, k=10)
+    graph_only = [h.text for h in result.hits if h.source == "graph"]
+    assert "Orion bought tea" in graph_only
+    assert len(graph_only) == 2  # 1 memory from Halcyon + 1 from Orion, not 1 total
