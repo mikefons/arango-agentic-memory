@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { memoHeadline, runSynthesis } from "../lib/agents/synthesis";
+import { MockLanguageModelV4 } from "ai/test";
+import { expandEvidence, indexBriefing, makeMemoWriter, memoHeadline, runSynthesis } from "../lib/agents/synthesis";
 import type { Memo, MemoWriter } from "../lib/agents/synthesis";
 
 const MEMO: Memo = {
@@ -69,5 +70,66 @@ describe("memo shape", () => {
 
   it("headline summarizes the verdict and risk count", () => {
     expect(memoHeadline(MEMO)).toBe("Northwind Robotics: proceed with conditions — 2 risk(s) flagged.");
+  });
+});
+
+describe("indexBriefing + expandEvidence (DR-7)", () => {
+  const briefing = [
+    "## Red-team disputes",
+    "- RED-TEAM (temporal_drift): Northwind ARR — audited $5.2M supersedes $8.0M.",
+    "- RED-TEAM (contradiction): Litigation — Vertex sued Northwind for $1.4M.",
+    "",
+    "## Relevant history",
+    "- Northwind ARR — reported: $5.2M. Source: Brayton & Kell LLP (as of 2026-03-10).",
+  ].join("\n");
+
+  it("numbers bullet lines cleanly while preserving section headers", () => {
+    const { numbered, items } = indexBriefing(briefing);
+    expect(items).toHaveLength(3);
+    expect(numbered).toContain("## Red-team disputes");
+    expect(numbered).toContain("[1] RED-TEAM (temporal_drift): Northwind ARR");
+    expect(numbered).toContain("[2] RED-TEAM (contradiction): Litigation");
+    expect(numbered).toContain("[3] Northwind ARR — reported: $5.2M.");
+  });
+
+  it("expands valid 1-based indices verbatim and drops duplicates and out-of-range ids", () => {
+    const { items } = indexBriefing(briefing);
+    expect(expandEvidence([3, 1, 3, 0, 99, -2], items)).toEqual([items[2], items[0]]);
+  });
+
+  it("makeMemoWriter expands evidence_ids from the model into verbatim memory strings", async () => {
+    const mockModel = new MockLanguageModelV4({
+      doGenerate: async () => ({
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify({
+              target: "Northwind Robotics",
+              recommendation: "pass",
+              thesis: "Materially overstated ARR and undisclosed litigation.",
+              risks: [
+                { title: "Overstated ARR", detail: "Audited is $5.2M.", evidence_ids: [1, 3], confidence: 0.95 },
+              ],
+              strengths: [],
+            }),
+          },
+        ],
+        finishReason: { unified: "stop" as const, raw: "stop" },
+        usage: {
+          inputTokens: { total: 200, noCache: 200, cacheRead: 0, cacheWrite: 0 },
+          outputTokens: { total: 80, text: 80, reasoning: 0 },
+        },
+        warnings: [],
+      }),
+    });
+
+    const write = makeMemoWriter(mockModel);
+    const memo = await write(briefing);
+    expect(memo.findings).toHaveLength(1);
+    expect(memo.findings[0].kind).toBe("risk");
+    expect(memo.findings[0].evidence).toEqual([
+      "RED-TEAM (temporal_drift): Northwind ARR — audited $5.2M supersedes $8.0M.",
+      "Northwind ARR — reported: $5.2M. Source: Brayton & Kell LLP (as of 2026-03-10).",
+    ]);
   });
 });
