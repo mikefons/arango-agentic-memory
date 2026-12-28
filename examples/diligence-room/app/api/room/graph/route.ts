@@ -24,6 +24,6 @@ export async function GET(req: Request) {
     return Response.json(toGraphView(graph, { limit }));
   } catch {
     // Core unreachable → fall back to the canned graph so the UI always renders.
-    return Response.json(toGraphView(GOLDEN_GRAPH, { limit }));
+    return Response.json({ ...toGraphView(GOLDEN_GRAPH, { limit }), fallback: true });
   }
 }

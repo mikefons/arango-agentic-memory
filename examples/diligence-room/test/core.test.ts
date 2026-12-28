@@ -174,6 +174,13 @@ describe("storeClaim", () => {
     expect(deadlines[0]).toBe(10_000);
   });
 
+  it("keeps a conclusion as a note, and mines only a claim for entities", async () => {
+    const { sent } = stubCore([200, 200]);
+    await storeClaim("northwind", "redteam", claim, { sync: false, note: true });
+    await storeClaim("northwind", "financial", claim, { sync: false });
+    expect(sent.map((body) => (JSON.parse(body) as { pin: boolean }).pin)).toEqual([true, false]);
+  });
+
   it("gives up after the second attempt", async () => {
     const { sent } = stubCore([hang, hang]);
     await expect(storeClaim("northwind", "redteam", claim, { sync: false })).rejects.toThrow("timeout");

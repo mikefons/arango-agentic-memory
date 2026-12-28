@@ -152,6 +152,7 @@ export default function WarRoom() {
             canned={!live}
             roomId={live ? ROOM_ID : undefined}
             refreshKey={`${state.run}:${live ? finishedPhases(state) : 0}:${resetNonce}`}
+            polling={live && running}
             activeDispute={active === null ? null : (state.disputes[active] ?? null)}
           />
         </div>
