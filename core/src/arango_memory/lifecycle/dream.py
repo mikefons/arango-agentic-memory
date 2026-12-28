@@ -72,14 +72,42 @@ FOR e IN entities
   RETURN e
 """
 
-# Most recent first (event time, else write time), capped — an entity mentioned by
-# thousands of memories must not become one unbounded distillation prompt.
-_MENTIONING = """
-FOR m IN 1..1 INBOUND @entity_id mentions
-  FILTER m.invalid_at == null
-  SORT NOT_NULL(m.event_time, m.created_at) DESC, m._key
-  LIMIT @limit
-  RETURN m.text
+# Batched conflict-target resolution (follows one `merged_into` hop, drops retired targets).
+_FETCH_TARGETS = """
+FOR key IN @keys
+  LET raw = DOCUMENT("entities", key)
+  LET target = (raw != null AND raw.merged_into != null)
+    ? DOCUMENT("entities", raw.merged_into)
+    : raw
+  FILTER target != null AND target.invalid_at == null
+  RETURN { conflict_key: key, target: target }
+"""
+
+# Batched recent mentioning memories for a set of entity ids, most recent first.
+_MENTIONING_MANY = """
+FOR eid IN @entity_ids
+  LET texts = (
+    FOR m IN 1..1 INBOUND eid mentions
+      FILTER m.invalid_at == null
+      SORT NOT_NULL(m.event_time, m.created_at) DESC, m._key
+      LIMIT @limit
+      RETURN m.text
+  )
+  RETURN { id: eid, texts: texts }
+"""
+
+_CLEAR_FLAGS = """
+FOR key IN @keys
+  UPDATE key WITH { needs_review: false } IN entities
+"""
+
+_WRITE_SUMMARIES = """
+FOR item IN @items
+  UPDATE item.key WITH {
+    summary: item.summary,
+    summary_source: item.source,
+    consolidated_at: @now
+  } IN entities
 """
 
 
@@ -122,30 +150,34 @@ def _different_amounts(a: str, b: str) -> bool:
     return bool(in_a and in_b) and in_a.isdisjoint(in_b)
 
 
-def _mentioning(db: StandardDatabase, entity: dict[str, Any], limit: int) -> list[str]:
-    bind: dict[str, Any] = {"entity_id": entity["_id"], "limit": limit}
-    return list(cast(Cursor, db.aql.execute(_MENTIONING, bind_vars=bind)))
+def _fetch_targets(db: StandardDatabase, keys: list[str]) -> dict[str, dict[str, Any]]:
+    """Resolve `conflict_with` keys in one round trip, following `merged_into`."""
+    if not keys:
+        return {}
+    rows = cast(Cursor, db.aql.execute(_FETCH_TARGETS, bind_vars={"keys": keys}))
+    return {row["conflict_key"]: row["target"] for row in rows}
 
 
-def _conflict_prompt(db: StandardDatabase, a: dict[str, Any], b: dict[str, Any]) -> str:
+def _mentioning_many(
+    db: StandardDatabase, entity_ids: list[str], limit: int
+) -> dict[str, list[str]]:
+    """Fetch up to `limit` latest mentioning memories per entity id in one round trip."""
+    if not entity_ids:
+        return {}
+    bind: dict[str, Any] = {"entity_ids": entity_ids, "limit": limit}
+    rows = cast(Cursor, db.aql.execute(_MENTIONING_MANY, bind_vars=bind))
+    return {row["id"]: row["texts"] for row in rows}
+
+
+def _conflict_prompt(
+    a: dict[str, Any], b: dict[str, Any], mentions_by_id: dict[str, list[str]]
+) -> str:
     parts = []
     for letter, entity in (("A", a), ("B", b)):
-        texts = _mentioning(db, entity, _CONFLICT_MENTIONS)
+        texts = mentions_by_id.get(entity["_id"], [])[:_CONFLICT_MENTIONS]
         lines = [f"- {t[:_CONFLICT_CHARS]}" for t in texts] or ["- (no statements)"]
         parts.append("\n".join([f"{letter}: {entity['name']} ({entity['label']})", *lines]))
     return "\n\n".join(parts)
-
-
-def _conflict_target(db: StandardDatabase, entity: dict[str, Any]) -> dict[str, Any] | None:
-    """The live entity a flagged one was found similar to, or the one that has since taken it
-    in. None when there is nothing left to compare with."""
-    entities = db.collection("entities")
-    target = cast("dict[str, Any] | None", entities.get(entity["conflict_with"]))
-    if target and target.get("merged_into"):
-        target = cast("dict[str, Any] | None", entities.get(target["merged_into"]))
-    if not target or target.get("invalid_at") is not None or target["_key"] == entity["_key"]:
-        return None
-    return target
 
 
 def _source(gen: Generator, prompt: str) -> str:
@@ -221,13 +253,23 @@ def run_dream_state(
     clears: list[str] = []
     summaries: list[tuple[str, str, str]] = []  # (key, summary, source)
 
-    # Read everything first, on this thread: the database handle isn't shared with the pool.
-    conflicts: list[tuple[dict[str, Any], dict[str, Any], str]] = []  # (entity, target, prompt)
-    to_distill: list[tuple[str, str, str]] = []  # (key, prompt, source)
+    # Read everything first, in batched queries (no N+1 round trips on remote DBs).
+    conflict_keys = list({
+        entity["conflict_with"]
+        for entity in candidates
+        if entity.get("needs_review") and entity.get("conflict_with")
+    })
+    targets_by_key = _fetch_targets(db, conflict_keys)
+
+    conflict_pairs: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    distill_candidates: list[dict[str, Any]] = []
+    needed_entity_ids: set[str] = set()
     for entity in candidates:
         key = entity["_key"]
         if entity.get("needs_review") and entity.get("conflict_with"):
-            target = _conflict_target(db, entity)
+            target = targets_by_key.get(entity["conflict_with"])
+            if target is not None and target["_key"] == key:
+                target = None
             if target is None:
                 clears.append(key)  # nothing left to resolve against
             elif _different_amounts(entity["name"], target["name"]):
@@ -239,15 +281,29 @@ def run_dream_state(
                 # unlabeled (no community pass run yet) → preserves prior behavior.
                 pass
             else:
-                conflicts.append((entity, target, _conflict_prompt(db, entity, target)))
+                conflict_pairs.append((entity, target))
+                needed_entity_ids.add(entity["_id"])
+                needed_entity_ids.add(target["_id"])
 
         if entity.get("mention_count", 0) >= threshold:
-            texts = _mentioning(db, entity, settings.dream_distill_max_mentions)
-            prompt = "\n".join(f"- {t}" for t in texts)
-            source = _source(gen, prompt)
-            unchanged = entity.get("summary") and entity.get("summary_source") == source
-            if texts and not unchanged:
-                to_distill.append((key, prompt, source))
+            distill_candidates.append(entity)
+            needed_entity_ids.add(entity["_id"])
+
+    mentions_limit = max(_CONFLICT_MENTIONS, settings.dream_distill_max_mentions)
+    mentions_by_id = _mentioning_many(db, sorted(needed_entity_ids), mentions_limit)
+
+    conflicts: list[tuple[dict[str, Any], dict[str, Any], str]] = [
+        (entity, target, _conflict_prompt(entity, target, mentions_by_id))
+        for entity, target in conflict_pairs
+    ]
+    to_distill: list[tuple[str, str, str]] = []  # (key, prompt, source)
+    for entity in distill_candidates:
+        texts = mentions_by_id.get(entity["_id"], [])[:settings.dream_distill_max_mentions]
+        prompt = "\n".join(f"- {t}" for t in texts)
+        source = _source(gen, prompt)
+        unchanged = entity.get("summary") and entity.get("summary_source") == source
+        if texts and not unchanged:
+            to_distill.append((entity["_key"], prompt, source))
 
     replies = _complete_all(gen, [
         *((_CONFLICT_SYSTEM, prompt) for _, _, prompt in conflicts),
@@ -290,19 +346,27 @@ def run_dream_state(
             observations=observed)
 
     now = utcnow_iso()
-    entities = db.collection("entities")
     # A pair left out here keeps its flag: the next run compares it with whichever entity
     # took the other side in.
     merges = merge_entities(db, tenant_id=tenant_id, pairs=merges) if merges else []
     asked = {(t["_key"], e["_key"]) for e, t, _ in conflicts}
-    for key, into in merges:
-        if (key, into) in asked:  # the survivor is the one under review: that is settled
-            entities.update({"_key": into, "needs_review": False})
-    for key in clears:
-        entities.update({"_key": key, "needs_review": False})
-    for key, summary, source in summaries:
-        entities.update({"_key": key, "summary": summary, "summary_source": source,
-                         "consolidated_at": now})
+    clear_keys = list(dict.fromkeys([
+        *(into for key, into in merges if (key, into) in asked),
+        *clears,
+    ]))
+    if clear_keys:
+        db.aql.execute(_CLEAR_FLAGS, bind_vars={"keys": clear_keys})
+    if summaries:
+        db.aql.execute(
+            _WRITE_SUMMARIES,
+            bind_vars={
+                "items": [
+                    {"key": key, "summary": summary, "source": source}
+                    for key, summary, source in summaries
+                ],
+                "now": now,
+            },
+        )
 
     metrics.emit(
         "consolidation",

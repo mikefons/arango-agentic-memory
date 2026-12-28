@@ -184,3 +184,83 @@ def test_retrieve_uses_the_runner_only_with_the_vector_arm(
     result = retrieve(db, query="Alice Paris", tenant_id="rt", agent_id="a", arm_runner=runner)
     assert result.hits
     assert sizes == ([2] if vector_on else [])
+
+
+def test_lite_retrieve_overlaps_bm25_with_embed_and_vector_check(
+    db: StandardDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real embedder + arm_runner overlaps BM25 with vector_check + embed instead of serializing."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    class _RealLikeEmbedder(FakeEmbedder):
+        def __init__(self, barrier: threading.Barrier) -> None:
+            super().__init__(dimensions=64)
+            self.model = "text-embedding-3-small"
+            self._barrier = barrier
+
+        def embed(self, text: str) -> list[float]:
+            self._barrier.wait()
+            return super().embed(text)
+
+        def embed_batch(self, texts: Sequence[str]) -> list[list[float]]:
+            self._barrier.wait()
+            return [FakeEmbedder.embed(self, t) for t in texts]
+
+    plain = FakeEmbedder(dimensions=64)
+    plain.model = "text-embedding-3-small"
+    store(db, content="Alice met Bob in Paris", tenant_id="rt_ov", agent_id="a", embedder=plain)
+    force_view_sync(db, "rt_ov")
+
+    both_running = threading.Barrier(2, timeout=5)
+    orig_run = search._run
+
+    def spying_run(handle: StandardDatabase, aql: str, bind_vars: dict[str, Any]) -> Any:
+        if aql is search._BM25_QUERY:
+            both_running.wait()
+        return orig_run(handle, aql, bind_vars)
+
+    monkeypatch.setattr(search, "_run", spying_run)
+    embedding_cache.clear()
+    emb = _RealLikeEmbedder(both_running)
+
+    def parallel(handle: StandardDatabase, tasks: Sequence[Callable[..., Any]]) -> list[Any]:
+        with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
+            return [f.result() for f in [pool.submit(t, handle) for t in tasks]]
+
+    result = retrieve(
+        db, query="Alice Paris", tenant_id="rt_ov", agent_id="a",
+        embedder=emb, arm_runner=parallel,
+    )
+    assert result.hits
+
+
+def test_multihop_batches_embeddings_and_checks_vector_mode_once(
+    db: StandardDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from arango_memory.generation import FakeGenerator
+
+    emb = _CountingEmbedder()
+    emb.model = "text-embedding-3-small"
+    store(db, content="Alice met Bob in Paris", tenant_id="rt_mh", agent_id="a", embedder=emb)
+    force_view_sync(db, "rt_mh")
+
+    emb.calls.clear()
+    embedding_cache.clear()
+    mode_checks = 0
+    real_mode = search._vector_mode
+
+    def counting_mode(*args: Any, **kwargs: Any) -> Any:
+        nonlocal mode_checks
+        mode_checks += 1
+        return real_mode(*args, **kwargs)
+
+    monkeypatch.setattr(search, "_vector_mode", counting_mode)
+    gen = FakeGenerator(handler=lambda _p, _s: "Alice Paris\nBob Paris")
+    result = retrieve(
+        db, query="Who met in Paris?", tenant_id="rt_mh", agent_id="a",
+        mode="multihop", embedder=emb, generator=gen,
+    )
+    assert result.hits
+    assert mode_checks == 1
+    assert len(emb.calls) == 1
+    assert len(emb.calls[0]) == 3  # original query + 2 subqueries in one batch

@@ -15,6 +15,7 @@ import math
 import re
 import time
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, cast
@@ -27,7 +28,7 @@ from arango.exceptions import AQLQueryExecuteError
 from ..client import ArmRunner
 from ..config import settings
 from ..embedding import FAKE_MODEL, Embedder, get_embedder
-from ..embedding_cache import embed_cached
+from ..embedding_cache import embed_batch_cached, embed_cached
 from ..generation import Generator, get_generator
 from ..lifecycle.decay import recency_boost, reset_access
 from ..models import display_event_time, utcnow_iso
@@ -181,28 +182,30 @@ FOR start IN @seed_ids
       // dense single-tenant graph can't explode the traversal (§23). Global cap across
       // seeds; the top seeds are the highest-ranked hits, so their neighbourhoods win.
       LIMIT @max_neighbors
-      FOR mem IN 1..1 INBOUND related mentions
-        FILTER mem.tenant_id == @tenant_id
-           AND mem.agent_id IN @agent_ids
-           AND mem.invalid_at == null
-           AND mem._key NOT IN @seed_keys
-        // SC-1d: bound the memories expanded per related entity. Without this, a hub entity's
-        // INBOUND fan-out grows as the tenant fills, so retrieval kept scaling even with the
-        // neighbour cap above (§23). A memory that matters is usually reachable via several
-        // entities or the BM25/vector arms, so a per-entity cap costs little recall.
-        LIMIT @max_memories_per_entity
-        // mean EWA weight of the bridging relates_to edges (§12); 0 for the 0-hop self.
-        LET path_w = LENGTH(p.edges) == 0 ? 0 : AVERAGE(p.edges[*].weight)
+      // SC-1d: bound the memories expanded per related entity inside a subquery so a single
+      // hub cannot consume the entire traversal budget and starve later seeds/neighbors.
+      LET mems = (
+        FOR mem IN 1..1 INBOUND related mentions
+          FILTER mem.tenant_id == @tenant_id
+             AND mem.agent_id IN @agent_ids
+             AND mem.invalid_at == null
+             AND mem._key NOT IN @seed_keys
+          LIMIT @max_memories_per_entity
+          RETURN { key: mem._key, accessed_at: mem.accessed_at, strength: mem.strength }
+      )
+      // mean EWA weight of the bridging relates_to edges (§12); 0 for the 0-hop self.
+      LET path_w = LENGTH(p.edges) == 0 ? 0 : AVERAGE(p.edges[*].weight)
+      FOR mem IN mems
         // Aggregate only the scalar ranking fields — NOT the memory doc. All rows for a
         // given key are the same `mem`, so MAX() of its scalars returns that constant;
         // buffering the whole doc (embedding included) of every path row through the
         // COLLECT blew the AQL memory limit on a real-embedding corpus (MA-8).
-        COLLECT key = mem._key AGGREGATE hops = MIN(LENGTH(p.edges)),
-                                          belief = MAX(related.belief),
-                                          centrality = MAX(related.centrality),
-                                          weight = MAX(path_w),
-                                          accessed_at = MAX(mem.accessed_at),
-                                          strength = MAX(mem.strength)
+        COLLECT key = mem.key AGGREGATE hops = MIN(LENGTH(p.edges)),
+                                        belief = MAX(related.belief),
+                                        centrality = MAX(related.centrality),
+                                        weight = MAX(path_w),
+                                        accessed_at = MAX(mem.accessed_at),
+                                        strength = MAX(mem.strength)
         // closer hops rank higher, scaled 0.5–1.0 by the bridge's salience —
         // the strongest of corroboration (belief, §12), PageRank centrality (§9),
         // or recency-weighted relation strength (EWA weight, §12) — then scaled by
@@ -563,6 +566,21 @@ def _embed_query(emb: Embedder, query: str, *, tenant_id: str) -> list[float]:
         return []
 
 
+def _embed_queries(
+    emb: Embedder, queries: Sequence[str], *, tenant_id: str
+) -> dict[str, list[float]]:
+    """Batch-embed sub-queries for multihop; degrade to empty vectors on error (§15)."""
+    try:
+        return embed_batch_cached(emb, queries, tenant_id=tenant_id)
+    except Exception as exc:  # noqa: BLE001 — §15: embedder down → BM25-only
+        metrics.emit("degraded", op="retrieve", reason=type(exc).__name__)
+        logger.warning(
+            "retrieve degraded to bm25-only",
+            extra={"reason": type(exc).__name__, "detail": str(exc)},
+        )
+        return {q: [] for q in queries}
+
+
 def _mmr(
     candidates: list[_Candidate], k: int, *, lambda_: float | None = None
 ) -> list[_Candidate]:
@@ -874,7 +892,7 @@ def _gather_fused(
     db: StandardDatabase,
     *,
     query: str,
-    query_vec: list[float],
+    query_vec: list[float] | None,
     agent_ids: list[str],
     tenant_id: str,
     candidate_pool: int,
@@ -895,31 +913,83 @@ def _gather_fused(
 
     The per-query core of retrieval, sorted by the recency-decayed fused score.
     Multihop (RQ-1) calls this once per sub-query and fuses the results a second time.
+
+    When `query_vec` is `None` (lite mode), embedding runs inside `vector_arm` so it overlaps
+    with `bm25_arm` whenever `arm_runner` is supplied. When `vector_mode` is also `None` on a
+    real embedder with exact-scan enabled, `_vector_mode` and `_embed_query` both overlap with
+    `bm25_arm` so BM25 never waits on the vector check or the embedding provider.
     """
     t = timer if timer is not None else StageTimer("retrieve")
     scope = {"tenant_id": tenant_id, "agent_ids": agent_ids, "pool": candidate_pool}
-    # Self-healing cold start (§7): once the corpus is warm, the first retrieval
-    # builds the index lazily; until then the arm scans the scope exactly. The one-time
-    # build cost moves to the durable write path in Step 3.
-    if vector_mode is None:
+    # Overlap vector_mode + embed with bm25 when a real embedder can use exact scan and we have
+    # parallel arm handles. Keyless / scan-disabled paths check vector_mode first so we never
+    # spawn parallel arms or embed when the vector arm is off.
+    defer_mode_to_arm = (
+        vector_mode is None
+        and arm_runner is not None
+        and embedder.model != FAKE_MODEL
+        and settings.vector_exact_max_memories > 0
+    )
+    if vector_mode is None and not defer_mode_to_arm:
         with t.stage("vector_check"):
             vector_mode = _vector_mode(
                 db, embedder=embedder, n_lists=n_lists,
                 tenant_id=tenant_id, agent_ids=agent_ids,
             )
-    # query_vec empty → embedder degraded (or the arm was off when asked), BM25-only (§15)
-    use_vector = bool(vector_mode != "off" and query_vec)
+    # Explicit empty query_vec → embedder already failed/degraded, BM25-only (§15).
+    # `None` means embed lazily inside vector_arm once we know the vector arm will run.
+    use_vector = bool(
+        defer_mode_to_arm
+        or (vector_mode != "off" and (query_vec is None or bool(query_vec)))
+    )
+    resolved_vec: list[float] = query_vec or []
+    resolved_mode: VectorMode = vector_mode or "off"
 
     def bm25_arm(handle: StandardDatabase) -> list[tuple[str, list[dict[str, Any]]]]:
         with t.stage("bm25"):
             return [("bm25", _run(handle, _BM25_QUERY, {"query": query, **scope, **decay_binds}))]
 
     def vector_arm(handle: StandardDatabase) -> list[tuple[str, list[dict[str, Any]]]]:
+        nonlocal resolved_vec, resolved_mode
+        mode = vector_mode
+        vec = query_vec
+        if mode is None and vec is None:
+            # Overlap the OpenAI/remote embed call with the ArangoDB vector-mode check so
+            # neither blocks the other (and both overlap with bm25_arm on handle 1).
+            def _embed() -> list[float]:
+                with t.stage("embed"):
+                    return _embed_query(embedder, query, tenant_id=tenant_id)
+
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                embed_fut = pool.submit(_embed)
+                with t.stage("vector_check"):
+                    mode = _vector_mode(
+                        handle, embedder=embedder, n_lists=n_lists,
+                        tenant_id=tenant_id, agent_ids=agent_ids,
+                    )
+                vec = embed_fut.result()
+        else:
+            if mode is None:
+                with t.stage("vector_check"):
+                    mode = _vector_mode(
+                        handle, embedder=embedder, n_lists=n_lists,
+                        tenant_id=tenant_id, agent_ids=agent_ids,
+                    )
+            if mode == "off":
+                resolved_mode = "off"
+                return []
+            if vec is None:
+                with t.stage("embed"):
+                    vec = _embed_query(embedder, query, tenant_id=tenant_id)
+        resolved_mode = mode
+        resolved_vec = vec
+        if mode == "off" or not vec:
+            return []
         with t.stage("vector"):
-            if vector_mode == "exact":
-                return [("vector", _run(handle, _VECTOR_EXACT_QUERY, {"qvec": query_vec, **scope}))]
+            if mode == "exact":
+                return [("vector", _run(handle, _VECTOR_EXACT_QUERY, {"qvec": vec, **scope}))]
             rows = _vector_arm(
-                handle, {"qvec": query_vec, "nprobe": settings.n_probe, **scope}
+                handle, {"qvec": vec, "nprobe": settings.n_probe, **scope}
             )
         return [] if rows is None else [("vector", rows)]
 
@@ -934,41 +1004,60 @@ def _gather_fused(
     names = [name for result in results for name, _ in result]
     ranked_lists = [rows for result in results for _, rows in result]
 
-    # Graph expansion (§9 stage 4): traverse from the entities of the top hits to
-    # surface connected memories that lexical/vector search alone would miss.
+    # Graph expansion (§9 stage 4) + optional date-window arm. The date arm runs after the
+    # graph seeds are drawn (so it never alters graph seeds), and when both run with spare
+    # handles they execute in parallel.
     seed_keys = _seed_keys(ranked_lists)
+    second_stage: list[Callable[[StandardDatabase], list[tuple[str, list[dict[str, Any]]]]]] = []
     if seed_keys:
-        with t.stage("graph"):
-            graph_binds: dict[str, Any] = {
-                "seed_ids": [f"memories/{k}" for k in seed_keys],
-                "seed_keys": seed_keys,
-                "tenant_id": tenant_id,
-                "agent_ids": agent_ids,
-                "max_memories_per_entity": settings.graph_max_memories_per_entity,
-                "pool": candidate_pool,
-                **decay_binds,
-            }
-            if graph_scoring == "rarity":
-                graph_query = _GRAPH_RARITY_QUERY
-                graph_binds["max_entities_per_seed"] = _GRAPH_RARITY_ENTITIES_PER_SEED
-            else:
-                graph_query = _GRAPH_QUERY
-                graph_binds["hops"] = graph_hops if graph_hops is not None else settings.graph_hops
-                graph_binds["max_neighbors"] = settings.graph_max_neighbors
-            graph_rows = _run(db, graph_query, graph_binds)
-        if graph_rows:
-            ranked_lists.append(graph_rows)
-            names.append("graph")
+        def graph_arm(handle: StandardDatabase) -> list[tuple[str, list[dict[str, Any]]]]:
+            with t.stage("graph"):
+                graph_binds: dict[str, Any] = {
+                    "seed_ids": [f"memories/{k}" for k in seed_keys],
+                    "seed_keys": seed_keys,
+                    "tenant_id": tenant_id,
+                    "agent_ids": agent_ids,
+                    "max_memories_per_entity": settings.graph_max_memories_per_entity,
+                    "pool": candidate_pool,
+                    **decay_binds,
+                }
+                if graph_scoring == "rarity":
+                    graph_query = _GRAPH_RARITY_QUERY
+                    graph_binds["max_entities_per_seed"] = _GRAPH_RARITY_ENTITIES_PER_SEED
+                else:
+                    graph_query = _GRAPH_QUERY
+                    graph_binds["hops"] = (
+                        graph_hops if graph_hops is not None else settings.graph_hops
+                    )
+                    graph_binds["max_neighbors"] = settings.graph_max_neighbors
+                graph_rows = _run(handle, graph_query, graph_binds)
+            return [("graph", graph_rows)] if graph_rows else []
 
-    # After the graph seeds are drawn, so the date arm doesn't change what the graph expands.
+        second_stage.append(graph_arm)
+
     if window is not None:
-        with t.stage("date"):
-            start, end = window
-            qvec = query_vec if use_vector else []
-            date_rows = _run(db, _DATE_QUERY, {**scope, "start": start, "end": end, "qvec": qvec})
-        if date_rows:
-            ranked_lists.append(date_rows)
-            names.append("date")
+        start, end = window
+        qvec = resolved_vec if resolved_mode != "off" else []
+
+        def date_arm(handle: StandardDatabase) -> list[tuple[str, list[dict[str, Any]]]]:
+            with t.stage("date"):
+                date_rows = _run(
+                    handle, _DATE_QUERY, {**scope, "start": start, "end": end, "qvec": qvec}
+                )
+            return [("date", date_rows)] if date_rows else []
+
+        second_stage.append(date_arm)
+
+    if second_stage:
+        stage_results = (
+            arm_runner(db, second_stage)
+            if arm_runner is not None and len(second_stage) > 1
+            else [arm(db) for arm in second_stage]
+        )
+        for result in stage_results:
+            for name, rows in result:
+                ranked_lists.append(rows)
+                names.append(name)
     with t.stage("fuse"):
         fused = _rrf_fuse(ranked_lists, names, graph_weight)
 
@@ -1299,7 +1388,7 @@ def _retrieve_impl(
         span_days = date_window(query, ref) if ref is not None else None
 
     def gather(
-        q: str, vec: list[float], vector_mode: VectorMode | None = None
+        q: str, vec: list[float] | None, vector_mode: VectorMode | None = None
     ) -> list[_Candidate]:
         """Run the per-query arm gather with this call's shared scope bound."""
         return _gather_fused(
@@ -1330,17 +1419,26 @@ def _retrieve_impl(
         if len(subqueries) > 1:
             # Always fuse the *original* query's list alongside the sub-queries, so multihop
             # is a superset of single-shot: decomposition can only add evidence, never lose
-            # a hit the full question would have found (RQ-1d). Sub-queries reach the extra
-            # hops; the original anchors the direct-relevance hits for the gold turn.
+            # a hit the full question would have found (RQ-1d). Check vector_mode once and
+            # batch-embed all queries in one provider call instead of N sequential ones.
             queries = [query, *subqueries]
-            lists = [gather(q, _embed_query(emb, q, tenant_id=tenant_id)) for q in queries]
+            with t.stage("vector_check"):
+                mh_mode = _vector_mode(
+                    db, embedder=emb, n_lists=n_lists,
+                    tenant_id=tenant_id, agent_ids=agent_ids,
+                )
+            if mh_mode != "off":
+                with t.stage("embed"):
+                    vecs = _embed_queries(emb, queries, tenant_id=tenant_id)
+            else:
+                vecs = {q: [] for q in queries}
+            lists = [gather(q, vecs[q], mh_mode) for q in queries]
             fused = _fuse_candidate_lists(lists)
         else:
-            fused = gather(query, _embed_query(emb, query, tenant_id=tenant_id))
+            fused = gather(query, None, None)
     else:
         # Full-mode enrichment (§9 stages 1–2). The query vector is computed once
         # here and reused for both vector search and MMR relevance.
-        vector_mode: VectorMode | None = None
         if mode == "full":
             gen = generator or get_generator()
             if should_skip_retrieval(query, generator=gen, cache=cache):
@@ -1353,19 +1451,11 @@ def _retrieve_impl(
                     "hyde failed; using query text", extra={"reason": type(exc).__name__}
                 )
                 query_vec = _embed_query(emb, query, tenant_id=tenant_id)
+            fused = gather(query, query_vec, None)
         else:
-            # Check the vector arm first: with it off nothing reads the
-            # query embedding, so don't pay for the provider call.
-            with t.stage("vector_check"):
-                vector_mode = _vector_mode(
-                    db, embedder=emb, n_lists=n_lists,
-                    tenant_id=tenant_id, agent_ids=agent_ids,
-                )
-            query_vec = []
-            if vector_mode != "off":
-                with t.stage("embed"):
-                    query_vec = _embed_query(emb, query, tenant_id=tenant_id)
-        fused = gather(query, query_vec, vector_mode)
+            # Lite mode: defer embedding (and on real embedders with arm_runner, vector_mode)
+            # into `_gather_fused` so `embed` + `vector_check` overlap with `bm25_arm`.
+            fused = gather(query, None, None)
 
     as_of_key = _event_sort_key(as_of) if as_of else None
     if as_of_key is not None:
