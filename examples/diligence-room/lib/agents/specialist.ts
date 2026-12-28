@@ -7,7 +7,13 @@
  */
 
 import { mapLimit } from "../concurrency";
-import type { SpecialistConfig, SpecialistRun, ExtractFn, StoreClaimFn } from "./types";
+import type {
+  SpecialistConfig,
+  SpecialistRun,
+  ExtractFn,
+  StoreClaimFn,
+  StoreClaimsFn,
+} from "./types";
 
 // Per-document extraction is an independent LLM call, so run the slice concurrently (bounded)
 // rather than one doc at a time — that serial loop was the slow part of a run (the app-level
@@ -15,14 +21,16 @@ import type { SpecialistConfig, SpecialistRun, ExtractFn, StoreClaimFn } from ".
 // DILIGENCE_EXTRACT_CONCURRENCY; keep it modest so a big data room doesn't trip provider limits.
 const EXTRACT_CONCURRENCY = Number(process.env.DILIGENCE_EXTRACT_CONCURRENCY ?? 5);
 
-// Claim writes run with bounded concurrency. Enqueueing is cheap, but with the opt-in sync
-// writes (DILIGENCE_SYNC_WRITES=1) each store blocks on a commit, so a serial loop would be the
-// long pole. Override with DILIGENCE_STORE_CONCURRENCY.
+// Fallback per-claim write concurrency when a caller injects `store` instead of `storeMany`.
 const STORE_CONCURRENCY = Number(process.env.DILIGENCE_STORE_CONCURRENCY ?? 4);
+
+export type SpecialistDeps =
+  | { extract: ExtractFn; storeMany: StoreClaimsFn; store?: StoreClaimFn }
+  | { extract: ExtractFn; store: StoreClaimFn; storeMany?: StoreClaimsFn };
 
 export async function runSpecialist(
   config: SpecialistConfig,
-  deps: { extract: ExtractFn; store: StoreClaimFn },
+  deps: SpecialistDeps,
 ): Promise<SpecialistRun> {
   // Extract every document concurrently; `mapLimit` preserves input order, so the claim list
   // (and the order writes start in) stays deterministic doc order.
@@ -31,13 +39,23 @@ export async function runSpecialist(
     triples: await deps.extract(doc, config.mandate),
   }));
 
-  const claims: SpecialistRun["claims"] = perDoc.flatMap(({ doc, triples }) =>
-    triples.map((triple) => ({ doc: doc.id, triple })),
+  const entries = perDoc.flatMap(({ doc, triples }) =>
+    triples.map((triple) => ({ doc, triple })),
   );
-  const docById = new Map(config.docs.map((d) => [d.id, d]));
-  await mapLimit(claims, STORE_CONCURRENCY, ({ doc, triple }) =>
-    deps.store(config.id, docById.get(doc)!, triple),
-  );
+  const claims: SpecialistRun["claims"] = entries.map(({ doc, triple }) => ({
+    doc: doc.id,
+    triple,
+  }));
+
+  if (entries.length > 0) {
+    if (deps.storeMany) {
+      await deps.storeMany(config.id, entries);
+    } else if (deps.store) {
+      await mapLimit(entries, STORE_CONCURRENCY, ({ doc, triple }) =>
+        deps.store!(config.id, doc, triple),
+      );
+    }
+  }
 
   return {
     specialist: config.id,

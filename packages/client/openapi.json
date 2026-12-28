@@ -912,6 +912,115 @@
         "title": "StepsResponse",
         "type": "object"
       },
+      "StoreManyItem": {
+        "description": "One item in a `/v1/store_many` batch; mirrors `StoreRequest` per-turn fields.",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "event_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Time"
+          },
+          "memory_type": {
+            "enum": [
+              "episodic",
+              "working"
+            ],
+            "title": "Memory Type",
+            "type": "string"
+          },
+          "pin": {
+            "title": "Pin",
+            "type": "boolean"
+          },
+          "source_reliability": {
+            "title": "Source Reliability",
+            "type": "number"
+          },
+          "turn_index": {
+            "title": "Turn Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "StoreManyItem",
+        "type": "object"
+      },
+      "StoreManyRequest": {
+        "properties": {
+          "ctx": {
+            "$ref": "#/components/schemas/AccessContext"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StoreManyItem"
+            },
+            "maxItems": 256,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "sync": {
+            "title": "Sync",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "ctx"
+        ],
+        "title": "StoreManyRequest",
+        "type": "object"
+      },
+      "StoreManyResponse": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "episode_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Episode Ids",
+            "type": "array"
+          },
+          "memory_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Memory Ids",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "committed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "episode_ids",
+          "memory_ids",
+          "status"
+        ],
+        "title": "StoreManyResponse",
+        "type": "object"
+      },
       "StoreRequest": {
         "properties": {
           "content": {
@@ -2136,6 +2245,47 @@
           }
         },
         "summary": "Store Endpoint",
+        "tags": [
+          "ingestion"
+        ]
+      }
+    },
+    "/v1/store_many": {
+      "post": {
+        "operationId": "store_many_endpoint_v1_store_many_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoreManyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreManyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Store Many Endpoint",
         "tags": [
           "ingestion"
         ]

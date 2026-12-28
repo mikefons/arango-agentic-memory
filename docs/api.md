@@ -38,7 +38,7 @@ Every memory operation is scoped by an **access context**:
 ```
 
 **Mutating endpoints require write access** or they return **`403`**:
-`/v1/store`, `/v1/step`, `/v1/forget`, `/v1/seed`, `/v1/supersede`, `/v1/dream`, `/v1/decay`,
+`/v1/store`, `/v1/store_many`, `/v1/step`, `/v1/forget`, `/v1/seed`, `/v1/supersede`, `/v1/dream`, `/v1/decay`,
 `/v1/salience`, `/v1/community`, `/v1/ontology/*`. Reads (`/v1/retrieve`, `/v1/entity*`, `/v1/graph`, `/v1/steps`,
 `/v1/stats`) allow read.
 
@@ -202,6 +202,34 @@ Persist one turn (episode + episodic memory + extracted entities/relations).
 // response
 { "status": "queued", "episode_id": "<key>", "memory_ids": ["<key>-mem"] }
 // with "sync": true → { "status": "committed", ... }  (a commit failure returns 503)
+```
+
+#### `POST /v1/store_many` · *write*
+Persist a batch of turns (1–256 items) for one `(tenant_id, agent_id)` in a single request.
+With `sync: false` (default), enqueues every item in one queue round trip for batched worker
+commit; with `sync: true`, commits the batch via `store_many` (single embed batch + bulk insert
++ batched entity write) and forces one search-view sync.
+```jsonc
+// request
+{
+  "ctx": { "tenant_id": "acme", "agent_id": "a", "access_level": "write" },
+  "items": [
+    {
+      "content": "Northwind ARR was $5.2M in FY25",
+      "source_reliability": 0.95,
+      "event_time": "2026-03-10",
+      "pin": false
+    }
+  ],
+  "sync": false
+}
+// response
+{
+  "status": "queued",             // or "committed" when sync=true
+  "count": 1,
+  "episode_ids": ["<key>"],
+  "memory_ids": ["<key>-mem"]
+}
 ```
 
 #### `POST /v1/flush` · *barrier* (read-your-writes, MA-1)

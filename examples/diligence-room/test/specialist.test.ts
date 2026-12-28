@@ -125,5 +125,39 @@ describe("runSpecialist — claim writes", () => {
     expect(peak).toBeGreaterThan(1);
     expect(peak).toBeLessThanOrEqual(4);
   });
+
+  it("batches every extracted claim into one storeMany call in deterministic doc order", async () => {
+    const fin = specialist("financial")!;
+    const extract: ExtractFn = async (doc): Promise<Triple[]> => [
+      { subject: `${doc.id}-a`, predicate: "p", value: "1" },
+      { subject: `${doc.id}-b`, predicate: "p", value: "2" },
+    ];
+    let batchCalls = 0;
+    let docIds: string[] = [];
+    const run = await runSpecialist(fin, {
+      extract,
+      storeMany: async (agentId, entries) => {
+        expect(agentId).toBe("financial");
+        batchCalls += 1;
+        docIds = entries.map((e) => e.doc.id);
+      },
+    });
+    expect(batchCalls).toBe(1);
+    expect(run.claimsWritten).toBe(fin.docs.length * 2);
+    expect(docIds).toEqual(fin.docs.flatMap((d) => [d.id, d.id]));
+  });
+
+  it("skips storeMany when extraction yields no triples", async () => {
+    const fin = specialist("financial")!;
+    let batchCalls = 0;
+    const run = await runSpecialist(fin, {
+      extract: async () => [],
+      storeMany: async () => {
+        batchCalls += 1;
+      },
+    });
+    expect(run.claimsWritten).toBe(0);
+    expect(batchCalls).toBe(0);
+  });
 });
 

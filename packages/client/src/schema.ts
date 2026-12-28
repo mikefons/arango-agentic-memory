@@ -436,6 +436,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/store_many": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Store Many Endpoint */
+        post: operations["store_many_endpoint_v1_store_many_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/supersede": {
         parameters: {
             query?: never;
@@ -814,6 +831,49 @@ export interface components {
             steps: {
                 [key: string]: unknown;
             }[];
+        };
+        /**
+         * StoreManyItem
+         * @description One item in a `/v1/store_many` batch; mirrors `StoreRequest` per-turn fields.
+         */
+        StoreManyItem: {
+            /** Content */
+            content: string;
+            /** Event Time */
+            event_time?: string | null;
+            /**
+             * Memory Type
+             * @enum {string}
+             */
+            memory_type?: "episodic" | "working";
+            /** Pin */
+            pin?: boolean;
+            /** Source Reliability */
+            source_reliability?: number;
+            /** Turn Index */
+            turn_index?: number;
+        };
+        /** StoreManyRequest */
+        StoreManyRequest: {
+            ctx: components["schemas"]["AccessContext"];
+            /** Items */
+            items: components["schemas"]["StoreManyItem"][];
+            /** Sync */
+            sync?: boolean;
+        };
+        /** StoreManyResponse */
+        StoreManyResponse: {
+            /** Count */
+            count: number;
+            /** Episode Ids */
+            episode_ids: string[];
+            /** Memory Ids */
+            memory_ids: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "committed";
         };
         /** StoreRequest */
         StoreRequest: {
@@ -1610,6 +1670,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StoreResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    store_many_endpoint_v1_store_many_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreManyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreManyResponse"];
                 };
             };
             /** @description Validation Error */

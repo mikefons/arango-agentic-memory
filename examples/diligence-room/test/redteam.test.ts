@@ -100,6 +100,36 @@ describe("runRedTeam — recording", () => {
     expect(peak).toBeGreaterThan(1);
     expect(peak).toBeLessThanOrEqual(4);
   });
+
+  it("batches all disputes into one recordMany call and skips it when none are found", async () => {
+    const disputes: Dispute[] = [
+      { subject: "Northwind ARR", kind: "temporal_drift", summary: "drift", confidence: 0.9 },
+      { subject: "Vertex litigation", kind: "contradiction", summary: "suit", confidence: 0.85 },
+    ];
+    let calls = 0;
+    let recorded: Dispute[] = [];
+    const run = await runRedTeam({
+      claims: CLAIMS,
+      find: async () => disputes,
+      recordMany: async (batch) => {
+        calls += 1;
+        recorded = batch;
+      },
+    });
+    expect(calls).toBe(1);
+    expect(recorded).toEqual(disputes);
+    expect(run.disputes).toHaveLength(2);
+
+    let emptyCalls = 0;
+    await runRedTeam({
+      claims: CLAIMS,
+      find: async () => [],
+      recordMany: async () => {
+        emptyCalls += 1;
+      },
+    });
+    expect(emptyCalls).toBe(0);
+  });
 });
 
 describe("makeDisputeFinder — error propagation", () => {

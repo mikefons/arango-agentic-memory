@@ -30,6 +30,7 @@ from ..graph_api import tenant_graph
 from ..ingest.extract import Extractor, get_extractor, serialize_if_cpu_bound
 from ..ingest.procedural import get_steps
 from ..ingest.queue import ArangoQueue, InProcessQueue, StepIntent, WriteIntent, WriteQueue
+from ..ingest.store import StoreItem, store_many
 from ..ingest.worker import WriteWorker, commit_intent
 from ..lifecycle.community import compute_communities
 from ..lifecycle.conflict import CrossTenantSupersede, supersede
@@ -276,6 +277,47 @@ class StoreRequest(BaseModel):
 class StoreResponse(BaseModel):
     status: Literal["queued", "committed"] = "queued"
     episode_id: str | None = None
+    memory_ids: list[str] = Field(default_factory=list)
+
+
+# ── /v1/store_many ────────────────────────────────────────
+_STORE_MANY_MAX_ITEMS = 256
+
+
+class StoreManyItem(BaseModel):
+    """One item in a `/v1/store_many` batch; mirrors `StoreRequest` per-turn fields."""
+
+    content: str
+    turn_index: int = 0
+    source_reliability: float = 1.0
+    memory_type: Literal["episodic", "working"] = "episodic"
+    event_time: str | None = None
+    pin: bool = False
+
+    @field_validator("event_time")
+    @classmethod
+    def _event_time_is_iso(cls, v: str | None) -> str | None:
+        if v is None or is_iso_time(v):
+            return v
+        raise ValueError("event_time must be an ISO 8601 date or date-time")
+
+    @model_validator(mode="after")
+    def _pin_is_episodic(self) -> StoreManyItem:
+        if self.pin and self.memory_type == "working":
+            raise ValueError("working memory can't be pinned")
+        return self
+
+
+class StoreManyRequest(BaseModel):
+    items: list[StoreManyItem] = Field(..., min_length=1, max_length=_STORE_MANY_MAX_ITEMS)
+    ctx: AccessContext
+    sync: bool = False
+
+
+class StoreManyResponse(BaseModel):
+    status: Literal["queued", "committed"] = "queued"
+    count: int
+    episode_ids: list[str] = Field(default_factory=list)
     memory_ids: list[str] = Field(default_factory=list)
 
 
@@ -609,6 +651,76 @@ async def _commit_now(app: FastAPI, intent: Any, *, tenant_id: str, sync_view: b
         )
 
 
+def _sync_commit_many(
+    state: Any,
+    db: StandardDatabase,
+    intents: list[WriteIntent],
+    *,
+    tenant_id: str,
+    agent_id: str,
+    sync_view: bool,
+) -> None:
+    """Commit a batch of write intents inline (MA-1 sync path), then force one search-view
+    sync for the whole batch. Uses `store_many` when every item is batchable (lite episodic,
+    no session), and falls back to sequential `commit_intent` otherwise."""
+    batchable = (
+        settings.memory_mode == "lite"
+        and all(i.session_id is None and i.memory_type == "episodic" for i in intents)
+    )
+    try:
+        if batchable:
+            items = [
+                StoreItem(
+                    content=i.content,
+                    turn_index=i.turn_index,
+                    source_reliability=i.source_reliability,
+                    event_time=i.event_time,
+                    pin=i.pin,
+                )
+                for i in intents
+            ]
+            store_many(
+                db,
+                items,
+                tenant_id=tenant_id,
+                agent_id=agent_id,
+                embedder=state.embedder,
+                extractor=state.extractor,
+                mode=settings.memory_mode,
+                extract=True,
+            )
+        else:
+            for intent in intents:
+                commit_intent(
+                    db,
+                    intent,
+                    embedder=state.embedder,
+                    extractor=state.extractor,
+                    generator=state.generator,
+                )
+    except Exception as exc:  # noqa: BLE001 — surface a blocked-write failure to the caller
+        logger.error("sync batch commit failed", extra={"count": len(intents), "error": str(exc)})
+        raise HTTPException(status_code=503, detail="sync write failed") from exc
+    if sync_view:
+        force_view_sync(db, tenant_id)
+
+
+async def _commit_many_now(
+    app: FastAPI,
+    intents: list[WriteIntent],
+    *,
+    tenant_id: str,
+    agent_id: str,
+    sync_view: bool,
+) -> None:
+    async with app.state.sync_write_lock, _leased(app) as db:
+        await anyio.to_thread.run_sync(
+            lambda: _sync_commit_many(
+                app.state, db, intents, tenant_id=tenant_id, agent_id=agent_id, sync_view=sync_view
+            )
+        )
+
+
 async def flush_endpoint(
     request: Request,
     req: FlushRequest,
@@ -662,6 +774,57 @@ async def store_endpoint(
                              memory_ids=[f"{intent.key}-mem"])
     await anyio.to_thread.run_sync(queue.enqueue, intent)
     return StoreResponse(episode_id=intent.key, memory_ids=[f"{intent.key}-mem"])
+
+
+async def store_many_endpoint(
+    request: Request,
+    req: StoreManyRequest,
+    queue: WriteQueue = Depends(get_queue_dep),
+) -> StoreManyResponse:
+    _authorize(
+        request,
+        tenant_id=req.ctx.tenant_id,
+        access_level=req.ctx.access_level,
+        write=True,
+        agent_id=req.ctx.agent_id,
+    )
+    intents = [
+        WriteIntent(
+            content=item.content,
+            tenant_id=req.ctx.tenant_id,
+            agent_id=req.ctx.agent_id,
+            session_id=req.ctx.session_id,
+            turn_index=item.turn_index,
+            source_reliability=item.source_reliability,
+            memory_type=item.memory_type,
+            event_time=item.event_time,
+            pin=item.pin,
+        )
+        for item in req.items
+    ]
+    episode_ids = [i.key for i in intents]
+    memory_ids = [f"{k}-mem" for k in episode_ids]
+    if req.sync:
+        await _commit_many_now(
+            request.app,
+            intents,
+            tenant_id=req.ctx.tenant_id,
+            agent_id=req.ctx.agent_id,
+            sync_view=True,
+        )
+        return StoreManyResponse(
+            status="committed",
+            count=len(intents),
+            episode_ids=episode_ids,
+            memory_ids=memory_ids,
+        )
+    await anyio.to_thread.run_sync(queue.enqueue_many, intents)
+    return StoreManyResponse(
+        status="queued",
+        count=len(intents),
+        episode_ids=episode_ids,
+        memory_ids=memory_ids,
+    )
 
 
 async def step_endpoint(
@@ -1264,6 +1427,10 @@ def create_app(client: ArangoMemoryClient | None = None) -> FastAPI:
     app.add_api_route("/ready", ready, methods=["GET"], tags=sys_t)
     app.add_api_route(
         "/v1/store", store_endpoint, methods=["POST"], response_model=StoreResponse, tags=ingest_t
+    )
+    app.add_api_route(
+        "/v1/store_many", store_many_endpoint, methods=["POST"], response_model=StoreManyResponse,
+        tags=ingest_t,
     )
     app.add_api_route(
         "/v1/flush", flush_endpoint, methods=["POST"], response_model=FlushResponse, tags=ingest_t

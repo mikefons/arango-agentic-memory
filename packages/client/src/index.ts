@@ -13,6 +13,9 @@ type Query<Op extends keyof operations> = NonNullable<operations[Op]['parameters
 export type AccessContext = Schemas['AccessContext'];
 export type StoreRequest = Schemas['StoreRequest'];
 export type StoreResponse = Schemas['StoreResponse'];
+export type StoreManyItem = Schemas['StoreManyItem'];
+export type StoreManyRequest = Schemas['StoreManyRequest'];
+export type StoreManyResponse = Schemas['StoreManyResponse'];
 export type FlushRequest = Schemas['FlushRequest'];
 export type FlushResponse = Schemas['FlushResponse'];
 export type RetrieveRequest = Schemas['RetrieveRequest'];
@@ -128,6 +131,10 @@ export class MemoryClient {
   // ── ingestion ──
   store(body: Writing<StoreRequest>, call?: CallOptions): Promise<StoreResponse> {
     return this.#write('/v1/store', body, call);
+  }
+
+  storeMany(body: Writing<StoreManyRequest>, call?: CallOptions): Promise<StoreManyResponse> {
+    return this.#write('/v1/store_many', body, call);
   }
 
   flush(body: FlushRequest, call?: CallOptions): Promise<FlushResponse> {

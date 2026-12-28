@@ -52,6 +52,9 @@ export type DisputeFinder = (claims: ClaimRecord[]) => Promise<Dispute[]>;
 /** Records one dispute as a red-team finding in shared memory. */
 export type RecordDisputeFn = (d: Dispute) => Promise<void>;
 
+/** Records all disputes in one bulk write (`POST /v1/store_many`). */
+export type RecordDisputesFn = (disputes: Dispute[]) => Promise<void>;
+
 export interface RedTeamRun {
   claimsReviewed: number;
   disputes: Dispute[];
@@ -205,12 +208,12 @@ export function makeDisputeFinder(model: LanguageModel, onCall?: OnLlmCall): Dis
   };
 }
 
-/** Run the red-team: gather claims → find disputes → record each as a finding. */
-export async function runRedTeam(deps: {
-  claims: ClaimRecord[];
-  find: DisputeFinder;
-  record: RecordDisputeFn;
-}): Promise<RedTeamRun> {
+/** Run the red-team: gather claims → find disputes → record them as findings. */
+export async function runRedTeam(
+  deps:
+    | { claims: ClaimRecord[]; find: DisputeFinder; recordMany: RecordDisputesFn; record?: RecordDisputeFn }
+    | { claims: ClaimRecord[]; find: DisputeFinder; record: RecordDisputeFn; recordMany?: RecordDisputesFn },
+): Promise<RedTeamRun> {
   // An empty pool means the specialists' claims are not readable yet (typically the core's write
   // queue has not drained), not that the deal is clean. Reporting "0 disputes" there would look
   // like a result, so fail the step instead and let the run say why.
@@ -220,8 +223,14 @@ export async function runRedTeam(deps: {
     );
   }
   const disputes = await deps.find(deps.claims);
-  // Findings are independent writes; record them with bounded concurrency (see specialist.ts).
-  await mapLimit(disputes, 4, (d) => deps.record(d));
+  if (disputes.length > 0) {
+    if (deps.recordMany) {
+      await deps.recordMany(disputes);
+    } else if (deps.record) {
+      // Fallback per-dispute concurrency when a caller injects `record` instead of `recordMany`.
+      await mapLimit(disputes, 4, (d) => deps.record!(d));
+    }
+  }
   return { claimsReviewed: deps.claims.length, disputes };
 }
 

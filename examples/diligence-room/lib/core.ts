@@ -18,6 +18,7 @@ import type {
   FlushResult,
   PrimeResult,
   RetrieveResult,
+  StoreManyResult,
   StoreResult,
   TeamBriefing,
 } from "./types";
@@ -115,6 +116,7 @@ export async function storeClaim(
     ctx: { tenant_id: roomTenant(roomId), agent_id: agentId, access_level: "write" },
     // Reliability weights belief (CC-*); kept out of the text so it doesn't pollute extraction.
     source_reliability: claim.source_reliability,
+    ...(claim.as_of ? { event_time: claim.as_of } : {}),
     sync,
     pin: opts?.note ?? false,
   } satisfies Parameters<MemoryClient["store"]>[0];
@@ -128,6 +130,66 @@ export async function storeClaim(
     console.warn("memory core write got no answer, sending it once more");
     return (await memory().store(body)) as StoreResult;
   }
+}
+
+// Matches the core's `/v1/store_many` per-request item cap.
+const STORE_MANY_CHUNK = 256;
+
+/**
+ * Bulk-store a specialist's (or red-team's) claims in one `/v1/store_many` call per agent
+ * instead of 100+ individual `/v1/store` HTTP POSTs. Retries an unanswered async batch once
+ * (idempotency-keyed on the core, so resending never duplicates).
+ */
+export async function storeClaims(
+  roomId: string,
+  agentId: string,
+  claims: Claim[],
+  opts?: { sync?: boolean; note?: boolean },
+): Promise<StoreManyResult> {
+  const sync = opts?.sync ?? true;
+  if (claims.length === 0) {
+    return { status: sync ? "committed" : "queued", count: 0, episode_ids: [], memory_ids: [] };
+  }
+  const pin = opts?.note ?? false;
+  const ctx = { tenant_id: roomTenant(roomId), agent_id: agentId, access_level: "write" as const };
+  const episodeIds: string[] = [];
+  const memoryIds: string[] = [];
+  let status: StoreManyResult["status"] = sync ? "committed" : "queued";
+
+  for (let i = 0; i < claims.length; i += STORE_MANY_CHUNK) {
+    const slice = claims.slice(i, i + STORE_MANY_CHUNK);
+    const body = {
+      ctx,
+      items: slice.map((claim) => ({
+        content: claimText(claim),
+        source_reliability: claim.source_reliability,
+        ...(claim.as_of ? { event_time: claim.as_of } : {}),
+        pin,
+      })),
+      sync,
+    } satisfies Parameters<MemoryClient["storeMany"]>[0];
+
+    let res: StoreManyResult;
+    if (sync) {
+      res = (await memory().storeMany(body)) as StoreManyResult;
+    } else {
+      try {
+        res = (await memory().storeMany(body, { timeoutMs: QUEUED_WRITE_TIMEOUT_MS })) as StoreManyResult;
+      } catch (error) {
+        const unanswered =
+          error instanceof ArangoMemoryError &&
+          (error.reason === "timeout" || error.reason === "network");
+        if (!unanswered) throw error;
+        console.warn("memory core bulk write got no answer, sending it once more");
+        res = (await memory().storeMany(body)) as StoreManyResult;
+      }
+    }
+    status = res.status;
+    episodeIds.push(...(res.episode_ids ?? []));
+    memoryIds.push(...(res.memory_ids ?? []));
+  }
+
+  return { status, count: claims.length, episode_ids: episodeIds, memory_ids: memoryIds };
 }
 
 /** Retrieve across specialists for the Room (MA-2 `read_agent_ids`); shared tier included. */

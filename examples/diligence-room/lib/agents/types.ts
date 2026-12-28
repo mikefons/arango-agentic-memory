@@ -20,6 +20,12 @@ export type StoreClaimFn = (
   triple: Triple,
 ) => Promise<void>;
 
+/** Persists a specialist's entire batch of claims in one call (`POST /v1/store_many`). */
+export type StoreClaimsFn = (
+  agentId: SpecialistId,
+  entries: { doc: SourceDoc; triple: Triple }[],
+) => Promise<void>;
+
 /** A specialist's static config: who it is, what it's looking for, which docs it reads. */
 export interface SpecialistConfig {
   id: SpecialistId;
