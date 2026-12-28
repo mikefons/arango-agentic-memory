@@ -825,9 +825,16 @@ def write_entities_many(
             ents, rels = [], []
         return (mem, ents, rels, parse_explicit_time(mem.content))
 
+    extract_batch = getattr(extractor, "extract_batch", None)
     workers = min(settings.extraction_concurrency, len(memories)) if is_io_bound(extractor) else 1
     with timer.stage("extract"):
-        if workers <= 1:
+        if callable(extract_batch) and len(memories) > 1:
+            extracted_batch = extract_batch([mem.content for mem in memories])
+            per_mem = [
+                (mem, ents, rels, parse_explicit_time(mem.content))
+                for mem, (ents, rels) in zip(memories, extracted_batch, strict=True)
+            ]
+        elif workers <= 1:
             per_mem = [_extract_one(mem) for mem in memories]
         else:
             with ThreadPoolExecutor(max_workers=workers) as executor:
