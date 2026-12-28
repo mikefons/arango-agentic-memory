@@ -28,23 +28,15 @@
     },
     {
       "agent": "financial",
-      "text": "Northwind Robotics related-party relationship — involves: Ridgeline Ventures, which holds 22% of Northwind Robotics and owns a majority stake in Orion Retail, with Ridgeline partner Marcus Cole serving as CFO of Northwind Robotics. Source: Northwind counsel (as of 2026-02-01)."
-    },
-    {
-      "agent": "financial",
       "text": "Orion Retail share of Northwind Robotics total revenue — represented: 41% of the total. Source: Brayton & Kell LLP (auditor) (as of 2026-03-10)."
     },
     {
       "agent": "financial",
-      "text": "Northwind Robotics reference customers Orion Retail, Vertex Foods, and Halcyon Grocers — are cited as: evidence of strong commercial traction. Source: Northwind management (as of 2026-01-18)."
+      "text": "Northwind Robotics related-party relationship — involves: Ridgeline Ventures, which holds 22% of Northwind Robotics and owns a majority stake in Orion Retail, with Ridgeline partner Marcus Cole serving as CFO of Northwind Robotics. Source: Northwind counsel (as of 2026-02-01)."
     },
     {
       "agent": "market",
       "text": "Orion Retail deployment with Northwind Robotics — is: flagship reference customer and largest deployment (source: Northwind management, as of 2026-01-18; cited as evidence of commercial traction). Source: Northwind management (as of 2026-01-18)."
-    },
-    {
-      "agent": "financial",
-      "text": "Transactions with Orion Retail — are: related-party in nature (Note 7). Source: Northwind counsel (as of 2026-02-01)."
     },
     {
       "agent": "financial",
@@ -84,7 +76,7 @@
       {
         "claim": 4,
         "ranks": {
-          "keyword": 4,
+          "keyword": 3,
           "meaning": 8
         }
       },
@@ -128,7 +120,7 @@
       {
         "claim": 4,
         "ranks": {
-          "keyword": 4,
+          "keyword": 3,
           "meaning": 8
         }
       },
@@ -154,29 +146,28 @@
         }
       },
       {
-        "claim": 6,
+        "claim": 4,
         "ranks": {
           "keyword": 3
         }
       },
       {
-        "claim": 4,
+        "claim": 6,
         "ranks": {
-          "keyword": 4
+          "keyword": 11,
+          "graph": 2
         }
       },
       {
         "claim": 7,
         "ranks": {
-          "keyword": 11,
-          "graph": 5
+          "keyword": 4
         }
       },
       {
-        "claim": 8,
+        "claim": 5,
         "ranks": {
-          "keyword": 12,
-          "graph": 4
+          "keyword": 5
         }
       }
     ],
@@ -194,13 +185,13 @@
         }
       },
       {
-        "claim": 6,
+        "claim": 4,
         "ranks": {
           "keyword": 3
         }
       },
       {
-        "claim": 4,
+        "claim": 7,
         "ranks": {
           "keyword": 4
         }
@@ -238,10 +229,10 @@
         }
       },
       {
-        "claim": 9,
+        "claim": 8,
         "ranks": {
           "meaning": 11,
-          "graph": 2
+          "graph": 1
         }
       },
       {
@@ -251,10 +242,9 @@
         }
       },
       {
-        "claim": 10,
+        "claim": 6,
         "ranks": {
-          "meaning": 12,
-          "graph": 5
+          "meaning": 5
         }
       }
     ],
@@ -284,13 +274,13 @@
         }
       },
       {
-        "claim": 7,
+        "claim": 6,
         "ranks": {
           "meaning": 5
         }
       },
       {
-        "claim": 11,
+        "claim": 9,
         "ranks": {
           "meaning": 6
         }
