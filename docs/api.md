@@ -39,7 +39,7 @@ Every memory operation is scoped by an **access context**:
 
 **Mutating endpoints require write access** or they return **`403`**:
 `/v1/store`, `/v1/store_many`, `/v1/step`, `/v1/forget`, `/v1/seed`, `/v1/supersede`, `/v1/dream`, `/v1/decay`,
-`/v1/salience`, `/v1/community`, `/v1/ontology/*`. Reads (`/v1/retrieve`, `/v1/entity*`, `/v1/graph`, `/v1/steps`,
+`/v1/salience`, `/v1/community`, `/v1/ontology/*`. Reads (`/v1/retrieve`, `/v1/memories`, `/v1/entity*`, `/v1/graph`, `/v1/steps`,
 `/v1/stats`) allow read.
 
 ---
@@ -334,6 +334,14 @@ Every `opts` field defaults from server config (`MODE`, `K`, `RERANK_ENABLED`,
 are retrieval-quality knobs — see [ops.md](ops.md#configuration-environment) for defaults, cost,
 and when to raise them, and [DESIGN.md §23](DESIGN.md) for the benchmark results that motivate
 each.
+
+#### `GET /v1/memories` · *read*
+Direct tenant/agent-scoped listing of live memories (indexed on `(tenant_id, agent_id, invalid_at)`
+without embedding or BM25 scoring). Useful when a cross-examination or audit pass needs every
+stored memory of a set of agents without query-keyword bias. Embeddings are never returned (§17).
+- Query params: `tenant_id` (required), `agent_ids` (repeatable, optional — omitting requires
+  tenant-wide permission), `limit` (1–500, default 200), `include_observations` (default `false`).
+- Response: `{ "memories": [ { "id", "text", "agent_id", "type", "kind", "event_time", "created_at", "pinned" } ] }`.
 
 #### `POST /v1/prime` · *read* · task briefing (MA-3)
 The **handoff** verb: given a task, return one budgeted briefing — retrieved history +

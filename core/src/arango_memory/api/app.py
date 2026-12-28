@@ -12,7 +12,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from enum import Enum
-from typing import Any, Literal, cast
+from typing import Annotated, Any, Literal, cast
 
 import anyio
 from arango.database import StandardDatabase
@@ -44,6 +44,7 @@ from ..lifecycle.ontology import (
 )
 from ..lifecycle.salience import compute_centrality
 from ..lifecycle.short_forms import merge_report
+from ..memory_api import list_memories
 from ..models import is_iso_time
 from ..retrieve.enrich import QueryCache
 from ..retrieve.prime import Include, prime
@@ -354,6 +355,22 @@ class RetrieveResponse(BaseModel):
     context: str = ""
     hits: list[MemoryHit] = Field(default_factory=list)
     tokens_injected: int = 0
+
+
+# ── /v1/memories (direct tenant/agent memory listing) ─────
+class MemoryRecord(BaseModel):
+    id: str
+    text: str
+    agent_id: str
+    type: str = "episodic"
+    kind: str | None = None
+    event_time: str | None = None
+    created_at: str | None = None
+    pinned: bool = False
+
+
+class MemoriesResponse(BaseModel):
+    memories: list[MemoryRecord] = Field(default_factory=list)
 
 
 # ── /v1/prime (task briefing, MA-3) ───────────────────────
@@ -928,6 +945,39 @@ def stats_endpoint(
     return StatsResponse(counts=stats(db, tenant_id=tenant_id))
 
 
+def memories_endpoint(
+    request: Request,
+    tenant_id: str,
+    agent_ids: Annotated[list[str] | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    include_observations: bool = False,
+    db: StandardDatabase = Depends(get_db),
+) -> MemoriesResponse:
+    allowed = _authorize(
+        request,
+        tenant_id=tenant_id,
+        read_agent_ids=agent_ids,
+        tenant_wide=agent_ids is None,
+    )
+    effective_agents: list[str] | None
+    if agent_ids is None:
+        effective_agents = None
+    elif _may_read_tenant(request):
+        effective_agents = agent_ids
+    else:
+        effective_agents = allowed or []
+        if not effective_agents:
+            return MemoriesResponse(memories=[])
+    rows = list_memories(
+        db,
+        tenant_id=tenant_id,
+        agent_ids=effective_agents,
+        limit=limit,
+        include_observations=include_observations,
+    )
+    return MemoriesResponse(memories=[MemoryRecord(**row) for row in rows])
+
+
 def entity_endpoint(
     request: Request,
     entity_id: str,
@@ -1437,6 +1487,10 @@ def create_app(client: ArangoMemoryClient | None = None) -> FastAPI:
     )
     app.add_api_route(
         "/v1/retrieve", retrieve_endpoint, methods=["POST"], response_model=RetrieveResponse,
+        tags=retr_t,
+    )
+    app.add_api_route(
+        "/v1/memories", memories_endpoint, methods=["GET"], response_model=MemoriesResponse,
         tags=retr_t,
     )
     app.add_api_route(

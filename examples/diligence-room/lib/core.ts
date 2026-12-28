@@ -209,25 +209,28 @@ export function retrieve(
   return memory().retrieve({ query, ctx, opts: { mode: "lite", k } });
 }
 
-// The red-team puts every claim it reads into one prompt, so the pool needs a bound: a live run
-// writes 100+ claims, at most ~40 from one specialist.
-const REDTEAM_K_PER_SPECIALIST = Number(process.env.DILIGENCE_REDTEAM_K_PER_SPECIALIST || 40);
-const GATHER_QUERY =
-  "Northwind Robotics revenue ARR retention churn customers litigation contracts ownership " +
-  "related party technology navigation IP proprietary open-source uptime market footprint";
+// Bound the red-team prompt pool (a live run writes ~100–140 specialist claims).
+const REDTEAM_MAX_CLAIMS = Number(process.env.DILIGENCE_REDTEAM_MAX_CLAIMS || 250);
 
 /**
- * Gather the claims all specialists have written for the Room (MA-2) — the red-team's input.
- * Each specialist is read on its own: in one shared read, the few technical claims lost their
- * places to the many financial and market ones, and the red-team never saw them.
+ * Gather every claim the specialists wrote for the Room (MA-2) — the red-team's input.
+ * Uses a single direct `GET /v1/memories` index scan scoped to `SPECIALIST_AGENTS`, avoiding
+ * keyword/embedding bias so every specialist's claims reach the red-team regardless of vocabulary
+ * or target company.
  */
-export async function gatherClaims(roomId: string): Promise<RetrieveResult["hits"]> {
-  const pools = await Promise.all(
-    SPECIALIST_AGENTS.map((agent) =>
-      retrieve(roomId, GATHER_QUERY, "redteam", [agent], REDTEAM_K_PER_SPECIALIST),
-    ),
-  );
-  return pools.flatMap((p) => p.hits);
+export async function gatherClaims(
+  roomId: string,
+): Promise<{ text: string; agent_id: string; event_time?: string | null }[]> {
+  const { memories } = await memory().memories({
+    tenant_id: roomTenant(roomId),
+    agent_ids: SPECIALIST_AGENTS,
+    limit: REDTEAM_MAX_CLAIMS,
+  });
+  return memories.map((m) => ({
+    text: m.text,
+    agent_id: m.agent_id,
+    ...(m.event_time ? { event_time: m.event_time } : {}),
+  }));
 }
 
 /** One-line outcome of a flush barrier, for the campaign log: drained, or how much was left. */
@@ -244,22 +247,25 @@ export function flush(roomId: string, agentId: string, timeoutMs = 8000): Promis
   ) as Promise<FlushResult>;
 }
 
-// More than a live run finds (9–14), so every dispute is read, not just the best matches.
-const DISPUTES_K = 60;
-// Every dispute's text carries these words (see `disputeText`).
-const DISPUTES_QUERY = "red-team dispute";
+// More than a live run finds (9–14), so every dispute is read without keyword filtering.
+const DISPUTES_LIMIT = 60;
 
 /**
  * The briefing the memo is written from: every red-team dispute, then the specialists' findings.
- * The disputes are read on their own because `prime` keeps only the best matches for the task
- * under a token budget, and a dispute that lost out to specialist claims never reached the memo.
+ * The disputes are listed directly via `GET /v1/memories` because `prime` keeps only the best
+ * matches for the task under a token budget, and a dispute that lost out to specialist claims
+ * never reached the memo.
  */
 export async function teamBriefing(roomId: string, task: string): Promise<TeamBriefing> {
   const [found, primed] = await Promise.all([
-    retrieve(roomId, DISPUTES_QUERY, "synthesis", ["redteam"], DISPUTES_K),
+    memory().memories({
+      tenant_id: roomTenant(roomId),
+      agent_ids: ["redteam"],
+      limit: DISPUTES_LIMIT,
+    }),
     prime(roomId, task),
   ]);
-  const disputes = found.hits.map((h) => `- ${h.text}`);
+  const disputes = found.memories.map((m) => `- ${m.text}`);
   const context = [
     disputes.length > 0 ? `## Red-team disputes\n${disputes.join("\n")}` : "",
     primed.context,

@@ -20,6 +20,7 @@ _TENANT_WIDE: dict[str, dict[str, str]] = {
     "/v1/stats": {},
     "/v1/entity": {"entity_id": "missing"},
     "/v1/entities": {},
+    "/v1/memories": {},
     "/v1/ontology/proposals": {},
 }
 
@@ -119,6 +120,25 @@ def test_entities_of_an_agent_are_limited_to_the_keys_agents(
     res = api.get("/v1/entities", params={"tenant_id": "t", "agent_id": agent},
                   headers=_auth(key))
     assert res.status_code == 200 and bool(res.json()["entities"]) is found
+
+
+@pytest.mark.parametrize(("key", "agents", "expected"), [
+    ("bound_read", ["mine"], {"mine"}),
+    ("bound_read", ["mine", "crew::q", "other"], {"mine", "crew::q"}),
+    ("bound_read", ["other"], set()),
+    ("bound_cons", ["other"], {"other"}),
+    ("free_read", ["mine", "other"], {"mine", "other"}),
+])
+def test_memories_by_agent_ids_are_limited_to_the_keys_agents(
+    api: TestClient, keys: None, data: None, key: str, agents: list[str], expected: set[str]
+) -> None:
+    res = api.get(
+        "/v1/memories",
+        params={"tenant_id": "t", "agent_ids": agents},
+        headers=_auth(key),
+    )
+    assert res.status_code == 200
+    assert {m["agent_id"] for m in res.json()["memories"]} == expected
 
 
 # ── tenant-wide GETs ──────────────────────────────────────

@@ -63,6 +63,17 @@ describe('MemoryClient requests', () => {
     const { memory, sent } = client();
     await memory.entities({ tenant_id: 'room:a b', label: undefined, limit: 5 });
     expect(sent().url).toBe('http://core/v1/entities?tenant_id=room%3Aa+b&limit=5');
+
+    const mem = client();
+    await mem.memory.memories({
+      tenant_id: 'room:nw',
+      agent_ids: ['financial', 'legal'],
+      limit: 200,
+      include_observations: false,
+    });
+    expect(mem.sent().url).toBe(
+      'http://core/v1/memories?tenant_id=room%3Anw&agent_ids=financial&agent_ids=legal&limit=200&include_observations=false',
+    );
   });
 
   it('covers every route in the schema', () => {
