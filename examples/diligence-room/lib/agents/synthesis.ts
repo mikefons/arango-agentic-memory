@@ -37,23 +37,25 @@ export interface Memo {
 /** Writes a memo from a primed briefing. LLM-backed in prod, faked in tests. */
 export type MemoWriter = (briefing: string) => Promise<Memo>;
 
+const FindingSchema = z.object({
+  title: z.string(),
+  detail: z.string(),
+  evidence: z
+    .array(z.string())
+    .describe("The specific claims/sources that support this finding."),
+  confidence: z.number().min(0).max(1),
+});
+
+// Risks and strengths are separate lists so that "no strengths" is an empty list. In one mixed list
+// the model wrote a filler strength into nearly every memo.
 const MemoSchema = z.object({
   target: z.string(),
   recommendation: z.enum(["proceed", "proceed_with_conditions", "pass"]),
   thesis: z.string().describe("Two or three sentences: the investment thesis and the verdict."),
-  findings: z
-    .array(
-      z.object({
-        title: z.string(),
-        kind: z.enum(["risk", "strength"]),
-        detail: z.string(),
-        evidence: z
-          .array(z.string())
-          .describe("The specific claims/sources that support this finding."),
-        confidence: z.number().min(0).max(1),
-      }),
-    )
-    .describe("The material findings, red flags first, each with its evidence chain."),
+  risks: z.array(FindingSchema).describe("The material red flags, each with its evidence chain."),
+  strengths: z
+    .array(FindingSchema)
+    .describe("Confirmed reasons to invest, each with its evidence chain. Empty if there are none."),
 });
 
 const SYSTEM =
@@ -62,7 +64,11 @@ const SYSTEM =
   "red-team's disputes, each tagged with source and reliability. Write a decision-useful memo. " +
   "Ground every finding in the briefing — cite the specific claims/sources as its evidence " +
   "chain. Prefer audited/high-trust and later-dated facts over management claims. Lead with the " +
-  "risks the red-team surfaced. Do not invent facts not present in the briefing.";
+  "risks the red-team surfaced. A strength is a reason to invest that still stands once every " +
+  "dispute is resolved, and that an auditor, a signed contract, a customer record or an independent " +
+  "test supports. Give the confirmed figure, not management's. Who owns the company, how good the " +
+  "records are, and what only management, a press release or a blog says are not strengths. If " +
+  "nothing qualifies, list none. Do not invent facts not present in the briefing.";
 
 /** Build a MemoWriter bound to a model. */
 export function makeMemoWriter(model: LanguageModel, onCall?: OnLlmCall): MemoWriter {
@@ -76,7 +82,14 @@ export function makeMemoWriter(model: LanguageModel, onCall?: OnLlmCall): MemoWr
       prompt: `Deal-team briefing (from shared memory):\n${briefing}\n\nWrite the investment memo.`,
     });
     onCall?.(llmStats(Date.now() - started, result));
-    return result.output;
+    const { risks, strengths, ...memo } = result.output;
+    return {
+      ...memo,
+      findings: [
+        ...risks.map((f) => ({ ...f, kind: "risk" as const })),
+        ...strengths.map((f) => ({ ...f, kind: "strength" as const })),
+      ],
+    };
   };
 }
 
