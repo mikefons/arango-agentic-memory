@@ -30,6 +30,7 @@ export default function WarRoom() {
     setNoticeDismissed(true);
   };
   const [live, setLive] = useState(false);
+  const [liveEnabled, setLiveEnabled] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [resetNonce, setResetNonce] = useState(0);
   const { state, start } = useCampaign();
@@ -43,12 +44,12 @@ export default function WarRoom() {
   const handleReset = async () => {
     setResetting(true);
     try {
-      await fetch("/api/reset", {
+      const res = await fetch("/api/reset", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ roomId: ROOM_ID }),
       });
-      setResetNonce((n) => n + 1); // reload the (now-empty) live graph
+      if (res.ok) setResetNonce((n) => n + 1); // reload the (now-empty) live graph
     } finally {
       setResetting(false);
     }
@@ -71,10 +72,16 @@ export default function WarRoom() {
     const check = async () => {
       try {
         const res = await fetch("/api/health", { cache: "no-store" });
-        const body = (await res.json()) as { ok?: boolean };
-        if (alive) setCore(body.ok ? "online" : "offline");
+        const body = (await res.json()) as { ok?: boolean; liveEnabled?: boolean };
+        if (alive) {
+          setCore(body.ok ? "online" : "offline");
+          setLiveEnabled(Boolean(body.ok && (body.liveEnabled ?? true)));
+        }
       } catch {
-        if (alive) setCore("offline");
+        if (alive) {
+          setCore("offline");
+          setLiveEnabled(false);
+        }
       }
     };
     void check();
@@ -119,7 +126,7 @@ export default function WarRoom() {
               <span className="wr-verdict-more">· view memo</span>
             </button>
           )}
-          {core === "online" && (
+          {core === "online" && liveEnabled && (
             <>
               <button
                 className="wr-reset"
