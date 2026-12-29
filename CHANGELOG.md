@@ -14,6 +14,23 @@ repository.
 
 ### Added
 
+- **Bulk write endpoint (`POST /v1/store_many`).** Stores a batch of memories in one request via
+  `WriteQueue.enqueue_many()`; regenerated in `@arango-memory/client` as `storeMany()`.
+- **Direct memory listing endpoint (`GET /v1/memories`).** Reads memories via the `idx_mem_scope`
+  index with tenant/agent ABAC filtering; regenerated in `@arango-memory/client` as `memories()`.
+- **Zero-torch HTTP reranker.** `RERANKER_PROVIDER=cohere|jina|voyage|http` calls hosted or
+  self-hosted `/rerank` services over `httpx` using `RERANKER_API_KEY`, `RERANKER_MODEL`, and
+  optional `RERANKER_BASE_URL` (no `torch` / `sentence-transformers` required).
+- **OpenAI-compatible embedding endpoints.** `EMBEDDING_BASE_URL` routes `OpenAIEmbedder` to
+  Ollama, vLLM, LiteLLM, Azure, OpenRouter, or Together, makes `OPENAI_API_KEY` optional for local
+  servers, adds `text-embedding-ada-002` (1536 dims), and honors `EMBEDDING_DIMENSIONS` for custom
+  models not in `_DIMENSIONS`.
+- **Public demo safety guards (Due-Diligence Room).** Added `DILIGENCE_PUBLIC_READONLY`,
+  timing-safe `DILIGENCE_LIVE_TOKEN`, and per-instance `DILIGENCE_LIVE_COOLDOWN_MS` (`429` +
+  `Retry-After`) to protect `POST /api/campaign/start` and `POST /api/reset`, with `/api/health`
+  reporting `liveEnabled` and `liveTokenRequired`.
+- **`SECURITY.md`** at the repository root with private vulnerability reporting instructions and a
+  summary of built-in security controls.
 - **Relationship types of your own.** Types added to `RELATION_LABELS` (`owns`, `customer_of`, `sued`)
   are stored with a direction and one edge per type, so a customer that also sues its supplier keeps
   both facts. Use the `haiku` extractor for them: `gliner`, and `layered`, which asks it first, does not
@@ -23,6 +40,19 @@ repository.
 
 ### Changed
 
+- **Parallelized retrieval arms and batched Dream State.** `bm25`/`vector_check`/`embed` and
+  `graph`/`date` arms run in parallel, `multihop` batches embeddings with a single vector-mode
+  check, and Dream State batches N+1 database reads and writes.
+- **Batched LLM entity extraction.** `HaikuExtractor.extract_batch()` packs multiple memories per
+  call (`EXTRACTION_BATCH_SIZE=4` default) with a bounded LRU cache and fail-soft per-item
+  fallback.
+- **Due-Diligence Room bulk writes & direct reads.** Specialist and red-team claims write via
+  `/v1/store_many`, and red-team/briefing reads use `GET /v1/memories` directly instead of
+  hardcoded BM25 queries — reducing hosted end-to-end campaign time from ~71 s to ~49 s.
+- **Benchmark & test suite hygiene.** Upgraded the LoCoMo harness to `store_many()`,
+  `force_view_sync()`, `--no-extract`, `--skip-ingest`, `--concurrency`, and `--max-samples`;
+  pinned `core/tests/conftest.py` to keyless `fake` providers by default
+  (`ARANGO_MEMORY_TEST_LIVE_PROVIDERS=1` to opt out).
 - **Due-Diligence Room (DR-7):** the red-team now splits cross-examination into three parallel category
   calls over the full claim pool (with subject-level deduplication), synthesis cites 1-based `[N]`
   briefing indices expanded verbatim from shared memory instead of repeating claim prose, and
@@ -43,6 +73,8 @@ repository.
 
 ### Fixed
 
+- **Nested `LIMIT` bug in `_GRAPH_QUERY`** inside the per-entity subquery in `retrieve/search.py`.
+- **Patched `transformers` high advisory (`5.15.1 → 5.27.1`)** in `core/uv.lock`.
 - **Due-Diligence Room:** live failures are no longer hidden and the live evidence graph stays steady.
   A failed red-team call now marks the step failed and skips synthesis instead of returning 0 disputes
   and writing a clean memo; consolidation runs salience and communities in parallel, gives Dream State

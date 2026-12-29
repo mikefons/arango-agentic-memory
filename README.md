@@ -22,6 +22,12 @@ that lets a team of agents reason from everything the team has found.
 - **Built to fail soft.** Any fault in memory gives the agent a turn without memories, never a
   broken turn.
 
+> **Live demo:** Try [**The Due-Diligence Room**](https://diligence-room.vercel.app) — four
+> specialist agents, a red-team, and a synthesis agent sharing memory over a Northwind Robotics data
+> room (instant replay, no login required). For a step-by-step walkthrough with the exact agent code,
+> HTTP requests, and AQL queries, open
+> [`/how-it-works`](https://diligence-room.vercel.app/how-it-works).
+
 [`docs/DESIGN.md`](docs/DESIGN.md) is the full design, and [`docs/api.md`](docs/api.md) the API
 reference.
 
@@ -33,8 +39,11 @@ npm install @arango-memory/client      # typed TypeScript client for the core's 
 npm install @arango-memory/vercel ai   # Vercel AI SDK middleware
 ```
 
-The core needs Python 3.11+ and an ArangoDB 3.12 it can reach (the quick start below runs one). Point
-it there with `ARANGO_URL` and `ARANGO_PASSWORD`, then start it:
+The core needs Python 3.11+ and an ArangoDB 3.12 it can reach (the quick start below runs one). Use
+it **in-process** from Python (`arango_memory.ingest.store`, `arango_memory.retrieve.search`,
+LangChain, CrewAI, or the MCP server) or run it as an **HTTP service** callable from any language
+over `/v1/*` or `@arango-memory/client`. Point it at ArangoDB with `ARANGO_URL` and
+`ARANGO_PASSWORD`, then start the service:
 
 ```bash
 uvicorn arango_memory.api.app:app --port 8080
@@ -52,17 +61,26 @@ docker compose up -d          # ArangoDB (Enterprise) + the core
 # core API: http://localhost:8080 (OpenAPI at /docs)  ·  ArangoDB UI: http://localhost:8529
 ```
 
-> Uses the ArangoDB **Enterprise** image (`arangodb/enterprise:3.12.9.1`) for
-> vector-index auto-training. Set `ARANGO_LICENSE_KEY` in `.env`; it runs in
-> evaluation mode without one.
+> **Community vs. Enterprise:** **ArangoDB Community Edition** works free with no license using
+> exact vector scan for tenants up to 5,000 memories (`VECTOR_EXACT_MAX_MEMORIES=5000`). The compose
+> file uses the **Enterprise** image (`arangodb/enterprise:3.12.9.1`, evaluation mode without a
+> license key) for Faiss IVF ANN vector-index auto-training beyond 5,000 memories per tenant. Set
+> `ARANGO_LICENSE_KEY` in `.env` for licensed Enterprise deployments, or point at ArangoGraph.
 
 **Real models.** The defaults are keyless: embeddings, extraction and generation are deterministic
 fakes, so search matches words, not meaning. An API key alone changes nothing; set the provider too:
 
 ```bash
-EMBEDDING_PROVIDER=openai        # with OPENAI_API_KEY: search by meaning
+EMBEDDING_PROVIDER=openai        # with OPENAI_API_KEY, or any OpenAI-compatible server via EMBEDDING_BASE_URL
 GENERATION_PROVIDER=anthropic    # with ANTHROPIC_API_KEY: full mode and Dream State
+EXTRACTION_PROVIDER=haiku        # optional: entity/relation extraction (or keyless spacy)
+RERANK_ENABLED=true              # optional zero-torch hosted reranker (cohere | jina | voyage | http)
+RERANKER_PROVIDER=cohere         # with RERANKER_API_KEY + RERANKER_MODEL (e.g. rerank-v4.0-fast, ~280 ms)
 ```
+
+For local or OpenAI-compatible embeddings (Ollama, vLLM, LiteLLM, Azure, OpenRouter, Together), set
+`EMBEDDING_BASE_URL` (for example `http://localhost:11434/v1`), `EMBEDDING_MODEL`, and
+`EMBEDDING_DIMENSIONS` — `OPENAI_API_KEY` is optional for local servers.
 
 Choose the embedder before storing data you want to keep: changing it later means re-embedding
 ([how](docs/ops.md)).
@@ -107,22 +125,25 @@ All memory logic lives in the core. The TypeScript packages only call its HTTP A
 
 ## Benchmarks
 
-**LongMemEval-S, all 500 questions:** **0.900** answer accuracy with Claude Sonnet 5.5 answering
-(one pass), and 0.842 with the smaller Claude Haiku 5.5 (mean of three passes: 0.826, 0.852,
-0.848). Same memories and retrieval in both; Haiku 5.5 judges every answer.
+**LongMemEval-S, all 500 questions:** **0.938** (469/500) with Claude Sonnet 5.5 answering and
+**GPT-4o judging** (`temperature=0`, 0 errors), **0.900** (450/500) on the same Sonnet 5.5 answers
+with Claude Haiku 5.5 judging, and **0.842** with the smaller Claude Haiku 5.5 answering (mean of
+three passes: 0.826, 0.852, 0.848; Haiku 5.5 judge). Same memories and retrieval across all runs.
 
-| question type | n | Sonnet 5.5 | Haiku 5.5 (mean of 3) |
-|---|---|---|---|
-| single-session-assistant | 56 | 0.964 | 0.982 |
-| single-session-user | 70 | 0.943 | 0.957 |
-| knowledge-update | 78 | 0.910 | 0.932 |
-| temporal-reasoning | 133 | 0.880 | 0.799 |
-| single-session-preference | 30 | 0.900 | 0.756 |
-| multi-session | 133 | 0.865 | 0.732 |
-| **all** | 500 | **0.900** | **0.842** |
+| question type | n | Sonnet 5.5 (GPT-4o judge) | Sonnet 5.5 (Haiku 5.5 judge) | Haiku 5.5 (mean of 3, Haiku judge) |
+|---|---:|---:|---:|---:|
+| single-session-assistant | 56 | **0.982** | 0.964 | 0.982 |
+| single-session-user | 70 | **0.986** | 0.943 | 0.957 |
+| knowledge-update | 78 | **0.962** | 0.910 | 0.932 |
+| temporal-reasoning | 133 | **0.895** | 0.880 | 0.799 |
+| single-session-preference | 30 | **1.000** | 0.900 | 0.756 |
+| multi-session | 133 | **0.910** | 0.865 | 0.732 |
+| **all** | 500 | **0.938** | **0.900** | **0.842** |
 
 Evidence recall in the top 20 was 0.94–0.96. Of the 30 questions that can't be answered from the
-history, Haiku correctly declined 25–26 and Sonnet 20.
+history, Sonnet 5.5 declined **30/30** under the GPT-4o judge (20/30 under Haiku 5.5) and Haiku
+declined 25–26. GPT-4o and Haiku 5.5 agreed on **95.0%** (475/500) of Sonnet answers (447 both true,
+28 both false, 22 Haiku-false/GPT-4o-true, 3 Haiku-true/GPT-4o-false).
 
 How it was run: version 0.11.1 with its defaults, plus a read of 20 memories in an 8,000-token
 context with the reranker on (the defaults are 10 memories, 1,500 tokens, reranker off). OpenAI
@@ -133,9 +154,10 @@ answered with thinking on, Haiku with it off.
   that need the answer put together: counting or ordering things across sessions (multi-session,
   temporal) and tailoring a suggestion (preference). It answered 70 questions better than Haiku's
   average and 19 worse (sign test p < 0.001). Evidence was already retrieved for most of them.
-- **Comparing with other projects.** Published LongMemEval and LoCoMo scores use different answering
-  models, judges, prompts and retrieval depths, and most are self-reported. Our judge follows the
-  benchmark's per-question-type rules but is not the GPT-4o it specifies. Compare like with like.
+- **Comparing with other projects.** Sonnet 5.5 is now graded with both Haiku 5.5 and the
+  benchmark's official GPT-4o judge using LongMemEval's per-question-type rules. Published scores
+  across projects still vary by answering model, prompt, and retrieval depth — compare like with
+  like.
 
 **The knowledge graph on multi-hop questions.** On 2WikiMultiHopQA (800 held-out questions searched
 against one shared corpus of 6,119 passages, reranker on), the graph's reranked path raised top-10
@@ -153,6 +175,21 @@ the test harness: a "shortest phrase, else unknown" answer prompt and a 10-memor
 
 Method, per-type tables, other datasets and negative results: [DESIGN §23](docs/DESIGN.md).
 Harness commands: [ops.md](docs/ops.md).
+
+## Latency & cost
+
+Measured end-to-end timings with parallel BM25, vector, and graph retrieval arms:
+
+| Workload | Setup | Measured time |
+|---|---|---|
+| Lite retrieval | Local Docker ArangoDB | ~30–60 ms |
+| Lite retrieval + hosted rerank | Railway → ArangoGraph + Cohere `rerank-v4.0-fast` | ~1.4 s (~280 ms rerank) |
+| Bulk ingest (~100 claims) | `POST /v1/store_many`, `EXTRACTION_PROVIDER=haiku`, `EXTRACTION_BATCH_SIZE=4` | ~15 s extracted & committed |
+| Full Due-Diligence campaign | 4 specialists + Dream State + Red-Team + Synthesis (hosted) | ~49 s end-to-end |
+
+Typical marginal API costs: OpenAI `text-embedding-3-small` is ~$0.02 / 1M tokens; entity/relation
+extraction is optional (keyless `spacy`, or batched 4× fewer LLM calls with `haiku`); hosted Cohere
+`rerank-v4.0-fast` is ~$1–2 / 1k searches.
 
 ## Known limits
 
