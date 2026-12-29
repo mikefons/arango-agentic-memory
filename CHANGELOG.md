@@ -12,6 +12,8 @@ repository.
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-12-29
+
 ### Added
 
 - **Bulk write endpoint (`POST /v1/store_many`).** Stores a batch of memories in one request via
@@ -1139,6 +1141,7 @@ The core image is published for `linux/amd64` and `linux/arm64`.
 - **`core/.dockerignore`** keeps `.env`, benchmark data, and caches out of the Docker build context, so
   a future broad `COPY` can't bake secrets into a published image.
 
+[0.13.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.13.0
 [0.12.2]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.12.2
 [0.12.1]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.12.1
 [0.12.0]: https://github.com/mikefons/arango-agentic-memory/releases/tag/v0.12.0
