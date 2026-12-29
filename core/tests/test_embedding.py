@@ -107,3 +107,41 @@ def test_openai_embedder_is_time_limited() -> None:
     emb = get_embedder(cfg)
     assert isinstance(emb, OpenAIEmbedder)
     assert emb._client.timeout == 30
+
+
+def test_openai_embedder_base_url_and_optional_key() -> None:
+    cfg = Settings(
+        embedding_provider="openai",
+        openai_api_key=None,
+        embedding_base_url="http://localhost:11434/v1",
+        embedding_model="nomic-embed-text",
+        embedding_dimensions=768,
+    )
+    emb = get_embedder(cfg)
+    assert isinstance(emb, OpenAIEmbedder)
+    assert str(emb._client.base_url).rstrip("/") == "http://localhost:11434/v1"
+    assert emb.model == "nomic-embed-text"
+    assert emb.dimensions == 768
+
+
+def test_openai_embedder_custom_model_default_dimensions() -> None:
+    cfg = Settings(
+        embedding_provider="openai",
+        openai_api_key="sk-test",
+        embedding_model="custom-embed-model",
+    )
+    emb = get_embedder(cfg)
+    assert isinstance(emb, OpenAIEmbedder)
+    assert emb.dimensions == 1536
+
+
+def test_openai_embedder_known_model_keeps_native_dimensions() -> None:
+    cfg = Settings(
+        embedding_provider="openai",
+        openai_api_key="sk-test",
+        embedding_model="text-embedding-3-small",
+        embedding_dimensions=256,
+    )
+    emb = get_embedder(cfg)
+    assert isinstance(emb, OpenAIEmbedder)
+    assert emb.dimensions == 1536

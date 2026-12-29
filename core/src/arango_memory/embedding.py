@@ -100,22 +100,47 @@ _OPENAI_MAX_RETRIES = 8
 
 
 class OpenAIEmbedder:
-    """Real embeddings via the OpenAI API (default `text-embedding-3-small`)."""
+    """Real embeddings via OpenAI or any OpenAI-compatible `/embeddings` endpoint."""
 
-    _DIMENSIONS = {"text-embedding-3-small": 1536, "text-embedding-3-large": 3072}
+    _DIMENSIONS = {
+        "text-embedding-3-small": 1536,
+        "text-embedding-3-large": 3072,
+        "text-embedding-ada-002": 1536,
+    }
 
     def __init__(
-        self, api_key: str, model: str = "text-embedding-3-small", *, timeout: float = 60.0,
+        self,
+        api_key: str,
+        model: str = "text-embedding-3-small",
+        *,
+        timeout: float = 60.0,
+        base_url: str | None = None,
+        dimensions: int | None = None,
     ) -> None:
         from openai import OpenAI
 
         # A bulk store sends batches of ~100k tokens, so a 1M tokens-per-minute limit is easy to
         # reach; the default 2 retries give up before the window resets. The client honours the
         # API's retry-after, so more retries just wait the limit out.
-        self._client = OpenAI(api_key=api_key, max_retries=_OPENAI_MAX_RETRIES, timeout=timeout)
+        if base_url:
+            self._client = OpenAI(
+                api_key=api_key,
+                base_url=base_url,
+                max_retries=_OPENAI_MAX_RETRIES,
+                timeout=timeout,
+            )
+        else:
+            self._client = OpenAI(
+                api_key=api_key,
+                max_retries=_OPENAI_MAX_RETRIES,
+                timeout=timeout,
+            )
         self.model = model
         self.version = model
-        self.dimensions = self._DIMENSIONS.get(model, 1536)
+        if model in self._DIMENSIONS:
+            self.dimensions = self._DIMENSIONS[model]
+        else:
+            self.dimensions = dimensions if dimensions is not None else 1536
 
     def embed(self, text: str) -> list[float]:
         return self.embed_batch([text])[0]
@@ -132,14 +157,23 @@ class OpenAIEmbedder:
 
 
 def get_embedder(config: Settings | None = None) -> Embedder:
-    """Build the configured embedder. Selecting OpenAI without a key is an error."""
+    """Build the configured embedder. Selecting OpenAI without a key or base URL is an error."""
     cfg = config or settings
     if cfg.embedding_provider == "fake":
         return FakeEmbedder(dimensions=cfg.embedding_dimensions)
-    if not cfg.openai_api_key:
+    if not cfg.openai_api_key and not cfg.embedding_base_url:
         raise RuntimeError(
             "embedding_provider='openai' but OPENAI_API_KEY is unset; "
-            "set the key or use embedding_provider='fake'."
+            "set the key, set EMBEDDING_BASE_URL for a local OpenAI-compatible server, "
+            "or use embedding_provider='fake'."
         )
+    custom_dims = (
+        cfg.embedding_dimensions if "embedding_dimensions" in cfg.model_fields_set else None
+    )
     return OpenAIEmbedder(
-        api_key=cfg.openai_api_key, model=cfg.embedding_model, timeout=cfg.model_timeout_seconds)
+        api_key=cfg.openai_api_key or "not-required",
+        model=cfg.embedding_model,
+        timeout=cfg.model_timeout_seconds,
+        base_url=cfg.embedding_base_url,
+        dimensions=custom_dims,
+    )
