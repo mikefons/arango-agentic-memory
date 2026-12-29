@@ -236,6 +236,8 @@ function Inner({
       <Controls showInteractive={false} />
       <MiniMap
         pannable
+        bgColor="#0e131c"
+        style={{ backgroundColor: "#0e131c", border: "1px solid #1e2634", borderRadius: 6 }}
         nodeColor={(n) => communityHue((n.data as { node?: GraphViewNode })?.node?.community ?? 0)}
         maskColor="rgba(10,14,20,0.7)"
       />
