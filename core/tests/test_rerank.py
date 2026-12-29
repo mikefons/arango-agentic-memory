@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import threading
 import time
 import types
 from collections.abc import Sequence
 
+import httpx
 import pytest
 
 from arango_memory.config import Settings
 from arango_memory.retrieve.rerank import (
     FakeReranker,
+    HttpReranker,
     LocalCrossEncoderReranker,
     Reranker,
     get_reranker,
@@ -329,3 +332,115 @@ def test_graph_slots_skip_memories_reached_through_a_common_entity() -> None:
     out = _rerank(cands, "q", reranker=_LogitReranker({"a": 0.1, "b": 0.2, "d": 0.9}), top_n=2,
                   graph_slots=1)
     assert [c.text for c in out] == ["d", "b", "a", "c"]
+
+
+# ── HttpReranker (hosted / self-hosted `/rerank`, PR D) ──────────────────────────────────
+def test_http_reranker_aligns_results_and_sends_auth_header() -> None:
+    seen: list[tuple[str, dict[str, str], dict[str, object]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((str(request.url), dict(request.headers), json.loads(request.content)))
+        # Returned in ranked order (index 2 first, index 0 second, index 1 omitted → 0.0).
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {"index": 2, "relevance_score": 0.92},
+                    {"index": 0, "relevance_score": 0.35},
+                ]
+            },
+        )
+
+    reranker = HttpReranker(
+        url="https://api.cohere.com/v2/rerank",
+        model="rerank-v3.5",
+        api_key="test-key",
+        transport=httpx.MockTransport(handler),
+    )
+    scores = reranker.score("northwind arr", ["doc0", "doc1", "doc2"])
+    assert scores == [0.35, 0.0, 0.92]
+    assert reranker.score("northwind arr", []) == []  # empty short-circuits without HTTP
+    assert len(seen) == 1
+    url, headers, payload = seen[0]
+    assert url == "https://api.cohere.com/v2/rerank"
+    assert headers["authorization"] == "Bearer test-key"
+    assert payload == {
+        "model": "rerank-v3.5",
+        "query": "northwind arr",
+        "documents": ["doc0", "doc1", "doc2"],
+        "top_n": 3,
+    }
+
+
+def test_http_reranker_supports_voyage_data_envelope_and_top_k() -> None:
+    seen: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"index": 1, "relevance_score": 0.88},
+                    {"index": 0, "relevance_score": 0.12},
+                ]
+            },
+        )
+
+    reranker = HttpReranker(
+        url="https://api.voyageai.com/v1/rerank",
+        model="rerank-2",
+        api_key="v-key",
+        response_key="data",
+        top_param="top_k",
+        transport=httpx.MockTransport(handler),
+    )
+    assert reranker.score("q", ["a", "b"]) == [0.12, 0.88]
+    assert seen[0]["top_k"] == 2
+
+
+def test_http_reranker_error_degrades_gracefully_in_rerank() -> None:
+    reranker = HttpReranker(
+        url="https://reranker.local/rerank",
+        model="m",
+        transport=httpx.MockTransport(lambda _req: httpx.Response(503, text="overloaded")),
+    )
+    out = _rerank(_fused("a", "b"), "q", reranker=reranker, top_n=2)
+    assert [c.text for c in out] == ["a", "b"]  # degraded to fused order (§15)
+
+
+@pytest.mark.parametrize(
+    ("provider", "expected_url", "expected_model"),
+    [
+        ("cohere", "https://api.cohere.com/v2/rerank", "rerank-v3.5"),
+        ("jina", "https://api.jina.ai/v1/rerank", "jina-reranker-v2-base-multilingual"),
+        ("voyage", "https://api.voyageai.com/v1/rerank", "rerank-2"),
+    ],
+)
+def test_get_reranker_builds_hosted_providers_with_sensible_defaults(
+    provider: str, expected_url: str, expected_model: str
+) -> None:
+    r = get_reranker(Settings(reranker_provider=provider, reranker_api_key="k"))  # type: ignore[arg-type]
+    assert isinstance(r, HttpReranker)
+    assert r.url == expected_url
+    assert r.model == expected_model
+
+    # Missing key fails loudly (no silent fallback to fake).
+    with pytest.raises(RuntimeError, match="RERANKER_API_KEY"):
+        get_reranker(Settings(reranker_provider=provider, reranker_api_key=None))  # type: ignore[arg-type]
+
+
+def test_get_reranker_http_requires_base_url_and_allows_keyless_self_hosted() -> None:
+    with pytest.raises(RuntimeError, match="RERANKER_BASE_URL"):
+        get_reranker(Settings(reranker_provider="http", reranker_base_url=None))
+
+    r = get_reranker(
+        Settings(
+            reranker_provider="http",
+            reranker_base_url="http://tei:8080/rerank",
+            reranker_model="BAAI/bge-reranker-v2-m3",
+        )
+    )
+    assert isinstance(r, HttpReranker)
+    assert r.url == "http://tei:8080/rerank"
+    assert r.model == "BAAI/bge-reranker-v2-m3"

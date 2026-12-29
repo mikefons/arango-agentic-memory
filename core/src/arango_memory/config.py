@@ -104,10 +104,16 @@ class Settings(BaseSettings):
     # Reranker (RQ-2b): a cross-encoder re-scores the fused candidate pool by joint
     # (query, passage) relevance before MMR — the diagnosed fix for in-pool-but-unranked
     # golds (§9, §23). Opt-in and off the lite hot path; degrades to the fused order if the
-    # model is unavailable. "local" needs the `rerank` extra (sentence-transformers).
+    # model is unavailable. "local" needs the `rerank` extra (sentence-transformers);
+    # "cohere" / "jina" / "voyage" / "http" call a hosted or self-hosted HTTP `/rerank`
+    # service via httpx (zero torch dependency, ~80–150 ms vs 3.3 s on CPU).
     rerank_enabled: bool = False
-    reranker_provider: Literal["local", "fake"] = "fake"
+    reranker_provider: Literal["local", "fake", "cohere", "jina", "voyage", "http"] = "fake"
     reranker_model: str = "BAAI/bge-reranker-base"
+    reranker_api_key: str | None = None
+    # Optional base URL override for hosted rerankers; required when reranker_provider="http"
+    # (e.g. a self-hosted TEI / vLLM / Infinity / LiteLLM `/rerank` endpoint).
+    reranker_base_url: str | None = None
     # How many top fused candidates to re-score (cost scales with this); the rest keep their
     # fused order below the reranked block (re-scored under the head's minimum, since RRF
     # scores and cross-encoder logits aren't on the same scale).
