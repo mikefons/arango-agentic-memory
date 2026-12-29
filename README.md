@@ -28,6 +28,8 @@ that lets a team of agents reason from everything the team has found.
 > HTTP requests, and AQL queries, open
 > [`/how-it-works`](https://diligence-room.vercel.app/how-it-works).
 
+![The Due-Diligence Room — multi-agent shared memory and evidence graph](docs/assets/diligence-room.jpg)
+
 [`docs/DESIGN.md`](docs/DESIGN.md) is the full design, and [`docs/api.md`](docs/api.md) the API
 reference.
 
