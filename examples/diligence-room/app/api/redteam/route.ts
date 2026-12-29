@@ -6,6 +6,7 @@
  */
 
 import { getModel } from "@/lib/model";
+import { authorizeLiveAction } from "@/lib/live-guard";
 import { makeDisputeFinder, runRedTeam, disputeText } from "@/lib/agents/redteam";
 import { flush, gatherClaims, storeClaim } from "@/lib/core";
 import type { Claim } from "@/lib/types";
@@ -14,7 +15,14 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function POST(req: Request) {
-  const { roomId } = (await req.json()) as { roomId?: string };
+  const { roomId, token } = (await req.json().catch(() => ({}))) as {
+    roomId?: string;
+    token?: string;
+  };
+  const auth = authorizeLiveAction(req, token);
+  if (!auth.ok) {
+    return Response.json({ error: auth.error }, { status: auth.status });
+  }
   if (!roomId) {
     return Response.json({ error: "roomId is required" }, { status: 400 });
   }

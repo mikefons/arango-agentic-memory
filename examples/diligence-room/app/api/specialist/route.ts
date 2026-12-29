@@ -7,6 +7,7 @@
  */
 
 import { getModel } from "@/lib/model";
+import { authorizeLiveAction } from "@/lib/live-guard";
 import { makeExtractor } from "@/lib/agents/extract";
 import { runSpecialist } from "@/lib/agents/specialist";
 import { specialist } from "@/lib/agents/specialists";
@@ -18,10 +19,15 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function POST(req: Request) {
-  const { roomId, specialist: id } = (await req.json()) as {
+  const { roomId, specialist: id, token } = (await req.json().catch(() => ({}))) as {
     roomId?: string;
     specialist?: SpecialistId;
+    token?: string;
   };
+  const auth = authorizeLiveAction(req, token);
+  if (!auth.ok) {
+    return Response.json({ error: auth.error }, { status: auth.status });
+  }
   if (!roomId || !id) {
     return Response.json({ error: "roomId and specialist are required" }, { status: 400 });
   }
