@@ -80,8 +80,8 @@ or drops a collection), so each live run starts from a clean, fast graph; run it
 re-run. Tick it and press **▶ run campaign** to run the real
 specialists/red-team/synthesis against the core (writing under the `room:<id>` tenant from
 `NEXT_PUBLIC_DILIGENCE_ROOM`, default `northwind`). Leave it unticked — or run with no core/key
-— and the campaign serves the canned golden replay. If a live run has no provider key or errors
-mid-flight, it falls back to canned automatically, so the demo always completes.
+— and the campaign serves the canned golden replay. If a live run errors mid-flight, it surfaces
+the failure explicitly instead of silently substituting the canned replay.
 
 ### Environment
 
@@ -93,6 +93,9 @@ mid-flight, it falls back to canned automatically, so the demo always completes.
 | `DILIGENCE_MODEL` | no | Model override (default `claude-haiku-5-5`). |
 | `DILIGENCE_EXTRACT_CONCURRENCY` | no | Documents a specialist extracts in parallel (default `5`). Each doc is an independent LLM call, so this is the main lever on a live run's wall time; lower it if you hit provider rate limits. |
 | `NEXT_PUBLIC_DILIGENCE_ROOM` | no | Room id the **live** toggle writes to (default `northwind`). Must match the core key's `room:<id>` tenant when the core enforces auth. |
+| `DILIGENCE_PUBLIC_READONLY` | no | Set to `1` on public deployments to hide live/reset controls and return `403` from anonymous `POST /api/campaign/start` and `POST /api/reset`. |
+| `DILIGENCE_LIVE_TOKEN` | no | Optional access token for `POST /api/campaign/start` and `POST /api/reset` (`x-diligence-token` header or body `token`). Keeps public UI read-only while allowing authorized runs even when `DILIGENCE_PUBLIC_READONLY=1`. |
+| `DILIGENCE_LIVE_COOLDOWN_MS` | no | Optional per-instance cooldown (ms) per `(action, roomId)` returning `429` with `Retry-After` during live start/reset bursts. |
 
 ## What to look for (the demo)
 
