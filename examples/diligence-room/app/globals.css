@@ -184,6 +184,52 @@ body {
   cursor: pointer;
 }
 
+/* ── Google OAuth sign-in / sign-out button + notice banner ── */
+.wr-auth {
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wr-auth:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--fg);
+}
+.wr-auth:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.wr-auth-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 1.4rem;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--down) 10%, var(--panel));
+  color: var(--fg);
+  font-size: 0.8rem;
+}
+.wr-auth-banner button {
+  padding: 0 0.35rem;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.wr-auth-banner button:hover {
+  color: var(--fg);
+}
+
 /* ── How it works (opens the explainer page) ── */
 .wr-title-row {
   display: flex;

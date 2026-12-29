@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { createSessionCookie } from "../lib/auth";
 import {
   authorizeLiveAction,
   checkLiveCooldown,
@@ -76,6 +77,42 @@ describe("authorizeLiveAction", () => {
       { DILIGENCE_PUBLIC_READONLY: "1", DILIGENCE_LIVE_TOKEN: "secret-123" },
     );
     expect(readonlyWithToken).toEqual({ ok: true });
+  });
+
+  it("allows allowlisted Google session cookies and still supports DILIGENCE_LIVE_TOKEN", () => {
+    const env = {
+      GOOGLE_CLIENT_ID: "client-id",
+      GOOGLE_CLIENT_SECRET: "client-secret",
+      DILIGENCE_AUTH_SECRET: "signing-secret",
+      DILIGENCE_ALLOWED_EMAILS: "fonseca.michael@gmail.com",
+      DILIGENCE_PUBLIC_READONLY: "1",
+      DILIGENCE_LIVE_TOKEN: "test-tok",
+    };
+
+    expect(isLivePubliclyAllowed(env)).toBe(false);
+    const anon = authorizeLiveAction(makeReq(), undefined, env);
+    expect(anon.ok).toBe(false);
+    if (!anon.ok) expect(anon.status).toBe(401);
+
+    const sessionCookie = createSessionCookie(
+      "fonseca.michael@gmail.com",
+      { secure: true },
+      env,
+    ).split(";", 1)[0]!;
+    expect(authorizeLiveAction(makeReq({ cookie: sessionCookie }), undefined, env)).toEqual({
+      ok: true,
+    });
+
+    // Revoking the email immediately blocks the session cookie.
+    const revokedEnv = { ...env, DILIGENCE_ALLOWED_EMAILS: "other@example.com" };
+    const revoked = authorizeLiveAction(makeReq({ cookie: sessionCookie }), undefined, revokedEnv);
+    expect(revoked.ok).toBe(false);
+    if (!revoked.ok) expect(revoked.status).toBe(401);
+
+    // Static API token still works for CLI / smoke tests.
+    expect(
+      authorizeLiveAction(makeReq({ "x-diligence-token": "test-tok" }), undefined, env),
+    ).toEqual({ ok: true });
   });
 });
 

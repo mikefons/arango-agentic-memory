@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { EvidenceGraph } from "@/components/EvidenceGraph";
 import { AgentRail } from "@/components/AgentRail";
 import { Pipeline } from "@/components/Pipeline";
@@ -31,13 +31,31 @@ export default function WarRoom() {
   };
   const [live, setLive] = useState(false);
   const [liveEnabled, setLiveEnabled] = useState(false);
+  const [authConfigured, setAuthConfigured] = useState(false);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
   const [resetNonce, setResetNonce] = useState(0);
   const { state, start } = useCampaign();
 
   // A run re-opened from its URL is a live one, so its graph must be too.
+  // Also consume any `?auth=` status left by the Google OAuth callback.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).has("runId")) setLive(true);
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("runId")) setLive(true);
+    const authStatus = params.get("auth");
+    if (authStatus) {
+      if (authStatus === "unauthorized") {
+        setAuthNotice(
+          "That Google account is not on the live-demo allowlist — you can still run the instant replay.",
+        );
+      } else if (authStatus === "denied" || authStatus === "invalid_state" || authStatus === "error") {
+        setAuthNotice("Google sign-in did not complete. Try again or run the instant replay.");
+      }
+      params.delete("auth");
+      const next = params.toString();
+      history.replaceState(null, "", next ? `${window.location.pathname}?${next}` : window.location.pathname);
+    }
   }, []);
 
   // Clear the Room's shared memory so a live run starts clean (tenant-scoped, safe to repeat).
@@ -67,30 +85,51 @@ export default function WarRoom() {
   // The memo does not open by itself: it is a slide-over that would cover the contradiction feed
   // the viewer may still be reading. A "memo ready" notice (below) lets them open it when ready.
 
+  const checkHealth = useCallback(async (isAlive?: () => boolean) => {
+    try {
+      const res = await fetch("/api/health", { cache: "no-store" });
+      const body = (await res.json()) as {
+        ok?: boolean;
+        liveEnabled?: boolean;
+        authConfigured?: boolean;
+        userEmail?: string | null;
+      };
+      if (isAlive && !isAlive()) return;
+      const enabled = Boolean(body.ok && (body.liveEnabled ?? true));
+      setCore(body.ok ? "online" : "offline");
+      setLiveEnabled(enabled);
+      setAuthConfigured(Boolean(body.authConfigured));
+      setUserEmail(body.userEmail ?? null);
+      if (!enabled && !new URLSearchParams(window.location.search).has("runId")) {
+        setLive(false);
+      }
+    } catch {
+      if (isAlive && !isAlive()) return;
+      setCore("offline");
+      setLiveEnabled(false);
+    }
+  }, []);
+
   useEffect(() => {
     let alive = true;
-    const check = async () => {
-      try {
-        const res = await fetch("/api/health", { cache: "no-store" });
-        const body = (await res.json()) as { ok?: boolean; liveEnabled?: boolean };
-        if (alive) {
-          setCore(body.ok ? "online" : "offline");
-          setLiveEnabled(Boolean(body.ok && (body.liveEnabled ?? true)));
-        }
-      } catch {
-        if (alive) {
-          setCore("offline");
-          setLiveEnabled(false);
-        }
-      }
-    };
-    void check();
-    const t = setInterval(check, 10_000);
+    void checkHealth(() => alive);
+    const t = setInterval(() => void checkHealth(() => alive), 10_000);
     return () => {
       alive = false;
       clearInterval(t);
     };
-  }, []);
+  }, [checkHealth]);
+
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      setUserEmail(null);
+      setLive(false);
+      setLiveEnabled(false);
+      void checkHealth();
+    }
+  };
 
   const running = state.run === "running";
   const runLabel = running
@@ -142,6 +181,26 @@ export default function WarRoom() {
               </label>
             </>
           )}
+          {core === "online" && authConfigured && (
+            userEmail ? (
+              <button
+                className="wr-auth"
+                onClick={handleLogout}
+                disabled={running}
+                title={`Signed in as ${userEmail} — click to sign out`}
+              >
+                sign out
+              </button>
+            ) : (
+              <a
+                className="wr-auth"
+                href="/api/auth/google"
+                title="Sign in with an allowlisted Google account to unlock live runs"
+              >
+                sign in
+              </a>
+            )
+          )}
           <button
             className="wr-run"
             onClick={() => start(live ? { canned: false, roomId: ROOM_ID } : { canned: true })}
@@ -154,6 +213,15 @@ export default function WarRoom() {
           </span>
         </div>
       </header>
+
+      {authNotice && (
+        <div className="wr-auth-banner" role="status">
+          <span>{authNotice}</span>
+          <button type="button" onClick={() => setAuthNotice(null)} aria-label="Dismiss notice">
+            ×
+          </button>
+        </div>
+      )}
 
       <Pipeline state={state} />
       <Narration state={state} />

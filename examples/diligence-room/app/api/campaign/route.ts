@@ -8,6 +8,7 @@
  */
 
 import { runCampaign } from "@/lib/campaign";
+import { authorizeLiveAction } from "@/lib/live-guard";
 import { specialists } from "@/lib/agents/specialists";
 import {
   liveConsolidate,
@@ -21,7 +22,14 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 export async function POST(req: Request) {
-  const { roomId } = (await req.json()) as { roomId?: string };
+  const { roomId, token } = (await req.json().catch(() => ({}))) as {
+    roomId?: string;
+    token?: string;
+  };
+  const auth = authorizeLiveAction(req, token);
+  if (!auth.ok) {
+    return Response.json({ error: auth.error }, { status: auth.status });
+  }
   if (!roomId) {
     return Response.json({ error: "roomId is required" }, { status: 400 });
   }

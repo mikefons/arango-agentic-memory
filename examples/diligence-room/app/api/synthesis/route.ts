@@ -5,6 +5,7 @@
  */
 
 import { getModel } from "@/lib/model";
+import { authorizeLiveAction } from "@/lib/live-guard";
 import { makeMemoWriter, memoHeadline, runSynthesis } from "@/lib/agents/synthesis";
 import { flush, storeClaim, teamBriefing } from "@/lib/core";
 import type { Claim } from "@/lib/types";
@@ -17,7 +18,14 @@ const TASK =
   "red-team's disputes; flag material risks and give a recommendation.";
 
 export async function POST(req: Request) {
-  const { roomId } = (await req.json()) as { roomId?: string };
+  const { roomId, token } = (await req.json().catch(() => ({}))) as {
+    roomId?: string;
+    token?: string;
+  };
+  const auth = authorizeLiveAction(req, token);
+  if (!auth.ok) {
+    return Response.json({ error: auth.error }, { status: auth.status });
+  }
   if (!roomId) {
     return Response.json({ error: "roomId is required" }, { status: 400 });
   }

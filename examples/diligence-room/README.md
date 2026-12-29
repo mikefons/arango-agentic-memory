@@ -96,6 +96,11 @@ the failure explicitly instead of silently substituting the canned replay.
 | `DILIGENCE_PUBLIC_READONLY` | no | Set to `1` on public deployments to hide live/reset controls and return `403` from anonymous `POST /api/campaign/start` and `POST /api/reset`. |
 | `DILIGENCE_LIVE_TOKEN` | no | Optional access token for `POST /api/campaign/start` and `POST /api/reset` (`x-diligence-token` header or body `token`). Keeps public UI read-only while allowing authorized runs even when `DILIGENCE_PUBLIC_READONLY=1`. |
 | `DILIGENCE_LIVE_COOLDOWN_MS` | no | Optional per-instance cooldown (ms) per `(action, roomId)` returning `429` with `Retry-After` during live start/reset bursts. |
+| `GOOGLE_CLIENT_ID` | no | Google OAuth 2.0 Web Client ID for signing in from the UI to unlock live mode. Redirect URI: `https://<your-domain>/api/auth/google/callback`. |
+| `GOOGLE_CLIENT_SECRET` | no | Google OAuth 2.0 Web Client secret (paired with `GOOGLE_CLIENT_ID`). |
+| `DILIGENCE_ALLOWED_EMAILS` | no | Comma-separated verified Google account emails permitted to unlock live runs and resets (re-checked on every request). |
+| `DILIGENCE_AUTH_SECRET` | no | Secret for HMAC-signing session and OAuth state cookies (falls back to `DILIGENCE_LIVE_TOKEN` if unset). |
+| `DILIGENCE_BASE_URL` | no | Optional canonical origin override for the OAuth callback URI (defaults to `x-forwarded-proto`/`x-forwarded-host`). |
 
 ## What to look for (the demo)
 

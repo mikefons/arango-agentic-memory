@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { getAuthorizedSessionEmail, isGoogleAuthConfigured } from "./auth";
 
 type EnvMap = Record<string, string | undefined>;
 
@@ -16,11 +17,12 @@ export function isLiveTokenRequired(env: EnvMap = process.env): boolean {
 
 /**
  * Whether anonymous visitors may trigger live campaigns or resets from the UI.
- * Local zero-config dev stays enabled unless read-only mode or an access token is set.
+ * Local zero-config dev stays enabled unless read-only mode, a token, or Google auth is set.
  */
 export function isLivePubliclyAllowed(env: EnvMap = process.env): boolean {
   if (isTruthyEnv(env.DILIGENCE_PUBLIC_READONLY)) return false;
   if (isLiveTokenRequired(env)) return false;
+  if (isGoogleAuthConfigured(env)) return false;
   return true;
 }
 
@@ -29,31 +31,39 @@ export type LiveAuthResult =
   | { ok: false; status: 401 | 403; error: string };
 
 /**
- * Guard live-mutating endpoints (`POST /api/campaign/start`, `POST /api/reset`).
- * When `DILIGENCE_LIVE_TOKEN` is set, callers must provide a matching token via
- * `x-diligence-token` or request body `token` (even if `DILIGENCE_PUBLIC_READONLY` is also set).
+ * Guard live-mutating endpoints (`POST /api/campaign/start`, `/api/reset`, `/api/campaign`,
+ * `/api/specialist`, `/api/redteam`, `/api/synthesis`).
+ * Accepts either an allowlisted Google OAuth session cookie OR a matching `DILIGENCE_LIVE_TOKEN`
+ * (via `x-diligence-token` header or request body `token`).
  */
 export function authorizeLiveAction(
   req: Request,
   bodyToken?: string,
   env: EnvMap = process.env,
 ): LiveAuthResult {
+  if (getAuthorizedSessionEmail(req, env)) {
+    return { ok: true };
+  }
+
   const expected = env.DILIGENCE_LIVE_TOKEN?.trim();
   if (expected) {
     const provided = (req.headers.get("x-diligence-token") ?? bodyToken ?? "").trim();
     const expectedBuf = Buffer.from(expected, "utf8");
     const providedBuf = Buffer.from(provided, "utf8");
     if (
-      expectedBuf.length !== providedBuf.length ||
-      !timingSafeEqual(expectedBuf, providedBuf)
+      expectedBuf.length === providedBuf.length &&
+      timingSafeEqual(expectedBuf, providedBuf)
     ) {
-      return {
-        ok: false,
-        status: 401,
-        error: "Live mode requires a valid demo access token. Use the canned replay (default) or run locally.",
-      };
+      return { ok: true };
     }
-    return { ok: true };
+  }
+
+  if (expected || isGoogleAuthConfigured(env)) {
+    return {
+      ok: false,
+      status: 401,
+      error: "Sign in with an allowlisted Google account or provide a valid demo access token to run live. Use the canned replay (default) or run locally.",
+    };
   }
 
   if (isTruthyEnv(env.DILIGENCE_PUBLIC_READONLY)) {
