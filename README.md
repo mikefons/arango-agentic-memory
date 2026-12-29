@@ -1,5 +1,11 @@
 # ArangoDB Agentic Memory
 
+[![CI](https://github.com/mikefons/arango-agentic-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/mikefons/arango-agentic-memory/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/arango-memory)](https://pypi.org/project/arango-memory/)
+[![npm](https://img.shields.io/npm/v/%40arango-memory%2Fclient?label=%40arango-memory%2Fclient)](https://www.npmjs.com/package/@arango-memory/client)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![Live Demo](https://img.shields.io/badge/demo-Due--Diligence%20Room-4f8ef7)](https://diligence-room.vercel.app)
+
 Persistent, shared memory for AI agents, built on ArangoDB: graph, vector and full-text search in
 one engine. A Python core does the memory work; thin TypeScript, LangChain, CrewAI and MCP adapters
 connect agents to it.
@@ -8,6 +14,11 @@ connect agents to it.
 no shared ground truth. Each reasons from its own context window, so they can't build on each
 other's work, reconcile contradictions or hand off cleanly. This is the shared, persistent memory
 that lets a team of agents reason from everything the team has found.
+
+**Why one database.** Most agent-memory stacks bolt together a vector DB, a graph DB, and a
+full-text store — then fight sync drift across IDs, deletes, and tenant permissions. Putting
+vectors, graph edges, and BM25 in ArangoDB gives you one store, one tenant/agent ACL boundary,
+and one `forget`/purge path.
 
 - **One memory, many agents.** Every memory records which agent wrote it, and a handoff can read
   what the previous agent just wrote.
@@ -54,6 +65,59 @@ uvicorn arango_memory.api.app:app --port 8080
 Extras: `langchain`, `crewai`, `mcp`, `rerank`, `redis` (for example `pip install "arango-memory[mcp]"`).
 Guides: [Vercel](docs/adapters/vercel.md) · [LangChain](docs/adapters/langchain.md) ·
 [CrewAI](docs/adapters/crewai.md) · [MCP](docs/adapters/mcp.md).
+
+### Store & retrieve across agents
+
+**TypeScript** (`@arango-memory/client` against the HTTP core):
+
+```ts
+import { MemoryClient } from "@arango-memory/client";
+
+const mem = new MemoryClient({ baseUrl: "http://127.0.0.1:8080" });
+
+// Financial specialist writes a dated, source-weighted claim
+await mem.store({
+  content: "Audited Q4 filing puts Northwind ARR at $5.2M (down from $8.0M deck).",
+  ctx: { tenant_id: "deal:northwind", agent_id: "financial" },
+  source_reliability: 0.95,
+  event_time: "2026-03-01",
+  sync: true,
+});
+
+// Red-team reads across specialists in the same tenant
+const { context } = await mem.retrieve({
+  query: "What is Northwind's ARR?",
+  ctx: { tenant_id: "deal:northwind", agent_id: "redteam", read_agent_ids: ["financial", "legal"] },
+});
+```
+
+**Python** (in-process):
+
+```python
+from arango_memory.client import ArangoMemoryClient
+from arango_memory.ingest.store import store
+from arango_memory.retrieve.search import retrieve
+from arango_memory.schema.collections import ensure_schema
+
+db = ArangoMemoryClient().connect()
+ensure_schema(db)
+
+store(
+    db,
+    content="Audited Q4 filing puts Northwind ARR at $5.2M.",
+    tenant_id="deal:northwind",
+    agent_id="financial",
+    source_reliability=0.95,
+)
+res = retrieve(
+    db,
+    query="What is Northwind's ARR?",
+    tenant_id="deal:northwind",
+    agent_id="redteam",
+    read_agent_ids=["financial", "legal"],
+)
+print(res.context)
+```
 
 ## Quick start
 
@@ -127,6 +191,14 @@ All memory logic lives in the core. The TypeScript packages only call its HTTP A
 
 ## Benchmarks
 
+- **93.8% on LongMemEval-S** (500 questions, GPT-4o judge; **90.0%** stricter Haiku 5.5 judge;
+  **30/30** abstention) — achieved with **no per-turn extraction LLM and no Dream State** at ingest.
+- **+9.9 pts accuracy (`0.418 → 0.517`) and +8.6 pts Recall@10 (`0.767 → 0.853`) on
+  2WikiMultiHopQA** (800 held-out questions, `p < 0.001`) — showing where the knowledge graph beats
+  BM25 + vector + rerank.
+- **71.5% strict / 79.9% lenient on LoCoMo** (1,531 questions) — answered with the small
+  **Haiku 5.5** model, not a frontier model.
+
 **LongMemEval-S, all 500 questions:** **0.938** (469/500) with Claude Sonnet 5.5 answering and
 **GPT-4o judging** (`temperature=0`, 0 errors), **0.900** (450/500) on the same Sonnet 5.5 answers
 with Claude Haiku 5.5 judging, and **0.842** with the smaller Claude Haiku 5.5 answering (mean of
@@ -170,8 +242,8 @@ MuSiQue (1,000 questions, one shared corpus of 11,656 passages) the gain is much
 on LongMemEval or LoCoMo, and on MemHop (1,000 questions over 2,463 short dialogue turns) it lowered
 top-10 recall slightly, 0.460 to 0.448.
 
-**LoCoMo** (all 1,531 questions, the same 20-memory, 8,000-token read with the reranker on, Haiku 5.5
-answering and judging, mean of three passes): **0.715** judged accuracy (single-hop 0.804, temporal
+**LoCoMo** (all 1,531 questions, the same 20-memory, 8,000-token read with the reranker on,
+small model: Haiku 5.5 answering and judging, mean of three passes): **0.715** judged accuracy (single-hop 0.804, temporal
 0.696, multi-hop 0.551, open-domain 0.461). A more generous judge gives 0.799. Our earlier 0.470 came from
 the test harness: a "shortest phrase, else unknown" answer prompt and a 10-memory read.
 
