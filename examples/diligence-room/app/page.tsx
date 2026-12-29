@@ -45,14 +45,34 @@ export default function WarRoom() {
     if (params.has("runId")) setLive(true);
     const authStatus = params.get("auth");
     if (authStatus) {
+      const reason = params.get("reason");
       if (authStatus === "unauthorized") {
         setAuthNotice(
           "That Google account is not on the live-demo allowlist — you can still run the instant replay.",
         );
-      } else if (authStatus === "denied" || authStatus === "invalid_state" || authStatus === "error") {
+      } else if (authStatus === "denied") {
+        setAuthNotice(
+          reason
+            ? `Google sign-in was denied (${reason}).`
+            : "Google sign-in was cancelled or denied.",
+        );
+      } else if (authStatus === "invalid_state") {
+        setAuthNotice(
+          "Google sign-in state check failed (cookie missing or expired). Reload https://diligence-room.vercel.app and try again.",
+        );
+      } else if (authStatus === "token_error") {
+        setAuthNotice(
+          reason
+            ? `Google token exchange failed (${reason}) — check GOOGLE_CLIENT_SECRET and redirect URI in Vercel.`
+            : "Google token exchange failed — check GOOGLE_CLIENT_SECRET and redirect URI in Vercel.",
+        );
+      } else if (authStatus === "userinfo_error") {
+        setAuthNotice("Could not fetch Google account profile after sign-in. Try again.");
+      } else if (authStatus === "error") {
         setAuthNotice("Google sign-in did not complete. Try again or run the instant replay.");
       }
       params.delete("auth");
+      params.delete("reason");
       const next = params.toString();
       history.replaceState(null, "", next ? `${window.location.pathname}?${next}` : window.location.pathname);
     }
