@@ -174,8 +174,13 @@ a single retrieve plus one decompose LLM call — an augmented path, off the lit
 `DECOMPOSE_MAX_HOPS` (0 — reserved for the iterative read→retrieve→read variant; off),
 `RERANK_ENABLED` (`false` — cross-encoder rerank of the fused pool before MMR, RQ-2b; the
 diagnosed fix for in-pool-but-unranked golds, §9/§23), `RERANKER_PROVIDER` (`fake` keyless /
-`local` sentence-transformers — needs the `rerank` extra), `RERANKER_MODEL`
-(`BAAI/bge-reranker-base` — nearly all of a reranked read's time is this model: about 2.1 s of
+`local` sentence-transformers — needs the `rerank` extra / `cohere`, `jina`, `voyage`, or `http`
+— zero-torch `httpx` `/rerank` client for hosted APIs or self-hosted TEI/vLLM/Infinity/LiteLLM),
+`RERANKER_API_KEY` (required for `cohere`, `jina`, `voyage`; optional for `http`),
+`RERANKER_BASE_URL` (optional URL override; required for `http`), `RERANKER_MODEL`
+(`BAAI/bge-reranker-base` for `local`; hosted providers default to `rerank-v3.5` /
+`jina-reranker-v2-base-multilingual` / `rerank-2` unless overridden — nearly all of a local
+reranked read's time is this model: about 2.1 s of
 2.2 s on an Apple-silicon GPU, more on CPU. **Faster option:**
 `cross-encoder/ms-marco-MiniLM-L6-v2` cuts reranked reads about 5× (median 2.45 s → 0.49 s; about
 0.4 s of model time on CPU where the default needs 2.4 s) for about 1.6 points of recall@10
