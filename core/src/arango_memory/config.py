@@ -77,10 +77,15 @@ class Settings(BaseSettings):
     # Embeddings
     openai_api_key: str | None = None
     embedding_model: str = "text-embedding-3-small"
-    # "openai" (real) or "fake" (deterministic, no key — tests/sim). Default
-    # "fake" so dev/test/CI run keyless; the reference app/prod set "openai".
+    # Optional OpenAI-compatible base URL (Ollama, vLLM, LiteLLM, Azure, OpenRouter, Together).
+    # When set, `OPENAI_API_KEY` becomes optional (local servers typically ignore it).
+    embedding_base_url: str | None = None
+    # "openai" (real, including OpenAI-compatible endpoints via `embedding_base_url`) or "fake"
+    # (deterministic, no key — tests/sim). Default "fake" so dev/test/CI run keyless; the
+    # reference app/prod set "openai".
     embedding_provider: Literal["openai", "fake"] = "fake"
-    # Dimensionality for the fake embedder + the vector index when fake is used.
+    # Dimensionality for the fake embedder and for custom OpenAI-compatible models not listed in
+    # `OpenAIEmbedder._DIMENSIONS` (e.g. Ollama `nomic-embed-text` = 768).
     embedding_dimensions: int = 256
 
     # How long one call to the embedding or language model may go without an answer before it is
