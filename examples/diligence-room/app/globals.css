@@ -470,6 +470,12 @@ body {
 }
 .ev-graph .react-flow {
   background: var(--bg);
+  --xy-minimap-background-color: var(--panel-2);
+  --xy-minimap-mask-background-color: rgba(10, 14, 20, 0.7);
+  --xy-controls-button-background-color: var(--panel);
+  --xy-controls-button-background-color-hover: var(--panel-2);
+  --xy-controls-button-color: var(--fg);
+  --xy-controls-button-border-color: var(--line);
 }
 
 /* ── Evidence node ── */
@@ -559,7 +565,9 @@ body {
   color: var(--fg);
 }
 .react-flow__minimap {
-  background: var(--panel-2);
+  background-color: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
 }
 
 /* ── Contradiction feed (DR-3d) ── */
