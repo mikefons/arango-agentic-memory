@@ -189,6 +189,12 @@ Some features are experimental and off by default:
 All memory logic lives in the core. The TypeScript packages only call its HTTP API. The MCP server
 (11 tools, stdio or Streamable HTTP) and the LangChain and CrewAI adapters run in-process.
 
+Inside ArangoDB, `episodes`, `memories`, and extracted `entities` live together in the same
+`memory_graph` (shown below in the ArangoDB graph viewer after a Due-Diligence Room run: 408
+nodes and 747 edges):
+
+![ArangoDB memory_graph showing episodes, memories, and entities connected by edges](docs/assets/arango-memory-graph.jpg)
+
 ## Benchmarks
 
 - **93.8% on LongMemEval-S** (500 questions, GPT-4o judge; **90.0%** stricter Haiku 5.5 judge;
