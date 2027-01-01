@@ -7,6 +7,7 @@ import json
 import sys
 from collections import Counter
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from arango.exceptions import ArangoError
 from arango_memory.client import ArangoMemoryClient
@@ -15,6 +16,10 @@ from . import __version__
 from .config import HubSettings
 from .errors import ScanError
 from .schema import SCHEMA_VERSION, SchemaError, installed, migrate, uninstall
+
+if TYPE_CHECKING:
+    from .facts import RepositoryFacts
+    from .link import Link, LinkedMap, Ref
 
 
 def _serve(settings: HubSettings) -> int:
@@ -50,8 +55,8 @@ def _uninstall(settings: HubSettings, *, confirmed: bool) -> int:
     return 0
 
 
-def _scan(places: list[str], *, as_json: bool) -> int:
-    """Show the map of some checkouts. Needs no database and stores nothing."""
+def _read(places: list[str]) -> tuple[list[RepositoryFacts], LinkedMap]:
+    """Needs no database and stores nothing."""
     try:
         from .link import link
         from .read.repository import read_repository
@@ -62,7 +67,12 @@ def _scan(places: list[str], *, as_json: bool) -> int:
     for place in places:
         name, equals, path = place.rpartition("=")
         repositories.append(read_repository(Path(path), name=name if equals else None))
-    found = link(repositories)
+    return repositories, link(repositories)
+
+
+def _scan(places: list[str], *, as_json: bool) -> int:
+    """Show the map of some checkouts."""
+    repositories, found = _read(places)
     if as_json:
         facts = [r.model_dump(mode="json", exclude_defaults=True) for r in repositories]
         print(json.dumps({"repositories": facts, "map": found.model_dump(mode="json")}, indent=2))
@@ -73,21 +83,67 @@ def _scan(places: list[str], *, as_json: bool) -> int:
         for component in repository.components:
             names[repository.repository, component.id] = component.name
             print(f"  {component.name} ({component.kind}, {component.path})")
-    for certainty in ("confirmed", "likely", "candidate"):
-        links = [item for item in found.links if item.certainty == certainty]
-        print(f"\n{certainty}: {len(links)}")
+
+    def name(ref: Ref) -> str:
+        return names[ref.repository, ref.component]
+
+    def show(title: str, links: list[Link]) -> None:
+        print(f"\n{title}: {len(links)}")
         for item in links:
-            source = names[item.source.repository, item.source.component]
-            target = names[item.target.repository, item.target.component]
-            first = item.places[0]
-            print(f"  {source} -> {target}  {item.through}  [{item.reason}]")
+            print(
+                f"  {name(item.source)} -> {name(item.target)}  {item.through}"
+                f"  [{item.certainty}: {item.reason}]"
+            )
             more = f" and {item.count - 1} more" if item.count > 1 else ""
-            print(f"    {first.path}:{first.line or 1}{more}")
+            print(f"    {item.places[0].path}:{item.places[0].line or 1}{more}")
+
+    show("package links", [i for i in found.links if i.kind == "depends_on"])
+    print(f"\nservice links stated in .arango-hub.yml: {len(found.stated)}")
+    for stated in found.stated:
+        seen = [
+            i for i in found.links
+            if (i.kind, i.source, i.target) == ("calls", stated.source, stated.target)
+        ]  # fmt: skip
+        only = f", only {len(stated.routes)} routes" if stated.routes else ""
+        calls = f"{sum(i.count for i in seen)} calls seen" if seen else "no call seen"
+        print(f"  {name(stated.source)} -> {name(stated.target)}{only}  [{calls}]")
+    if found.problems:
+        print(f"\nentries in .arango-hub.yml that do not hold: {len(found.problems)}")
+        for problem in found.problems:
+            print(f"  {problem.repository}: {problem.key} {json.dumps(problem.written)}: "
+                  f"{problem.reason}")  # fmt: skip
+            for choice in problem.choices:
+                print(f"    {json.dumps(choice)}")
+    show("calls that nobody stated (suggestions, never used for warnings)",
+         [i for i in found.links if i.suggestion])  # fmt: skip
+    if found.suggested:
+        print(f"{len(found.suggested)} service links to state; `suggest` prints them")
+    if found.silent:
+        print(f"\nstated nothing, so what they call is not known: {len(found.silent)}")
+        print("  " + ", ".join(map(name, found.silent)))
     counts = Counter(item.reason for item in found.unmatched)
     left = ", ".join(f"{n} {reason}" for reason, n in sorted(counts.items()))
     print(f"\ncalls without a link: {left or 0}")
     if found.unowned:
         print(f"calls left out, because their file belongs to no component: {found.unowned}")
+    return 0
+
+
+def _suggest(places: list[str]) -> int:
+    """Print the lines that a team could add. Names come from the checkouts, which are not
+    trusted, so they are printed as JSON strings. Those are valid YAML and hold no escapes."""
+    _, found = _read(places)
+    for repository in dict.fromkeys(s.source.repository for s in found.suggested):
+        print(f"# For .arango-hub.yml in {json.dumps(repository)}. Check each line first.")
+        print("calls:")
+        for item in found.suggested:
+            if item.source.repository != repository:
+                continue
+            place = json.dumps(f"{item.first.path}:{item.first.line or 1}")
+            print(f"  - from: {json.dumps(item.write_from)}")
+            print(f"    to: {json.dumps(item.write_to)}  # {item.calls} calls, first at {place}")
+    if not found.suggested:
+        print("# nothing to suggest; the scanner can miss calls, so this proves nothing")
     return 0
 
 
@@ -100,6 +156,10 @@ def _parser() -> argparse.ArgumentParser:
     scan = commands.add_parser("scan", help="show the map of some checkouts, without storing it")
     scan.add_argument("checkout", nargs="+", help="PATH, or NAME=PATH without a remote")
     scan.add_argument("--json", action="store_true", help="print all facts and links")
+    suggest = commands.add_parser(
+        "suggest", help="print service links to add to .arango-hub.yml, without changing it"
+    )
+    suggest.add_argument("checkout", nargs="+", help="PATH, or NAME=PATH without a remote")
     remove = commands.add_parser("uninstall", help="delete the hub's collections and graph")
     remove.add_argument("--yes", action="store_true", help="delete without asking again")
     return parser
@@ -110,6 +170,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "scan":
             return _scan(args.checkout, as_json=args.json)
+        if args.command == "suggest":
+            return _suggest(args.checkout)
         settings = HubSettings()
         if args.command == "serve":
             return _serve(settings)

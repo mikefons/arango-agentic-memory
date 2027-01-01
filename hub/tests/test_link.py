@@ -256,7 +256,7 @@ def test_an_openapi_file_in_a_client_library_serves_nothing(tmp_path: Path) -> N
         "fetch(`${API}/things`); fetch('https://things.acme.com/things');"
     ))  # fmt: skip
     found = link([sdk, java, web])
-    assert short(found, sdk, java, web) == {("web", "java", "GET /things", "confirmed")}
+    assert short(found, sdk, java, web) == {("web", "java", "GET /things", "likely")}
     assert found.links[0].count == 1  # both calls are on one line
 
 

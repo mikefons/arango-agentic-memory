@@ -144,6 +144,7 @@ def read_repository(
         ],
         rewrites=hub_file.rules(),
         stated_services=hub_file.services,
+        stated_calls=hub_file.stated_calls(),
         skipped=dict(sorted(checkout.skipped.items())),
     )  # fmt: skip
 

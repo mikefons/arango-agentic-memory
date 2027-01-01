@@ -146,6 +146,19 @@ class Component(Fact):
     stated_id: str | None = None
 
 
+class StatedRoute(Fact):
+    method: Method | None = None  # None: every method
+    path: RoutePath
+
+
+class StatedCall(Fact):
+    """A team's own word that a component calls another one. The names are as they were written."""
+
+    source: Name
+    target: Name | None  # None: it calls no other service
+    routes: list[StatedRoute] = []  # empty: any route
+
+
 class RepositoryFacts(Fact):
     facts_version: Literal[1] = FACTS_VERSION
     repository: Name
@@ -156,4 +169,5 @@ class RepositoryFacts(Fact):
     # From `.arango-hub.yml`. They hold for the whole repository.
     rewrites: list[Rewrite] = []
     stated_services: dict[str, str] = {}
+    stated_calls: list[StatedCall] = []
     skipped: dict[str, int] = {}
