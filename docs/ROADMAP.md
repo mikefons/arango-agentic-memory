@@ -67,6 +67,7 @@ Status: ✅ shipped · 🔄 built, merge pending · ✖ closed (won't do). Unmar
 | 33 | GW-4 | LoCoMo graph on/off ✅ — the graph **lowers** top-10 recall 0.729 → 0.703 with the GW-3 defaults; the bridge context lifts look-alikes that share only the speaker's name (DESIGN §23 rev 115). Fixed by GW-5 | S–M | GW-3 |
 | 34 | GW-5 | Bridge-entity limit ✅ — graph slots and the bridge reading only through entities with ≤ 5 mentions (`GRAPH_BRIDGE_MAX_MENTIONS`); LoCoMo top-10 recall 0.703 → 0.730 (graph off 0.730), 2Wiki held out keeps 0.853, LongMemEval unchanged (DESIGN §23 rev 117) | S | GW-4 |
 | 35 | DM-1 | Merging duplicate entities: six open problems to find better solutions for — not scheduled | M | — |
+| 36 | CG | Project hub, an **optional add-on**: maps dependencies across repositories and coordinates the people and agents working on them. A separate package; the core's goal does not change, and any core change is proposed and approved first. Sub-PRD with its own `CG-*` packages in [CODE_GRAPH.md](CODE_GRAPH.md) — phase 0 approved, the rest proposed | L | — |
 
 Recommended sequence: **MA-1 → MA-2 → MA-3 → MA-4 → MA-5 → MA-6**, with MA-7/MA-8
 schedulable any time (no dependencies on the others). MA-1…MA-8 are **shipped**. **RQ-1**

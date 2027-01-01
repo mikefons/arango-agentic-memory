@@ -13,6 +13,7 @@ Start here. Pick the doc for what you're doing — they link rather than duplica
 | Understand the architecture + design decisions | [DESIGN.md](DESIGN.md) |
 | See what's planned (multi-agent handoff work packages) | [ROADMAP.md](ROADMAP.md) |
 | The Due-Diligence Room — the multi-agent business demo | [DILIGENCE.md](DILIGENCE.md) |
+| Code graph and project hub, an optional add-on for multi-repository, multi-agent work — sub-PRD (phase 0 approved, the rest proposed) | [CODE_GRAPH.md](CODE_GRAPH.md) |
 | See what changed | [CHANGELOG.md](../CHANGELOG.md) · build history: [HISTORY.md](HISTORY.md) |
 | Contribute (setup, `make ci`, PR flow) | [CONTRIBUTING.md](../CONTRIBUTING.md) |
 | Export metrics/traces | [deploy/observability/](../deploy/observability/README.md) |
