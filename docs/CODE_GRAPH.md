@@ -1,8 +1,9 @@
 # Code graph and project hub: sub-PRD and implementation plan
 
 **Status:** phase 0 (prove the map) was approved and built on 2027-01-01. [Gate 0](#gates) was **not
-passed**: package links are good enough, route links are not. Later phases and all core changes are still
-proposals. First written 2026-12-30 against `main` at 792e6dc (0.13.0);
+passed**: package links are good enough, route links are not. A
+[change to the map and to Gate 0](#proposed-change-teams-state-service-links) awaits approval. Later phases and all
+core changes are still proposals. First written 2026-12-30 against `main` at 792e6dc (0.13.0);
 rewritten 2026-12-31 around coordination across projects.
 **Work package prefix:** `CG-*`. Companion to [ROADMAP.md](ROADMAP.md) and [DESIGN.md](DESIGN.md).
 
@@ -1312,6 +1313,103 @@ is built. Details and limits: [hub/eval](../hub/eval/README.md).
 
 Gate 1 is the important one. A hub nobody trusts, or that warns too often, is worse than none.
 
+### Proposed change: teams state service links
+
+**Status: proposed 2027-01-01, not approved, nothing built.** The maintainer chose the direction. This section is the
+whole change; if it is approved, sections 5, 9, 11, 12, 17 and 20 and the two tables above are updated to match.
+
+**Be clear about what this does.** It changes a gate after failing it. The reason is not that 80% was too strict. It
+is that the hub should not depend on guessing something the team already knows. The old result stays on record, and
+the new gate does not claim that the scanner finds calls.
+
+**Why it is practical.** The 234 calls mapped by hand on the five systems come from only **22 pairs** of caller and
+service, 3 to 6 per system. The maps are samples, so a real system may have a few more.
+
+#### What a team writes
+
+One new key in the caller's `.arango-hub.yml`:
+
+```yaml
+calls:
+  - from: "frontend"              # a component of this repository; left out = the root folder
+    to: "flagsmith/api"           # named as in `services` and `rewrites`
+  - from: "worker"
+    to: "acme/billing"
+    routes: ["POST /invoices"]    # optional: only these
+  - from: "docs"
+    to: []                        # an empty list: calls no other service
+```
+
+- A repository states only what **it** calls. It cannot state that somebody else calls it.
+- **Nothing stated means unknown**, never "calls nothing". Answers say which components have stated nothing.
+- A name that fits no component, or several, is reported and makes no link. It is never guessed.
+- A target the reader may not see is shown as "one link not visible to you", without its name.
+- In a public repository this file is public. The guide says not to name private services in it.
+
+#### What each kind of link may do
+
+| Link | Certainty | Warns people | Counted in "what does this affect" |
+|---|---|---|---|
+| Package link from a manifest | Confirmed or likely, as now | Yes | Yes |
+| Service link stated in the file, or confirmed by a person | Confirmed | Yes | Yes |
+| Call found by the scanner, **between two components whose link is stated** | Evidence for that link | Adds the file and line to the warning | Yes |
+| Call found by the scanner, link **not** stated | Suggestion, whatever its certainty is today | **No** | Apart, under "suggested" |
+
+- When a route changes in a way that can break callers, every component that states a link to that service is told
+  once. The notice says whether a call to that route was seen: "web calls this service; a call to this route was
+  seen at src/api.ts:42", or "no call to this route was seen, which does not prove there is none".
+- If `routes` is given, only changes to those routes are sent. This is the team's choice, because a forgotten route
+  then stays silent.
+- An API description no longer makes a link confirmed. That rule gave the only confirmed route link of the
+  evaluation, and it was wrong.
+
+#### Help with writing it
+
+- `arango-memory-hub suggest .` prints the lines it would add, each with the calls that support it. It never edits
+  the file. Agents can run it and propose the lines in a pull request.
+- `scan` reports stated links whose target is gone, and suggestions that are not stated yet. That is how an old
+  file is noticed. The scanner can miss calls, so "no call was seen" never marks a stated link as wrong.
+
+#### Gate 0, as proposed
+
+| Measure | Target | Today |
+|---|---|---|
+| Package links: found, and correct | at least 95%, and 98%, per system | Met on all five |
+| Stated links that are valid and appear on the map | all | Not built |
+| Wrong, ambiguous or missing names that are reported and make no link | all, tested with planted mistakes | Not built |
+| Warnings that rest only on a suggestion | 0 | Not built |
+| Suggested links between components that are correct | at least 90% over the five systems together; one system has too few to judge alone | Not measured by component |
+| Service links the scanner would have suggested | reported, **no target** | Not measured |
+
+This gate mostly proves that stated links are handled properly. It **cannot** prove that teams state them fully and
+keep them right. So Gate 1 gets two more conditions, measured in the pilot:
+
+- at least 90% of the real service links are stated, checked with the owners of each component;
+- after the pilot, at most 1 in 20 stated links is out of date.
+
+If either fails, service links stay out of warnings and the hub works with package links only.
+
+#### What it costs, and what it gives up
+
+- Each team keeps a short file, and a forgotten line is a missed warning. The scanner only softens this.
+- Warnings about a changed route can reach a caller that does not use it. "Needless warnings, at most 1 in 5" stays
+  a Gate 1 target and now matters more.
+- Scanner work stops here. RTK Query, project helpers and other call styles would only improve suggestions, so each
+  waits for a real user who needs it.
+
+#### Work package
+
+**CG-0f. Stated service links** (M, after CG-0e)
+- *Build:* the `calls` key and its checks; stated links in the linker; the rules in the table above; `suggest`;
+  reports of stale names and unstated links; the guide.
+- *Done when:* the proposed Gate 0 table is measured on the five pinned systems, with their stated links written
+  from the hand-made maps; older files without `calls` read as before; the order of repositories changes nothing.
+
+No change to `core/`. Phase 1 still needs its own approval after Gate 0.
+
+**To approve:** the `calls` key, suggestions that never warn, the new Gate 0 and Gate 1 conditions, and building
+CG-0f. They can be answered separately.
+
 ---
 
 ## 20. Work packages
@@ -1706,6 +1804,7 @@ the maintainer approves it.
 |---|---|---|---|
 | D10 | Each of the four [proposed core changes](#25-proposed-core-changes-in-detail) | Decide one by one | See each proposal |
 | D11 | Budget for the coordination test (paid model calls) | One situation first, then approve a fixed spending limit | CG-1l |
+| D14 | [Teams state service links](#proposed-change-teams-state-service-links), with the new Gate 0 and CG-0f | Approve all four parts | Any further hub work |
 | D12 | Who runs the GitHub App | Each organization runs its own. A shared hosted service is a separate decision | CG-2a |
 
 ---
