@@ -1,0 +1,61 @@
+group	place	from	to	route
+dify-web	dify:web/app/components/app-sidebar/app-detail-section.tsx:126	dify:web	dify:api	GET /console/api/features
+dify-web	dify:web/app/components/app/configuration/hooks/configuration-lifecycle/use-configuration-app-context.ts:20	dify:web	dify:api	POST /console/api/apps/{}/model-config
+dify-web	dify:web/app/components/app/deploy/shared/deployment-configuration/use-provider-icon.ts:58	dify:web	dify:api	GET /console/api/rag/pipelines/datasource-plugins
+dify-web	dify:web/app/components/app/log/chatflow-agent-log.tsx:53	dify:web	dify:api	GET /console/api/apps/{}/workflow-app-logs/{}/agent-call-node-executions
+dify-web	dify:web/app/components/apps/app-list-catalog.tsx:127	dify:web	dify:api	DELETE /console/api/apps/{}
+dify-web	dify:web/app/components/evaluation/queries.ts:196	dify:web	dify:api	GET /console/api/datasets/{}/evaluation/logs
+dify-web	dify:web/app/components/explore/installed-app/index.tsx:99	dify:web	dify:api	GET /console/api/installed-apps/{}/parameters
+dify-web	dify:web/app/components/header/account-setting/api-based-extension-page/dialog-content.tsx:51	dify:web	dify:api	POST /console/api/api-based-extension/{}
+dify-web	dify:web/app/components/tools/mcp/index.tsx:69	dify:web	dify:api	PUT /console/api/workspaces/current/tool-provider/mcp
+dify-web	dify:web/app/components/workflow/hooks/use-node-plugin-installation.ts:170	dify:web	-	not a call
+dify-web	dify:web/app/components/workflow/panel/version-history-panel/use-version-mutations.ts:34	dify:web	dify:api	DELETE /console/api/apps/{}/workflows/{}
+dify-web	dify:web/app/components/workflow/run/external-trace-row.tsx:48	dify:web	dify:api	GET /console/api/agent/{}/trace-runs/{}
+dify-web	dify:web/app/components/workflow/update-dsl-modal.tsx:154	dify:web	dify:api	POST /console/api/apps/imports
+dify-web	dify:web/features/agent-v2/agent-editor/configuration/tools/index.tsx:687	dify:web	dify:api	GET /console/api/workspaces/current/tools/builtin
+dify-web	dify:web/features/agent-v2/external-agent/overview/connection.tsx:41	dify:web	dify:api	GET /console/api/external-agents/capabilities
+dify-web	dify:web/features/file-scan/provider-types.ts:50	dify:web	dify:api	GET /console/api/features
+dify-web	dify:web/features/new-rag/documents/detail/tasks/drawer.tsx:105	dify:web	-	not a call
+dify-web	dify:web/features/new-rag/retrieval/quality-workflow.tsx:118	dify:web	dify:api	POST /console/api/knowledge-fs/spaces/{}/quality/bad-cases
+dify-web	dify:web/features/new-rag/sources/create/website-crawl-preview.tsx:300	dify:web	dify:api	GET /console/api/knowledge-fs/spaces/{}/sources
+dify-web	dify:web/features/new-rag/sources/create/website-crawl-preview.tsx:408	dify:web	dify:api	POST /console/api/knowledge-fs/spaces/{}/sources
+dify-web	dify:web/features/new-rag/sources/state.ts:113	dify:web	dify:api	GET /console/api/knowledge-fs/spaces/{}/sources
+dify-web	dify:web/features/skills/detail/versions/panel.tsx:320	dify:web	dify:api	DELETE /console/api/workspaces/current/skills/{}/versions/{}
+dify-web	dify:web/features/tag-management/tag-selector.tsx:111	dify:web	dify:api	POST /console/api/tags
+dify-web	dify:web/service/console/policies/agents.ts:294	dify:web	-	not a call
+dify-web	dify:web/service/console/policies/apps.ts:373	dify:web	-	not a call
+dify-web	dify:web/service/console/policies/datasets.ts:365	dify:web	-	not a call
+dify-web	dify:web/service/console/policies/evaluation.ts:36	dify:web	-	not a call
+dify-web	dify:web/service/console/policies/snippets.ts:55	dify:web	-	not a call
+dify-web	dify:web/service/log.ts:50	dify:web	dify:api	GET /console/api/snippets/{}/workflow-runs/{}/node-executions
+dify-web	dify:web/service/workflow-queries.ts:190	dify:web	dify:api	GET /console/api/snippets/{}/workflows/draft/nodes/{}/last-run
+dify-clients	dify:sdks/nodejs-client/src/client/chat.ts:170	dify:sdks/nodejs-client	dify:api	GET /v1/messages
+dify-clients	dify:sdks/nodejs-client/src/client/chat.ts:346	dify:sdks/nodejs-client	dify:api	PUT /v1/apps/annotations/{}
+dify-clients	dify:sdks/nodejs-client/src/client/completion.ts:97	dify:sdks/nodejs-client	dify:api	POST /v1/workflows/run
+dify-clients	dify:sdks/nodejs-client/src/client/knowledge-base.ts:95	dify:sdks/nodejs-client	dify:api	GET /v1/datasets/{}
+dify-clients	dify:sdks/nodejs-client/src/client/knowledge-base.ts:508	dify:sdks/nodejs-client	dify:api	GET /v1/datasets/{}/metadata
+dify-clients	dify:sdks/nodejs-client/src/client/knowledge-base.ts:536	dify:sdks/nodejs-client	dify:api	PATCH /v1/datasets/{}/metadata/{}
+dify-clients	dify:sdks/nodejs-client/src/client/knowledge-base.ts:557	dify:sdks/nodejs-client	dify:api	GET /v1/datasets/{}/metadata/built-in
+dify-clients	dify:sdks/nodejs-client/src/client/knowledge-base.ts:569	dify:sdks/nodejs-client	dify:api	POST /v1/datasets/{}/metadata/built-in/{}
+dify-clients	dify:sdks/nodejs-client/src/client/workflow.ts:51	dify:sdks/nodejs-client	dify:api	POST /v1/workflows/run
+dify-clients	dify:sdks/nodejs-client/src/client/workflow.ts:71	dify:sdks/nodejs-client	dify:api	POST /v1/workflows/{}/run
+dify-agent	dify:dify-agent/src/dify_agent/layers/agent_call_child.py:264	dify:dify-agent	dify:api	POST /inner/api/agent-call/child-runtime
+dify-agent	dify:dify-agent/src/dify_agent/layers/dify_core_tools/client.py:157	dify:dify-agent	dify:api	POST /inner/api/agent/tools/invoke
+dify-agent	dify:dify-agent/src/dify_agent/layers/knowledge/client.py:140	dify:dify-agent	dify:api	POST /inner/api/knowledge/retrieve
+dify-agent	dify:dify-agent/src/dify_agent/runtime_backend/enterprise.py:95	dify:dify-agent	-	external
+dify-agent	dify:dify-agent/src/dify_agent/server/e2b_usage_client.py:49	dify:dify-agent	dify:api	GET /inner/api/agent/sandbox-usage/state
+dify-agent	dify:dify-agent/src/dify_agent/server/e2b_usage_client.py:97	dify:dify-agent	dify:api	POST /inner/api/agent/sandbox-usage/events
+dify-agent	dify:dify-agent/src/shellctl/client/sdk.py:212	dify:dify-agent	dify:dify-agent-runtime	POST /v1/jobs/{}/wait
+dify-agent	dify:dify-agent/src/shellctl/client/sdk.py:228	dify:dify-agent	dify:dify-agent-runtime	GET /v1/jobs/{}
+dify-agent	dify:dify-agent/src/shellctl/client/sdk.py:245	dify:dify-agent	dify:dify-agent-runtime	GET /v1/jobs
+dify-agent	dify:dify-agent/src/shellctl/client/sdk.py:263	dify:dify-agent	dify:dify-agent-runtime	POST /v1/jobs/{}/input
+dify-api	dify:api/core/human_input_v2/im_integration/adapters/dingtalk.py:695	dify:api	-	external
+dify-api	dify:api/core/rag/extractor/notion_extractor.py:290	dify:api	-	external
+dify-api	dify:api/providers/vdb/vdb-lindorm/src/dify_vdb_lindorm/lindorm_vector.py:359	dify:api/providers/vdb/vdb-lindorm	-	not a call
+dify-api	dify:api/providers/vdb/vdb-opensearch/src/dify_vdb_opensearch/opensearch_vector.py:278	dify:api/providers/vdb/vdb-opensearch	-	not a call
+dify-api	dify:api/providers/vdb/vdb-tidb-on-qdrant/src/dify_vdb_tidb_on_qdrant/tidb_on_qdrant_vector.py:557	dify:api/providers/vdb/vdb-tidb-on-qdrant	-	external
+dify-api	dify:api/providers/vdb/vdb-tidb-on-qdrant/src/dify_vdb_tidb_on_qdrant/tidb_service.py:44	dify:api/providers/vdb/vdb-tidb-on-qdrant	-	external
+dify-api	dify:api/services/billing_client/transport.py:136	dify:api	-	external
+dify-api	dify:api/services/data_source/website_crawl/gateways/jina_reader.py:77	dify:api	-	external
+dify-api	dify:api/services/human_input_v2/resend_channel.py:117	dify:api	-	external
+dify-api	dify:api/services/snippet_dsl_service.py:285	dify:api	-	not a call

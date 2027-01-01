@@ -43,6 +43,16 @@ GROUPS: dict[str, tuple[str, list[str], tuple[str, ...], str, int]] = {
                   rf"(requests|session)\.{_VERB}|self\._(get|post|request)\("
                   r"|ssrf_safe_(get|post)\(", 20),
     "ls-ml": ("label-studio-ml-backend", ["label_studio_ml"], _PY, rf"requests\.{_VERB}", 5),
+    # Dify mostly calls through typed contracts: `consoleQuery.apps.byAppId.get.queryOptions()`.
+    "dify-web": ("dify", ["web"], _TS,
+                 r"\b\w+(Query|Client)(\.\w+)+\.(get|post|put|patch|delete)\b|\bfetch\("
+                 r"|(?<![.\w])(get|post|put|patch|del|upload|sse\w+|\w+(Public|Marketplace))"
+                 r"(<.*>)?\(\s*[`'\"/]", 30),
+    "dify-clients": ("dify", ["cli", "sdks/nodejs-client"], _TS,
+                     r"\bfetch\(|\.(request|requestRaw|requestStream|requestBinaryStream)(<.*>)?\(",
+                     10),
+    "dify-agent": ("dify", ["dify-agent/src"], _PY, rf"client\.({_VERB}|stream\()", 10),
+    "dify-api": ("dify", ["api"], _PY, rf"(client|requests|httpx|ssrf_proxy)\.{_VERB}", 10),
 }  # fmt: skip
 
 
