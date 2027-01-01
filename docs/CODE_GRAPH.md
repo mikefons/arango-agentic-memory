@@ -1299,9 +1299,16 @@ backend, and then on Dify, which was kept aside as a fair check. Package links m
 Route links were correct when made (118 of 120 judged on the first three), but too few were found: 84%, 98%
 and **67%**, and **none** of 42 on Dify. The reader did not know Flask-RESTX servers, typed API contracts, Go servers
 or calls through a table of endpoints. The first three were added in a second round. Dify then scored 42 of 42, but
-it no longer counts as a fair check, and Label Studio is still at 67%. So the gate stays closed until a system that
-nobody has scanned passes. No coordination is built yet. Details and limits:
-[hub/eval](../hub/eval/README.md).
+it no longer counts as a fair check, and Label Studio is still at 67%.
+
+Flagsmith, seven repositories mapped by hand before their first scan, was the second fair check. **Packages: 9 of 9.
+Routes: 0 of 46.** All 46 routes were read on the server's side, but the calls were not: 29 use RTK Query, 10 go
+through the project's own helper, 2 keep the address on an object, and 5 were read but not linked to the right
+service, because an API description counted as a server. The one confirmed route link named the wrong component.
+
+So package links can be relied on. Links from calls to routes cannot, on a system the scanner has not been
+improved on: both fair checks scored zero. The gate stays closed and no coordination
+is built. Details and limits: [hub/eval](../hub/eval/README.md).
 
 Gate 1 is the important one. A hub nobody trusts, or that warns too often, is worse than none.
 
