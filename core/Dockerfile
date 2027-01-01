@@ -5,7 +5,7 @@
 # index still pins exact content — Docker just resolves the right platform from it.
 # 3.14 (not the library's 3.11 floor) because it's the oldest line with no fixable High
 # advisories against the CPython interpreter itself (IMG-1); the wheel still supports >=3.11.
-FROM python:3.14.11-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
+FROM python:3.14.11-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 
 # Debian security updates newer than the pinned base (e.g. OpenSSL), and drop the base
 # image's system pip: the app runs from the uv venv and never uses it.
