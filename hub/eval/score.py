@@ -56,8 +56,7 @@ def share(good: int, every: int) -> str:
     return f"{good}/{every} = {good / every:.1%}" if every else "0/0"
 
 
-def score(system: str, checkouts: Path) -> dict[str, Any]:
-    repositories = read(system, checkouts)
+def score(system: str, repositories: list[RepositoryFacts]) -> dict[str, Any]:
     found = link(repositories)
     pinned = json.loads((HERE / "systems.json").read_text())[system]
     short = {r.repository: name for r, name in zip(repositories, pinned, strict=True)}
@@ -149,7 +148,7 @@ def main() -> None:
     parser.add_argument("checkouts", type=Path)
     parser.add_argument("--json", type=Path, help="also write everything to this file")
     args = parser.parse_args()
-    result = score(args.system, args.checkouts)
+    result = score(args.system, read(args.system, args.checkouts))
     if args.json:
         args.json.write_text(json.dumps(result, indent=2) + "\n")
     for name, value in result.items():

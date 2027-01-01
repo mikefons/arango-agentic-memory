@@ -1,0 +1,3 @@
+calls:
+  - from: "."
+    to: "label-studio/."
