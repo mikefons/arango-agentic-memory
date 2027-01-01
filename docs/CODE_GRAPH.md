@@ -1,6 +1,7 @@
 # Code graph and project hub: sub-PRD and implementation plan
 
-**Status:** phase 0 (prove the map) approved on 2027-01-01. Later phases and all core changes are still
+**Status:** phase 0 (prove the map) was approved and built on 2027-01-01. [Gate 0](#gates) was **not
+passed**: package links are good enough, route links are not. Later phases and all core changes are still
 proposals. First written 2026-12-30 against `main` at 792e6dc (0.13.0);
 rewritten 2026-12-31 around coordination across projects.
 **Work package prefix:** `CG-*`. Companion to [ROADMAP.md](ROADMAP.md) and [DESIGN.md](DESIGN.md).
@@ -1292,6 +1293,13 @@ evidence behind them.
 | **0: Is the map right?** | CG-0e | Every link target is met for packages and for routes separately, on each of the three systems | Improve matching, or ask people to confirm more. Do not build coordination on a wrong map |
 | **1: Does it help people and agents work together?** | CG-1l | In E2, broken dependents and duplicate work together fall by at least half against the better of the other two setups, warnings and silence meet their targets, and the pilot group wants to keep it | Stop. Keep the map as a stand-alone tool, or remove the hub. The core is unaffected |
 | **2: Is it safe to host?** | CG-2a | Independent security review passed; no permission leak in tests; erasure verified; privacy guide written | Local and single-team use only |
+
+**Gate 0 was not passed (2027-01-01).** Measured on Plane, Polar, and Label Studio with its SDK and ML
+backend, and then on Dify, which was kept aside as a fair check. Package links met every target on all four.
+Route links were correct when made (118 of 120 judged on the first three), but too few were found: 84%, 98%
+and **67%**, and **none** of 42 on Dify. The reader does not know Flask-RESTX servers, typed API contracts, Go servers
+or calls through a table of endpoints. So no coordination is built yet. Details and limits:
+[hub/eval](../hub/eval/README.md).
 
 Gate 1 is the important one. A hub nobody trusts, or that warns too often, is worse than none.
 

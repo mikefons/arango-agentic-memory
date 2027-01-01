@@ -1,0 +1,329 @@
+{
+  "system": "dify",
+  "unowned": 0,
+  "packages found": "71/71 = 100.0%",
+  "packages missed": [],
+  "packages confirmed correct": "53/53 = 100.0%",
+  "packages confirmed wrong": [],
+  "packages likely correct": "18/18 = 100.0%",
+  "packages likely wrong": [],
+  "packages candidate correct": "0/0",
+  "packages candidate wrong": [],
+  "routes found": "0/42 = 0.0%",
+  "routes found by group": {
+    "dify-web": {
+      "call not seen": 23
+    },
+    "dify-clients": {
+      "call seen, no link": 10
+    },
+    "dify-agent": {
+      "call seen, no link": 9
+    }
+  },
+  "routes missed": [
+    [
+      "dify:web/app/components/app-sidebar/app-detail-section.tsx:126",
+      "GET /console/api/features",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/app/components/app/configuration/hooks/configuration-lifecycle/use-configuration-app-context.ts:20",
+      "POST /console/api/apps/{}/model-config",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/app/components/app/deploy/shared/deployment-configuration/use-provider-icon.ts:58",
+      "GET /console/api/rag/pipelines/datasource-plugins",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/app/components/app/log/chatflow-agent-log.tsx:53",
+      "GET /console/api/apps/{}/workflow-app-logs/{}/agent-call-node-executions",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/app/components/apps/app-list-catalog.tsx:127",
+      "DELETE /console/api/apps/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/app/components/evaluation/queries.ts:196",
+      "GET /console/api/datasets/{}/evaluation/logs",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/app/components/explore/installed-app/index.tsx:99",
+      "GET /console/api/installed-apps/{}/parameters",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/app/components/header/account-setting/api-based-extension-page/dialog-content.tsx:51",
+      "POST /console/api/api-based-extension/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/app/components/tools/mcp/index.tsx:69",
+      "PUT /console/api/workspaces/current/tool-provider/mcp",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/app/components/workflow/panel/version-history-panel/use-version-mutations.ts:34",
+      "DELETE /console/api/apps/{}/workflows/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/app/components/workflow/run/external-trace-row.tsx:48",
+      "GET /console/api/agent/{}/trace-runs/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/app/components/workflow/update-dsl-modal.tsx:154",
+      "POST /console/api/apps/imports",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/features/agent-v2/agent-editor/configuration/tools/index.tsx:687",
+      "GET /console/api/workspaces/current/tools/builtin",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/features/agent-v2/external-agent/overview/connection.tsx:41",
+      "GET /console/api/external-agents/capabilities",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/features/file-scan/provider-types.ts:50",
+      "GET /console/api/features",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/features/new-rag/retrieval/quality-workflow.tsx:118",
+      "POST /console/api/knowledge-fs/spaces/{}/quality/bad-cases",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/features/new-rag/sources/create/website-crawl-preview.tsx:300",
+      "GET /console/api/knowledge-fs/spaces/{}/sources",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/features/new-rag/sources/create/website-crawl-preview.tsx:408",
+      "POST /console/api/knowledge-fs/spaces/{}/sources",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/features/new-rag/sources/state.ts:113",
+      "GET /console/api/knowledge-fs/spaces/{}/sources",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/features/skills/detail/versions/panel.tsx:320",
+      "DELETE /console/api/workspaces/current/skills/{}/versions/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/features/tag-management/tag-selector.tsx:111",
+      "POST /console/api/tags",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/service/log.ts:50",
+      "GET /console/api/snippets/{}/workflow-runs/{}/node-executions",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:web/service/workflow-queries.ts:190",
+      "GET /console/api/snippets/{}/workflows/draft/nodes/{}/last-run",
+      "call not seen",
+      []
+    ],
+    [
+      "dify:sdks/nodejs-client/src/client/chat.ts:170",
+      "GET /v1/messages",
+      "call seen, no link",
+      [
+        "('GET', '/v1/messages')"
+      ]
+    ],
+    [
+      "dify:sdks/nodejs-client/src/client/chat.ts:346",
+      "PUT /v1/apps/annotations/{}",
+      "call seen, no link",
+      [
+        "('PUT', '/v1/apps/annotations/{}')"
+      ]
+    ],
+    [
+      "dify:sdks/nodejs-client/src/client/completion.ts:97",
+      "POST /v1/workflows/run",
+      "call seen, no link",
+      [
+        "('POST', '/v1/workflows/run')"
+      ]
+    ],
+    [
+      "dify:sdks/nodejs-client/src/client/knowledge-base.ts:95",
+      "GET /v1/datasets/{}",
+      "call seen, no link",
+      [
+        "('GET', '/v1/datasets/{}')"
+      ]
+    ],
+    [
+      "dify:sdks/nodejs-client/src/client/knowledge-base.ts:508",
+      "GET /v1/datasets/{}/metadata",
+      "call seen, no link",
+      [
+        "('GET', '/v1/datasets/{}/metadata')"
+      ]
+    ],
+    [
+      "dify:sdks/nodejs-client/src/client/knowledge-base.ts:536",
+      "PATCH /v1/datasets/{}/metadata/{}",
+      "call seen, no link",
+      [
+        "('PATCH', '/v1/datasets/{}/metadata/{}')"
+      ]
+    ],
+    [
+      "dify:sdks/nodejs-client/src/client/knowledge-base.ts:557",
+      "GET /v1/datasets/{}/metadata/built-in",
+      "call seen, no link",
+      [
+        "('GET', '/v1/datasets/{}/metadata/built-in')"
+      ]
+    ],
+    [
+      "dify:sdks/nodejs-client/src/client/knowledge-base.ts:569",
+      "POST /v1/datasets/{}/metadata/built-in/{}",
+      "call seen, no link",
+      [
+        "('POST', '/v1/datasets/{}/metadata/built-in/{}')"
+      ]
+    ],
+    [
+      "dify:sdks/nodejs-client/src/client/workflow.ts:51",
+      "POST /v1/workflows/run",
+      "call seen, no link",
+      [
+        "('POST', '/v1/workflows/run')"
+      ]
+    ],
+    [
+      "dify:sdks/nodejs-client/src/client/workflow.ts:71",
+      "POST /v1/workflows/{}/run",
+      "call seen, no link",
+      [
+        "('POST', '/v1/workflows/{}/run')"
+      ]
+    ],
+    [
+      "dify:dify-agent/src/dify_agent/layers/agent_call_child.py:264",
+      "POST /inner/api/agent-call/child-runtime",
+      "call seen, no link",
+      [
+        "('POST', '/inner/api/agent-call/child-runtime')"
+      ]
+    ],
+    [
+      "dify:dify-agent/src/dify_agent/layers/dify_core_tools/client.py:157",
+      "POST /inner/api/agent/tools/invoke",
+      "call seen, no link",
+      [
+        "('POST', '/inner/api/agent/tools/invoke')"
+      ]
+    ],
+    [
+      "dify:dify-agent/src/dify_agent/layers/knowledge/client.py:140",
+      "POST /inner/api/knowledge/retrieve",
+      "call seen, no link",
+      [
+        "('POST', '/inner/api/knowledge/retrieve')"
+      ]
+    ],
+    [
+      "dify:dify-agent/src/dify_agent/server/e2b_usage_client.py:49",
+      "GET /inner/api/agent/sandbox-usage/state",
+      "call seen, no link",
+      [
+        "('GET', '/inner/api/agent/sandbox-usage/state')"
+      ]
+    ],
+    [
+      "dify:dify-agent/src/dify_agent/server/e2b_usage_client.py:97",
+      "POST /inner/api/agent/sandbox-usage/events",
+      "call seen, no link",
+      [
+        "('POST', '/inner/api/agent/sandbox-usage/events')"
+      ]
+    ],
+    [
+      "dify:dify-agent/src/shellctl/client/sdk.py:212",
+      "POST /v1/jobs/{}/wait",
+      "call seen, no link",
+      [
+        "('POST', '/v1/jobs/{}/wait')"
+      ]
+    ],
+    [
+      "dify:dify-agent/src/shellctl/client/sdk.py:228",
+      "GET /v1/jobs/{}",
+      "call seen, no link",
+      [
+        "('GET', '/v1/jobs/{}')"
+      ]
+    ],
+    [
+      "dify:dify-agent/src/shellctl/client/sdk.py:245",
+      "GET /v1/jobs",
+      "call seen, no link",
+      [
+        "('GET', '/v1/jobs')"
+      ]
+    ],
+    [
+      "dify:dify-agent/src/shellctl/client/sdk.py:263",
+      "POST /v1/jobs/{}/input",
+      "call seen, no link",
+      [
+        "('POST', '/v1/jobs/{}/input')"
+      ]
+    ]
+  ],
+  "linked, but the map has no link": [],
+  "routes confirmed": 0,
+  "routes confirmed correct": "0/0",
+  "routes confirmed to judge": [],
+  "routes likely": 2,
+  "routes likely correct": "2/2 = 100.0%",
+  "routes likely to judge": [],
+  "routes candidate": 3,
+  "calls without a link": {
+    "not found": 85,
+    "external": 106,
+    "run time": 165
+  }
+}

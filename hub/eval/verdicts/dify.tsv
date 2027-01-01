@@ -1,0 +1,3 @@
+from	to	route	correct	place	why
+dify:web	dify:api	GET /openapi/v1/oauth/device/approval-context	yes	web/service/device-flow.ts:128	
+dify:web	dify:api	POST /openapi/v1/oauth/device/approve-external	yes	web/service/device-flow.ts:138	
