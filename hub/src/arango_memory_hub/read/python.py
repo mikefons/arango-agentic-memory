@@ -25,6 +25,7 @@ from .syntax import (
     Obj,
     Param,
     Seq,
+    Spread,
 )
 
 
@@ -213,9 +214,11 @@ class _Reader:
                 if node.child_by_field_name("type"):
                     owner.types[name] = _type_names(node)
         elif target.type in ("pattern_list", "tuple_pattern"):
-            for child in target.named_children:
+            whole = any(c.type == "list_splat_pattern" for c in target.named_children)
+            for n, child in enumerate(target.named_children):
                 if child.type == "identifier":
-                    self._bind(scope, text(child), None)
+                    part = None if whole or value is None else Item(value, Lit(str(n)))
+                    self._bind(scope, text(child), part)
 
     def _extend(self, node: Node, scope: str) -> None:
         """`x += y`, for text and for lists."""
@@ -278,7 +281,12 @@ class _Reader:
             yes, _, no = node.named_children
             return Either([self.expr(yes, scope, depth), self.expr(no, scope, depth)])
         if kind in ("list", "tuple", "set"):
-            return Seq([self.expr(c, scope, depth) for c in node.named_children])
+            return Seq([
+                Spread(self.expr(c.named_children[0], scope, depth))
+                if c.type == "list_splat" and c.named_children
+                else self.expr(c, scope, depth)
+                for c in node.named_children if c.type != "comment"
+            ])  # fmt: skip
         if kind == "dictionary":
             fields: list[tuple[str, Expr | None]] = []
             spread = []

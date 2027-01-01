@@ -22,7 +22,9 @@ from .evaluate import (
     Text,
     Texts,
     Value,
+    argument,
     function_key,
+    passed_on,
 )
 from .paths import METHODS, normal
 from .syntax import Attr, Call, Expr, Lit, Name, Obj
@@ -225,6 +227,11 @@ class CallFinder:
                 return self._by_verb(verb, call, receiver, context, f"{receiver.by}.{verb}")
             if self._is_client_type(receiver):
                 return self._by_verb(verb, call, None, context, f"client.{verb}")
+            if (
+                verb in METHODS and context.module.language == "typescript"
+                and self._is_path(first, context)
+            ):  # `api.GET("/users")`, as openapi-fetch writes it, whatever the client is called
+                return self._by_verb(verb, call, None, context, f"client.{verb}")
             if self._seems_client(call.func.of, receiver) and (
                 self._is_path(first, context)
                 or (_path_first(call) and self._is_relative(first, context))
@@ -252,7 +259,7 @@ class CallFinder:
     ) -> tuple[MethodValue, Expr | None, Made | None, str] | None:
         args, named = call.args, call.named
         if verb in _VERBS:
-            first = args[0] if args else named.get("url")
+            first = passed_on(call, "url", 0)
             record = self._project.value(first, context) if isinstance(first, Obj) else None
             if isinstance(record, Record):
                 return self._described(record, made, via, _VERBS[verb])
@@ -265,7 +272,7 @@ class CallFinder:
             if _path_first(call):
                 return self._method(named["method"], context), args[0], made, via
             method = args[0] if args else named.get("method")
-            url = args[1] if len(args) > 1 else named.get("url")
+            url = passed_on(call, "url", 1)
             return self._method(method, context), url, made, via
         return None
 
@@ -328,11 +335,7 @@ class CallFinder:
         if isinstance(value, External):  # a declared field: `private http: HttpClient`
             return "." in value.name and value.name.rsplit(".", 1)[-1] in _CLIENT_TYPES
         if isinstance(value, (Instance, ClassValue)):
-            return any(
-                isinstance(base := self._project.value(b, value.context), External)
-                and base.name in _CLIENTS
-                for b in value.cls.bases
-            )
+            return self._project.library_base(value) in _CLIENTS
         return False
 
     def _seems_client(self, receiver: Expr | None, value: Value | None) -> bool:
@@ -397,17 +400,8 @@ class CallFinder:
         self, hole: Hole, context: Context, call: Call, target: FunctionValue
     ) -> tuple[Expr | None, Context, bool]:
         """The expression passed for a parameter, where it is written, and whether it is there."""
-        params = target.function.params
-        if params and params[0].name in ("self", "cls"):
-            params = params[1:]
-        for index, param in enumerate(params):
-            if param.name == hole.name:
-                if param.name in call.named:
-                    return call.named[param.name], context, True
-                if index < len(call.args):
-                    return call.args[index], context, True
-                return param.default, target.context, False
-        return None, context, False
+        expr, given = argument(target.function, call, hole.name)
+        return expr, context if given or expr is None else target.context, given
 
     def _argument(
         self, hole: Hole, context: Context, call: Call, target: FunctionValue

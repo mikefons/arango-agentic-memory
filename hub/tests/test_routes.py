@@ -103,6 +103,38 @@ def test_an_application_made_or_filled_by_a_function(tmp_path: Path) -> None:
     assert [(c.path, c.kind) for c in facts.components] == [(".", "service")]
 
 
+def test_a_router_class_of_ones_own(tmp_path: Path) -> None:
+    facts = scan(tmp_path, {
+        "routing.py": (
+            "from fastapi import APIRouter as _APIRouter\n"
+            "def get_router_class(route):\n"
+            "    class _Router(_APIRouter):\n"
+            "        pass\n"
+            "    return _Router\n"
+            "class Plain(_APIRouter): ...\n"
+            "APIRouter = get_router_class(None)\n"
+        ),
+        "users.py": (
+            "from routing import APIRouter\n"
+            "router = APIRouter(prefix='/users')\n"
+            "@router.get('/{id}')\n"
+            "def one(id): ...\n"
+        ),
+        "main.py": (
+            "from fastapi import FastAPI\n"
+            "from routing import Plain\n"
+            "from users import router as users\n"
+            "v1 = Plain(prefix='/v1')\n"
+            "v1.include_router(users)\n"
+            "def fill(app, router=v1):\n"
+            "    app.include_router(router)\n"
+            "app = FastAPI()\n"
+            "fill(app)\n"
+        ),
+    })  # fmt: skip
+    assert routes(facts) == {("GET", "/v1/users/{}")}
+
+
 def test_flask(tmp_path: Path) -> None:
     facts = scan(tmp_path, {
         "pyproject.toml": PY,
@@ -173,6 +205,49 @@ def test_django(tmp_path: Path) -> None:
         ("GET", "/api/orders"), ("POST", "/api/orders"), ("GET", "/api/orders/{}"),
         ("PUT", "/api/orders/{}"), ("PATCH", "/api/orders/{}"), ("DELETE", "/api/orders/{}"),
         ("POST", "/api/orders/{}/cancel"),
+    }  # fmt: skip
+
+
+def test_django_lists_made_of_lists(tmp_path: Path) -> None:
+    facts = scan(tmp_path, {
+        "manage.py": "",
+        "site1/urls.py": (
+            "from django.urls import include, path, re_path\n"
+            "urlpatterns = [path('api/', include('app.urls')), re_path('^', include('old.urls'))]\n"
+        ),
+        "app/__init__.py": "",
+        "app/urls/__init__.py": (
+            "from .teams import urlpatterns as teams\n"
+            "from .users import urlpatterns as users\n"
+            "urlpatterns = [*teams, *users]\n"
+        ),
+        "app/urls/teams.py": (
+            "from django.urls import path\nfrom app import views\n"
+            "urlpatterns = [path('teams/', views.Teams.as_view())]\n"
+        ),
+        "app/urls/users.py": (
+            "from django.urls import path\nfrom app import views\n"
+            "urlpatterns = [\n"
+            "    path('users/', views.Users.as_view({'get': 'list', 'post': 'create'})),\n"
+            "    path('me/', views.Users.as_view(http_method_names=['get'])),\n"
+            "]\n"
+        ),
+        "app/views.py": (
+            "from rest_framework import generics\n"
+            "class Base(generics.ListAPIView): ...\n"
+            "class Teams(Base):\n    def delete(self, request): ...\n"
+            "class Users: ...\n"
+        ),
+        "old/__init__.py": "",
+        "old/urls.py": (
+            "from django.urls import include, path\nfrom app import views\n"
+            "_api = [path('tasks/', views.Teams.as_view())]\n"
+            "urlpatterns = [path('old/', include((_api, 'old'), namespace='api'))]\n"
+        ),
+    })  # fmt: skip
+    assert routes(facts) == {
+        ("GET", "/api/teams"), ("DELETE", "/api/teams"), ("GET", "/api/users"),
+        ("POST", "/api/users"), ("GET", "/api/me"), ("GET", "/old/tasks"), ("DELETE", "/old/tasks"),
     }  # fmt: skip
 
 

@@ -540,6 +540,8 @@ def _joined(links: Iterable[Link]) -> list[Link]:
             groups[key],
             key=lambda i: (_RANK[i.certainty], i.places[0].path, i.places[0].line or 0, i.reason),
         )
+        if group[0].certainty != "candidate":  # a guess is no evidence for a better link
+            group = [item for item in group if item.certainty != "candidate"]
         places = list(dict.fromkeys(place for item in group for place in item.places))
         result.append(
             group[0].model_copy(update={"places": places[:MAX_PLACES], "count": len(places)})

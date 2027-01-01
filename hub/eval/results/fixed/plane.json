@@ -1,0 +1,117 @@
+{
+  "system": "plane",
+  "unowned": 0,
+  "packages found": "67/67 = 100.0%",
+  "packages missed": [],
+  "packages confirmed correct": "0/0",
+  "packages confirmed wrong": [],
+  "packages likely correct": "67/67 = 100.0%",
+  "packages likely wrong": [],
+  "packages candidate correct": "0/0",
+  "packages candidate wrong": [],
+  "routes found": "46/55 = 83.6%",
+  "routes found by group": {
+    "plane-web": {
+      "found": 16,
+      "call seen, no link": 3,
+      "candidate only": 2
+    },
+    "plane-services": {
+      "found": 13
+    },
+    "plane-live": {
+      "call seen, no link": 3,
+      "found": 3
+    },
+    "plane-mcp": {
+      "found": 14,
+      "call not seen": 1
+    }
+  },
+  "routes missed": [
+    [
+      "plane:apps/web/services/issue/issue.service.ts:227",
+      "PATCH /api/workspaces/{}/projects/{}/issues/{}",
+      "call seen, no link",
+      [
+        "('PATCH', '/api/workspaces/{}/projects/{}/{}/{}')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/issue/issue.service.ts:235",
+      "DELETE /api/workspaces/{}/projects/{}/issues/{}",
+      "call seen, no link",
+      [
+        "('DELETE', '/api/workspaces/{}/projects/{}/{}/{}')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/issue/issue.service.ts:330",
+      "DELETE /api/workspaces/{}/projects/{}/issues/{}/issue-links/{}",
+      "candidate only",
+      [
+        "('DELETE', '/api/workspaces/{}/projects/{}/{}/{}/issue-links/{}')",
+        "('DELETE', '/api/workspaces/{}/projects/{}/{}/{}/links/{}')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/issue/issue.service.ts:403",
+      "POST /api/workspaces/{}/projects/{}/issues/{}/subscribe",
+      "candidate only",
+      [
+        "('POST', '/api/workspaces/{}/projects/{}/{}/{}/subscribe')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/issue/issue_reaction.service.ts:39",
+      "GET /api/workspaces/{}/projects/{}/issues/{}/reactions",
+      "call seen, no link",
+      [
+        "('GET', '/api/workspaces/{}/projects/{}/{}/{}/reactions')"
+      ]
+    ],
+    [
+      "plane:apps/live/src/services/page/core.service.ts:43",
+      "GET /api/workspaces/{}/projects/{}/pages/{}/description",
+      "call seen, no link",
+      [
+        "('GET', '/{}/pages/{}/description')"
+      ]
+    ],
+    [
+      "plane:apps/live/src/services/page/core.service.ts:91",
+      "PATCH /api/workspaces/{}/projects/{}/pages/{}",
+      "call seen, no link",
+      [
+        "('PATCH', '/{}/pages/{}')"
+      ]
+    ],
+    [
+      "plane:apps/live/src/services/page/core.service.ts:120",
+      "PATCH /api/workspaces/{}/projects/{}/pages/{}/description",
+      "call seen, no link",
+      [
+        "('PATCH', '/{}/pages/{}/description')"
+      ]
+    ],
+    [
+      "plane:apps/mcp/plane_mcp/tools/workitem.py:241",
+      "GET /api/v1/workspaces/{}/projects/{}/work-items",
+      "call not seen",
+      []
+    ]
+  ],
+  "linked, but the map has no link": [],
+  "routes confirmed": 0,
+  "routes confirmed correct": "0/0",
+  "routes confirmed to judge": [],
+  "routes likely": 465,
+  "routes likely correct": "39/40 = 97.5%",
+  "routes likely to judge": [],
+  "routes candidate": 32,
+  "calls without a link": {
+    "not found": 48,
+    "run time": 24,
+    "external": 5
+  }
+}

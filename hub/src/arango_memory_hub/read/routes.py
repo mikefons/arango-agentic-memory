@@ -17,6 +17,7 @@ from .evaluate import (
     External,
     FunctionValue,
     Hole,
+    Instance,
     Items,
     Made,
     ModuleValue,
@@ -30,7 +31,7 @@ from .evaluate import (
 )
 from .parse import mapping, strings
 from .paths import METHODS, PARAMETER, from_regex, normal
-from .syntax import Attr, Call, Expr, Function, Lit, Module, Name, Seq
+from .syntax import Attr, Call, Expr, Function, Lit, Module, Name, Obj, Seq
 
 _VERBS = {m.lower(): m for m in METHODS}
 _ROUTERS = {
@@ -61,6 +62,7 @@ class RouteFinder:
         self._own: dict[str, str] = {}  # router → its own prefix
         self._mounts: dict[str, list[tuple[str, str, bool]]] = defaultdict(list)
         self._routes: list[_Route] = []
+        self._parts: set[str] = set()  # Django lists that other lists take in
         self.found: dict[str, list[Serve]] = defaultdict(list)
 
     def run(self) -> dict[str, list[Serve]]:
@@ -95,16 +97,23 @@ class RouteFinder:
 
     def _router(self, value: Value | None) -> tuple[str, str] | None:
         """The identity and framework of a router or application."""
+        by, call, where = "", None, None
         if isinstance(value, Made):
-            framework = _ROUTERS.get(value.by.rsplit(".", 1)[-1])
-            if framework is None and value.by in _EXPRESS:
+            by, call, where = value.by, value.call, value.context
+        elif isinstance(value, Instance):  # a subclass of a router
+            by, call, where = (
+                self._project.library_base(value) or "", value.call, value.made_in
+            )  # fmt: skip
+        if call and where:
+            framework = _ROUTERS.get(by.rsplit(".", 1)[-1])
+            if framework is None and by in _EXPRESS:
                 framework = "express"
             if framework is None:
                 return None
-            key = f"{value.context.module.path}@{id(value.call)}"
+            key = f"{where.module.path}@{id(call)}"
             if key not in self._own:
-                given = value.call.named.get("prefix") or value.call.named.get("url_prefix")
-                self._own[key] = self._path(given, value.context) or ""
+                given = call.named.get("prefix") or call.named.get("url_prefix")
+                self._own[key] = self._path(given, where) or ""
             return key, framework
         if isinstance(value, Parameter) and not value.field:
             types = next((p.type_names for p in value.function.params if p.name == value.name), ())
@@ -310,7 +319,10 @@ class RouteFinder:
             self._patterns(value, "", path, found, inner, included, 0)
         # A table that no other one includes is a starting point.
         def prefixes(path: str, above: tuple[str, ...]) -> list[str]:
-            if path in above or path not in included:
+            if path not in included:
+                # A list that another one takes in (`[*user_urls, *team_urls]`) is read there.
+                return [] if path in self._parts else [""]
+            if path in above:
                 return [""]
             return [
                 start + prefix
@@ -330,6 +342,8 @@ class RouteFinder:
         if not isinstance(value, Items) or depth > 10:
             return
         for item, context in value.items:
+            if context.module.path != table:
+                self._parts.add(context.module.path)
             if not isinstance(item, Call) or len(item.args) < 2:
                 continue
             target = self._project.value(item.func, context)
@@ -342,8 +356,8 @@ class RouteFinder:
             view = item.args[1]
             if isinstance(view, Call) and _last_name(view.func) == "include" and view.args:
                 what = view.args[0]
-                if isinstance(what, Seq) and what.items and isinstance(what.items[0], Seq):
-                    what = what.items[0]  # include(([...], "app"))
+                if isinstance(what, Seq) and what.items and not isinstance(what.items[0], Call):
+                    what = what.items[0]  # include((patterns, "app"))
                 if isinstance(what, Attr) and what.name == "urls":
                     self._rest_router(what.of, context, prefix + pattern, table, found)
                     continue
@@ -427,16 +441,15 @@ class RouteFinder:
     def _view_methods(self, view: Expr | None, context: Context) -> tuple[str | None, ...]:
         """Methods that a Django or Flask view answers, when it says so."""
         if isinstance(view, Call) and isinstance(view.func, Attr) and view.func.name == "as_view":
+            # `as_view({"get": "list"})`, and `as_view(http_method_names=["get"])`
+            if view.args and isinstance(view.args[0], Obj):
+                return tuple(
+                    _VERBS[key] for key, _ in view.args[0].fields if key in _VERBS
+                )
+            if "http_method_names" in view.named:
+                return self._names(view.named["http_method_names"], context)
             cls = self._project.value(view.func.of, context)
-            if isinstance(cls, ClassValue):
-                own = [
-                    method for verb, method in _VERBS.items()
-                    if f"{cls.cls.name}.{verb}" in cls.context.module.functions
-                ]  # fmt: skip
-                bases = " ".join(_last_name(base) for base in cls.cls.bases)
-                own += [m for word, m in _GENERIC_VIEWS if word in bases and m not in own]
-                return tuple(own)
-            return ()
+            return tuple(dict.fromkeys(self._class_methods(cls, 0)))
         value = self._project.value(view, context)
         for decorator in value.function.decorators if isinstance(value, FunctionValue) else ():
             call = decorator if isinstance(decorator, Call) else None
@@ -448,6 +461,19 @@ class RouteFinder:
             if name == "require_POST":
                 return ("POST",)
         return ()
+
+    def _class_methods(self, cls: Value | None, depth: int) -> Iterator[str]:
+        """What a view class answers: its own methods, and the ones it inherits."""
+        if isinstance(cls, External):
+            last = cls.name.rsplit(".", 1)[-1]
+            yield from (method for word, method in _GENERIC_VIEWS if word in last)
+        if not isinstance(cls, ClassValue) or depth > 10:
+            return
+        for verb, method in _VERBS.items():
+            if f"{cls.cls.name}.{verb}" in cls.context.module.functions:
+                yield method
+        for base in cls.cls.bases:
+            yield from self._class_methods(self._project.value(base, cls.context), depth + 1)
 
     # --- NestJS -------------------------------------------------------------------------------
 

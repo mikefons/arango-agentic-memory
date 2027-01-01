@@ -217,6 +217,56 @@ def _setup_cfg(path: str, data: bytes) -> Manifest | None:
     return _setuptools(path, data, name, wanted)
 
 
+def _constant(data: bytes | None, name: str) -> str:
+    """The text that a Python file gives to `name` at its top level."""
+    try:
+        tree = ast.parse(data or b"")
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return ""
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and any(isinstance(t, ast.Name) and t.id == name for t in node.targets)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+        ):
+            return node.value.value
+    return ""
+
+
+def _setup_name(path: str, data: bytes, read: Callable[[str], bytes | None]) -> str:
+    """The name in `setup(name=NAME)` and `setup(name=package.NAME)`. Nothing is run."""
+    try:
+        tree = ast.parse(data)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return ""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or getattr(
+            node.func, "id", getattr(node.func, "attr", None)
+        ) != "setup":  # fmt: skip
+            continue
+        given = next((k.value for k in node.keywords if k.arg == "name"), None)
+        if isinstance(given, ast.Name):
+            return _constant(data, given.id)
+        if isinstance(given, ast.Attribute) and isinstance(given.value, ast.Name):
+            start = posixpath.join(posixpath.dirname(path), given.value.id)
+            for file in (f"{start}/__init__.py", f"{start}.py"):
+                if found := _constant(read(file), given.attr):
+                    return found
+    return ""
+
+
+def with_setup_name(
+    path: str, data: bytes, manifest: Manifest | None, read: Callable[[str], bytes | None]
+) -> Manifest | None:
+    name = _setup_name(path, data, read)
+    if not name:
+        return manifest
+    manifest = manifest or Manifest(path, posixpath.dirname(path) or ".", "pypi")
+    manifest.package = Package(ecosystem="pypi", name=pypi_name(name))
+    return manifest
+
+
 def _setup_py(path: str, data: bytes) -> Manifest | None:
     """Reads literal arguments of `setup(...)`. The file is parsed, never run."""
     try:
@@ -367,7 +417,7 @@ _BY_NAME: dict[str, Callable[[str, bytes], Manifest | None]] = {
     "package.json": _package_json,
     "go.mod": _go_mod,
 }
-_REQUIREMENTS = re.compile(r"(^|/)(requirements[\w.-]*\.txt|[\w.-]*-requirements\.txt)$")
+_REQUIREMENTS = re.compile(r"(^|/)(requirements[\w.-]*\.(?:txt|in)|[\w.-]*-requirements\.txt)$")
 _IN_REQUIREMENTS_FOLDER = re.compile(r"(^|/)requirements/[\w.-]+\.txt$")
 
 

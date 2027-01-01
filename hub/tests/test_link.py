@@ -310,3 +310,13 @@ def test_scan_prints_the_map_without_a_database(
     assert json.loads(capsys.readouterr().out)["map"]["links"][0]["certainty"] == "likely"
     assert main(["scan", str(tmp_path / "web")]) == 2
     assert "NAME=PATH" in capsys.readouterr().err
+
+
+def test_a_guess_is_no_evidence_for_a_better_link(tmp_path: Path) -> None:
+    shop = read(tmp_path, "shop", service("shop", "POST /api/orders/copies/{id}"))
+    web = read(tmp_path, "web", caller(
+        "fetch(`/api/orders/copies/${id}`, {method: 'POST'});\n"
+        "fetch(`/api/orders/${id}/bulk`, {method: 'POST'});\n"
+    ))  # fmt: skip
+    (only,) = link([shop, web]).links
+    assert (only.certainty, [p.line for p in only.places]) == ("likely", [1])

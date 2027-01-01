@@ -48,7 +48,7 @@ def read(system: str, checkouts: Path) -> list[RepositoryFacts]:
         ).stdout.strip()  # fmt: skip
         if head != commit:
             raise SystemExit(f"{name} is at {head}, and the map was made at {commit}")
-        found.append(read_repository(root, name=name))
+        found.append(read_repository(root))
     return found
 
 
@@ -59,15 +59,17 @@ def share(good: int, every: int) -> str:
 def score(system: str, checkouts: Path) -> dict[str, Any]:
     repositories = read(system, checkouts)
     found = link(repositories)
+    pinned = json.loads((HERE / "systems.json").read_text())[system]
+    short = {r.repository: name for r, name in zip(repositories, pinned, strict=True)}
     folder = {(r.repository, c.id): c.path for r in repositories for c in r.components}
     calls = {
-        (r.repository, f.path, c.line, c.method, c.path)
+        (short[r.repository], f.path, c.line, c.method, c.path)
         for r in repositories for f in r.files for c in f.calls
     }  # fmt: skip
 
     def ends(item: Link) -> tuple[str, str]:
         source, target = (
-            f"{ref.repository}:{folder[ref.repository, ref.component]}"
+            f"{short[ref.repository]}:{folder[ref.repository, ref.component]}"
             for ref in (item.source, item.target)
         )
         return source, target
