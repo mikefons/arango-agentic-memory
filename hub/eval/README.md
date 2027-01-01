@@ -3,7 +3,7 @@
 ## The gate as it is now: teams state service links
 
 **Measured 2027-01-01** (`gate.py`, `results/fourth/`). The maintainer changed the gate after the first version,
-described further down, was not passed.
+described further down, was not passed, and accepted this result as passed, knowing the borderline case below.
 
 | System | Packages found, all correct | Stated links on the map | Planted mistakes reported | Suggested links correct | Mapped links it would suggest |
 |---|---|---|---|---|---|
