@@ -575,7 +575,7 @@ memory links cannot be rebuilt, so they always get a real migration.
 
 1. Start from Git's own file list, so ignored files never appear.
 2. Apply exclusions from the repository's `.arango-hub.yml`.
-3. Skip vendored folders, generated and minified files, binaries, symlinks and files over 1 MB.
+3. Skip vendored folders, minified files, type declarations, protobuf output, binaries, symlinks and files over 1 MB.
 4. Never open files that usually hold secrets, such as `.env*`, private keys and credential files.
 
 ### Finding components
@@ -593,7 +593,7 @@ memory links cannot be rebuilt, so they always get a real migration.
 |---|---|---|
 | Served routes | FastAPI, Flask, Django, Express, NestJS, Next.js; OpenAPI files | Read decorators **and** function-call registration. Join router prefixes |
 | Calls | `httpx`, `requests`, `fetch`, `axios` | The path must be an argument of a call. Text elsewhere does not count |
-| Helper functions | The project's own `get(path)` or `post(path)` wrappers | Follow a helper that passes its argument on to a known client, up to three steps |
+| Helper functions | The project's own `get(path)` or `post(path)` wrappers | Follow a helper that passes its argument on to a known client, up to four steps |
 | Relative addresses and gateways | Next.js rewrites, Vite proxy settings, and `rewrites` in `.arango-hub.yml` | `fetch("/api/invoices")` follows the rewrite to the real service and path. Settings files are read, never run, so only literal values count |
 | Paths | `/users/${id}`, `/users/{user_id}` | Both become `/users/{}`. Query strings are dropped |
 
@@ -627,6 +627,8 @@ One record per file, with a format version. Shortened example:
 
 - Warnings and notices use confirmed and likely links. Candidates appear only when asked for, or in the
   "to confirm" list.
+- A variable that deployment files set only for another component gives a likely link, not a confirmed one.
+- A base address may hold the first part of a path, such as `/api/v1`. Then the link is at most likely.
 - A service is identified by its base URL variable, a Compose or cluster service name, an OpenAPI server
   entry, a rewrite rule, or the `services` list in `.arango-hub.yml`.
 - A person's answer is kept across updates until the code at that place changes.
@@ -1376,7 +1378,7 @@ largest parts that Gate 1 does not need, so they wait until coordination has pro
 
 **CG-0b. Facts, components and manifests**
 - *Build:* facts models and validation; Git file listing, ignore rules and secret-file exclusion; component
-  detection; `pyproject.toml`, `requirements*.txt`, `uv.lock`, `poetry.lock`, `package.json`, npm, pnpm and
+  detection; `pyproject.toml`, `setup.cfg`, `setup.py` (parsed, never run), `requirements*.txt`, `uv.lock`, `poetry.lock`, `package.json`, npm, pnpm and
   Yarn lockfiles, `go.mod`; workspaces; local path dependencies; declared and locked versions;
   [canonical repository addresses](#one-repository-one-record); [stable component ids](#stable-component-ids).
 - *Done when:* the components of this repository are found, including the example with no manifest once it is
@@ -1387,7 +1389,7 @@ largest parts that Gate 1 does not need, so they wait until coordination has pro
 **CG-0c. Routes served and called**
 - *Build:* served routes for the frameworks in [section 9](#finding-routes-and-calls), by decorator and by
   function call; router prefixes; OpenAPI files; client calls with method, path and base URL hint; helper
-  functions up to three steps; rewrites and proxy settings; line ranges of each route's registration,
+  functions up to four steps; rewrites and proxy settings; line ranges of each route's registration,
   handler and models.
 - *Done when:* on this repository it finds all 26 routes and all 45 call sites from the trial, with the
   method for every one that goes through the client's helpers; text that only mentions a route makes no

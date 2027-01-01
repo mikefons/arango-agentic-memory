@@ -598,6 +598,20 @@ def read_openapi(path: str, document: Any, text: str) -> list[Serve]:
     return found
 
 
+def openapi_hosts(document: Any) -> list[str]:
+    top = mapping(document)
+    servers = top.get("servers")
+    urls = [mapping(s).get("url") for s in servers] if isinstance(servers, list) else []
+    if isinstance(top.get("host"), str):
+        urls.append(f"https://{top['host']}")
+    found = {
+        match[1].lower()
+        for url in strings(urls)
+        if (match := re.match(r"^https?://(?:[^/@]*@)?([\w.-]+)", url))
+    }
+    return sorted(found - {"localhost", "127.0.0.1", "0.0.0.0", "example.com", "api.example.com"})
+
+
 # --- gateway rules --------------------------------------------------------------------------------
 
 

@@ -14,6 +14,7 @@ a trace. The memory core does not know it exists.
 
 | Command | Does |
 |---|---|
+| `arango-memory-hub scan PATH...` | Shows the components of some checkouts and how they depend on each other. Stores nothing and needs no database, only the `reader` extra |
 | `arango-memory-hub serve` | Runs the hub on port 8090 and creates its collections if they are missing |
 | `arango-memory-hub migrate` | Creates or upgrades the collections, for when the running hub's login may not |
 | `arango-memory-hub uninstall` | Lists what would be deleted. `--yes` deletes the `hub_*` collections |

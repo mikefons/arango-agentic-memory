@@ -5,15 +5,19 @@ The file is repository content. It can narrow or describe what is read, never wi
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .facts import Name, RepoPath, Rewrite
+from .errors import ScanError
+from .facts import Name, Package, RepoPath, Rewrite
+from .read.manifests import pypi_name
 from .read.parse import load_yaml, mapping
 
 FILE_NAME = ".arango-hub.yml"
 
 
-class HubFileError(ValueError):
+class HubFileError(ScanError):
     """The file is there but cannot be used."""
 
 
@@ -22,10 +26,14 @@ class _Part(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
 
+StatedPackage = Annotated[str, Field(pattern=r"^(go|npm|pypi):\S+$", max_length=320)]
+
+
 class StatedComponent(_Part):
     path: RepoPath
     id: Name | None = None
     name: Name | None = None
+    publishes: list[StatedPackage] = Field(default=[], max_length=200)
 
 
 class StatedRewrite(_Part):
@@ -39,7 +47,21 @@ class HubFile(_Part):
     exclude: list[str] = Field(default=[], max_length=500)
     components: list[StatedComponent] = Field(default=[], max_length=2000)
     services: dict[Name, Name] = Field(default={}, max_length=2000)
+    publishes: list[StatedPackage] = Field(default=[], max_length=200)  # by the root folder
     rewrites: list[StatedRewrite] = Field(default=[], max_length=2000)
+
+    def packages(self) -> dict[str, list[Package]]:
+        """Folder → packages that no manifest shows."""
+        stated = {c.path: list(c.publishes) for c in self.components if c.publishes}
+        if self.publishes:
+            stated["."] = stated.get(".", []) + self.publishes
+        found: dict[str, list[Package]] = {}
+        for folder, names in stated.items():
+            for ecosystem, _, name in (n.partition(":") for n in names):
+                name = pypi_name(name) if ecosystem == "pypi" else name
+                package = Package.model_validate({"ecosystem": ecosystem, "name": name})
+                found.setdefault(folder, []).append(package)
+        return found
 
     def rules(self) -> list[Rewrite]:
         return [

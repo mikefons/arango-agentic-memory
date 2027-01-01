@@ -113,7 +113,7 @@ def test_broken_data_files_read_as_nothing() -> None:
 
 def test_without_a_remote_a_name_is_needed(tmp_path: Path) -> None:
     root = make_repo(tmp_path / "r", {"a.py": "x"}, remote=None)
-    with pytest.raises(ReadError, match="--name"):
+    with pytest.raises(ReadError, match="NAME=PATH"):
         read_repository(root)
     assert read_repository(root, name="scratch").repository == "scratch"
 

@@ -60,6 +60,10 @@ def find_components(
         signs[manifest.folder].append(manifest.path)
         if manifest.package and manifest.package not in packages[manifest.folder]:
             packages[manifest.folder].append(manifest.package)
+    for folder, more in hub_file.packages().items():
+        signs[folder].append(".arango-hub.yml")
+        known = {(p.ecosystem, p.name) for p in packages[folder]}
+        packages[folder] += [p for p in more if (p.ecosystem, p.name) not in known]
     for path in paths:
         folder = posixpath.dirname(path) or ROOT
         # A Dockerfile in a folder without code describes some other folder.

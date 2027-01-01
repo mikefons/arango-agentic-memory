@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import posixpath
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
@@ -16,7 +16,7 @@ from .files import Checkout, is_minified
 from .manifests import Manifest
 from .parse import load_json, load_yaml, mapping, strings
 from .python import read_python
-from .routes import RouteFinder, find_rewrites, hosting_rewrites, read_openapi
+from .routes import RouteFinder, find_rewrites, hosting_rewrites, openapi_hosts, read_openapi
 from .syntax import Module
 from .typescript import read_typescript
 
@@ -39,6 +39,7 @@ class SourceFacts:
     serves: dict[str, list[Serve]] = field(default_factory=dict)
     calls: dict[str, list[RouteCall]] = field(default_factory=dict)
     rewrites: dict[str, list[Rewrite]] = field(default_factory=dict)
+    hosts: dict[str, list[str]] = field(default_factory=dict)
 
 
 def is_side_code(path: str) -> bool:
@@ -93,13 +94,12 @@ def _read_data(path: str, data: bytes, found: SourceFacts) -> None:
     if name == "vercel.json":
         found.rewrites[path] = hosting_rewrites(load_json(data))
     elif _OPENAPI.search(data[:4000]):
-        documents: Iterable[object] = (
-            [load_json(data)] if name.endswith(".json") else load_yaml(data) or []
-        )
+        documents = [load_json(data)] if name.endswith(".json") else load_yaml(data) or []
         text = data.decode("utf-8", "replace")
         serves = [s for document in documents for s in read_openapi(path, document, text)]
         if serves:
             found.serves[path] = serves
+            found.hosts[path] = sorted({h for d in documents for h in openapi_hosts(d)})
     else:
         return
     found.hashes[path] = _hash(data)
