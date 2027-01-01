@@ -13,6 +13,7 @@ from ..facts import Rewrite, RouteCall, Serve
 from .calls import CallFinder
 from .evaluate import Project
 from .files import Checkout, is_minified
+from .golang import GoFile, GoRoutes, read_go
 from .manifests import Manifest
 from .parse import load_json, load_yaml, mapping, strings
 from .python import read_python
@@ -27,7 +28,7 @@ _SIDE_FOLDERS = {
     "mocks", "cypress", "playwright", "scripts", "stories", "testdata",
 }  # fmt: skip
 _SIDE_FILES = re.compile(
-    r"^(test_.*|.*_test|conftest)\.py$|\.(test|spec|stories|e2e|mock)\.[cm]?[jt]sx?$"
+    r"^(test_.*|.*_test|conftest)\.py$|_test\.go$|\.(test|spec|stories|e2e|mock)\.[cm]?[jt]sx?$"
 )
 _OPENAPI = re.compile(rb"""(^\s*["']?|[{,]\s*")(openapi|swagger)["']?\s*:""", re.M)
 
@@ -50,11 +51,12 @@ def is_side_code(path: str) -> bool:
 def read_source(checkout: Checkout, manifests: Sequence[Manifest]) -> SourceFacts:
     found = SourceFacts()
     modules: list[Module] = []
+    go: list[GoFile] = []
     aliases: dict[str, dict[str, list[str]]] = {}
     for path in checkout.paths:
         pure = PurePosixPath(path)
         is_config = re.match(r"^[tj]sconfig(\.\w+)?\.json$", pure.name)
-        is_code = pure.suffix == ".py" or pure.suffix in _SCRIPTS
+        is_code = pure.suffix in (".py", ".go") or pure.suffix in _SCRIPTS
         is_data = pure.suffix in (".json", ".yaml", ".yml") and not is_config
         if is_side_code(path) or not (is_code or is_config or is_data):
             continue
@@ -68,6 +70,9 @@ def read_source(checkout: Checkout, manifests: Sequence[Manifest]) -> SourceFact
             _read_data(path, data, found)
         elif is_minified(data):
             checkout.skipped["generated"] += 1
+        elif pure.suffix == ".go":
+            go.append(read_go(path, data))
+            found.hashes[path] = _hash(data)
         else:
             read = read_python if pure.suffix == ".py" else read_typescript
             module = read(path, data)
@@ -83,6 +88,10 @@ def read_source(checkout: Checkout, manifests: Sequence[Manifest]) -> SourceFact
     project = Project(modules, aliases, packages)
     for path, serves in RouteFinder(project, uses_next).run().items():
         found.serves.setdefault(path, []).extend(serves)
+    go_modules = {m.package.name: m.folder for m in manifests if m.ecosystem == "go" and m.package}
+    for path, serves in GoRoutes(go, go_modules).run().items():
+        found.serves.setdefault(path, []).extend(serves)
+    found.partial.update(file.path for file in go if file.partial)
     found.calls = CallFinder(project).run()
     for path, rules in find_rewrites(project).items():
         found.rewrites.setdefault(path, []).extend(rules)

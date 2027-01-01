@@ -348,3 +348,140 @@ def test_routes_in_tests_do_not_count(tmp_path: Path) -> None:
         "pyproject.toml": PY, "tests/app.py": app, "test_app.py": app, "src/app_test.py": app,
     })  # fmt: skip
     assert routes(facts) == set()
+
+
+GO = "module example.com/shop\n\ngo 1.23\n"
+
+
+def test_go_standard_library(tmp_path: Path) -> None:
+    facts = scan(tmp_path, {
+        "go.mod": GO,
+        "api/paths.go": 'package api\n\nconst Base = "/v1"\n',
+        "api/server.go": (
+            "package api\n"
+            'import (\n\t"fmt"\n\t"net/http"\n)\n'
+            "func Handler(s *Service) http.Handler {\n"
+            "\tmux := http.NewServeMux()\n"
+            '\tmux.HandleFunc("GET "+Base+"/jobs/{id}", auth(job(s)))\n'
+            '\tmux.Handle("/files/", auth(http.HandlerFunc(s.files)))\n'
+            '\tmux.HandleFunc(fmt.Sprintf("POST %s/jobs", Base), func(w http.ResponseWriter, '
+            "r *http.Request) {})\n"
+            "\treturn logged(mux)\n}\n"
+            "func auth(next http.Handler) http.Handler { return next }\n"
+            "func logged(next http.Handler) http.Handler { return next }\n"
+            "func job(s *Service) http.HandlerFunc { return nil }\n"
+            "type Service struct{}\n"
+            "func (s *Service) files(w http.ResponseWriter, r *http.Request) {}\n"
+        ),
+        "main.go": (
+            "package main\n"
+            'import (\n\t"net/http"\n\t"example.com/shop/api"\n)\n'
+            "func main() {\n"
+            "\troot := http.NewServeMux()\n"
+            '\troot.Handle("/shop/", http.StripPrefix("/shop", api.Handler(nil)))\n'
+            '\thttp.HandleFunc("/healthz", nil)\n}\n'
+        ),
+        "api/server_test.go": (
+            'package api\nimport "net/http"\n'
+            'func TestX() { http.HandleFunc("/only-in-test", nil) }\n'
+        ),
+    })  # fmt: skip
+    assert routes(facts) == {
+        ("GET", "/shop/v1/jobs/{}"), (None, "/shop/files/{*}"), ("POST", "/shop/v1/jobs"),
+        (None, "/healthz"),
+    }  # fmt: skip
+    job = next(s for s in serves(facts) if s.path.endswith("{}"))
+    assert job.handler and (job.handler.path, job.handler.start) == ("api/server.go", 15)
+
+
+def test_go_groups_closures_and_fields(tmp_path: Path) -> None:
+    facts = scan(tmp_path, {
+        "go.mod": GO,
+        "gin/server.go": (
+            "package gin\n"
+            'import "github.com/gin-gonic/gin"\n'
+            "type Server struct { router *gin.Engine }\n"
+            "type routes interface { Register(r gin.IRouter) }\n"
+            "func New(all []routes) *Server {\n"
+            "\ts := &Server{}\n\ts.router = gin.New()\n"
+            '\tapi := s.router.Group("/api")\n'
+            "\tfor _, one := range all { one.Register(api) }\n"
+            "\ts.extra()\n\treturn s\n}\n"
+            'func (s *Server) extra() { s.router.GET("/ping", nil) }\n'
+            "type Users struct{}\n"
+            "func (u *Users) Register(r gin.IRouter) {\n"
+            '\tr.POST("/users/:id", u.save)\n\tr.Handle("DELETE", "/users/:id", u.save)\n}\n'
+            "func (u *Users) save(c *gin.Context) {}\n"
+        ),
+        "chi/server.go": (
+            "package chi\n"
+            'import "github.com/go-chi/chi/v5"\n'
+            "func New() *chi.Mux {\n"
+            "\tr := chi.NewRouter()\n"
+            '\tr.Route("/teams", func(r chi.Router) {\n'
+            '\t\tr.With(auth).Get("/{id:[0-9]{4}}", show)\n'
+            '\t\tr.Group(func(r chi.Router) { r.Put("/", show) })\n'
+            '\t})\n\tr.Mount("/admin", admin())\n\treturn r\n}\n'
+            "func admin() chi.Router {\n"
+            '\tr := chi.NewRouter()\n\tr.Patch("/keys", show)\n\treturn r\n}\n'
+        ),
+        "mux/server.go": (
+            "package mux\n"
+            'import (\n\t"net/http"\n\t"github.com/gorilla/mux"\n)\n'
+            "func New() *mux.Router {\n"
+            "\tr := mux.NewRouter()\n"
+            '\tv := r.PathPrefix("/m1").Subrouter()\n'
+            '\tv.HandleFunc("/a/{id}", show).Methods("GET", http.MethodPut)\n'
+            '\tv.Methods("POST").Path("/b").HandlerFunc(show)\n'
+            '\tr.PathPrefix("/static").Handler(files)\n\treturn r\n}\n'
+        ),
+        "echo/server.go": (
+            "package echo\n"
+            'import (\n\t"github.com/labstack/echo/v4"\n\t"github.com/gofiber/fiber/v2"\n)\n'
+            "func New() {\n"
+            '\te := echo.New()\n\tg := e.Group("/e1", auth)\n'
+            '\tg.GET("/x/:id", show, auth)\n\tg.Add("PUT", "/x", show)\n'
+            '\tapp := fiber.New()\n\tapp.Group("/f1").Post("/y", show)\n}\n'
+            "func show(c echo.Context) error { return nil }\n"
+        ),
+    })  # fmt: skip
+    assert routes(facts) == {
+        ("GET", "/ping"), ("POST", "/api/users/{}"), ("DELETE", "/api/users/{}"),
+        ("GET", "/teams/{}"), ("PUT", "/teams"), ("PATCH", "/admin/keys"),
+        ("GET", "/m1/a/{}"), ("PUT", "/m1/a/{}"), ("POST", "/m1/b"), (None, "/static/{*}"),
+        ("GET", "/e1/x/{}"), ("PUT", "/e1/x"), ("POST", "/f1/y"),
+    }  # fmt: skip
+
+
+def test_flask_restx_classes(tmp_path: Path) -> None:
+    facts = scan(tmp_path, {
+        "pyproject.toml": PY,
+        "libs/api.py": "from flask_restx import Api\n\nclass OurApi(Api):\n    pass\n",
+        "web/__init__.py": (
+            "from flask import Blueprint\nfrom flask_restx import Namespace\n"
+            "from libs.api import OurApi\n"
+            'bp = Blueprint("web", __name__, url_prefix="/web")\n'
+            'api = OurApi(bp, version="1")\n'
+            'root = Namespace("root", path="/")\n'
+            'users = Namespace("users")\n'
+            "from . import tags\n"
+            "api.add_namespace(root)\napi.add_namespace(users)\n"
+            'api.add_namespace(Namespace("unused"), path="/moved")\n'
+        ),
+        "web/tags.py": (
+            "from flask_restx import Resource\nfrom . import api, root, users\n"
+            "class Base(Resource):\n    def get(self): ...\n"
+            '@root.route("/tags", "/labels")\n'
+            "class Tags(Base):\n    def post(self): ...\n"
+            '@users.route("/<uuid:id>", endpoint="user")\n'
+            "class User(Resource):\n    def delete(self, id): ...\n"
+            "class Ping(Resource):\n    def get(self): ...\n"
+            'api.add_resource(Ping, "/ping")\n'
+        ),
+        "app.py": "from flask import Flask\nfrom web import bp\n"
+                  "app = Flask(__name__)\napp.register_blueprint(bp)\n",
+    })  # fmt: skip
+    assert routes(facts) == {
+        ("GET", "/web/tags"), ("POST", "/web/tags"), ("GET", "/web/labels"),
+        ("POST", "/web/labels"), ("DELETE", "/web/users/{}"), ("GET", "/web/ping"),
+    }  # fmt: skip

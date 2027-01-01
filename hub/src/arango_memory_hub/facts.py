@@ -142,6 +142,7 @@ class Component(Fact):
     kind: ComponentKind
     found_by: list[str]
     packages: list[Package] = []
+    site: str | None = None  # the host of its home page
     stated_id: str | None = None
 
 

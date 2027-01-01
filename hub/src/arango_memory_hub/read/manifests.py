@@ -27,6 +27,7 @@ class Manifest:
     package: Package | None = None
     depends: list[Dependency] = field(default_factory=list)
     workspace: bool = False
+    site: str | None = None
 
 
 # --- shared helpers ---------------------------------------------------------------------------
@@ -34,6 +35,18 @@ class Manifest:
 
 def pypi_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name.strip()).lower()
+
+
+_SHARED_SITES = re.compile(
+    r"(^|\.)(github|gitlab|bitbucket|npmjs|pypi|readthedocs|docs\.rs|localhost)\b"
+)
+
+
+def _site(address: Any) -> str | None:
+    """The host of a home page, unless it is a place where everyone's projects are."""
+    found = re.match(r"https?://(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?=[/:?#]|$)",
+                     address.lower()) if isinstance(address, str) else None  # fmt: skip
+    return None if found is None or _SHARED_SITES.search(found[1]) else found[1][:200]
 
 
 def _local(folder: str, target: str) -> str | None:
@@ -152,6 +165,8 @@ def _pyproject(path: str, data: bytes) -> Manifest | None:
         depends.append(dependency.model_copy(update=changes))
 
     title = project.get("name") or poetry.get("name")
+    pages = {k.lower(): v for k, v in mapping(project.get("urls")).items()}
+    site = _site(pages.get("homepage") or poetry.get("homepage"))
     version = project.get("version") or poetry.get("version")
     package = None
     if isinstance(title, str) and title.strip():
@@ -162,7 +177,7 @@ def _pyproject(path: str, data: bytes) -> Manifest | None:
             ecosystem="pypi", name=pypi_name(title),
             version=version if isinstance(version, str) else None, private=private,
         )  # fmt: skip
-    return Manifest(path, folder, "pypi", package, depends, workspace=bool(uv.get("workspace")))
+    return Manifest(path, folder, "pypi", package, depends, bool(uv.get("workspace")), site)
 
 
 _EGG = re.compile(r"[#&]egg=([\w.-]+)")
@@ -361,7 +376,8 @@ def _package_json(path: str, data: bytes) -> Manifest | None:
             version=version if isinstance(version, str) else None,
             private=document.get("private") is True,
         )  # fmt: skip
-    return Manifest(path, folder, "npm", package, list(depends.values()), workspace)
+    site = _site(document.get("homepage"))
+    return Manifest(path, folder, "npm", package, list(depends.values()), workspace, site)
 
 
 # --- Go ---------------------------------------------------------------------------------------

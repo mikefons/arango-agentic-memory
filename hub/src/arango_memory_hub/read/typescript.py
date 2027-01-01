@@ -88,6 +88,12 @@ class _Reader:
             return
         if kind == "variable_declarator":
             self._declare(node, scope)
+            if names := _type_references(node.child_by_field_name("type")):
+                self.module.declared[scope, text(node.child_by_field_name("name"))] = names
+        elif kind == "type_alias_declaration":
+            self.module.aliases[text(node.child_by_field_name("name"))] = _type_references(
+                node.child_by_field_name("value")
+            )
         elif kind in ("assignment_expression", "augmented_assignment_expression"):
             self._assign(node, scope)
         elif kind == "return_statement":
@@ -454,11 +460,25 @@ class _Reader:
         return Call(
             self.expr(function, scope, depth) if function else None,
             args, {}, node.start_point[0] + 1, node.end_point[0] + 1,
+            _type_references(node.child_by_field_name("type_arguments")),
         )  # fmt: skip
 
 
 def _string_text(node: Node | None) -> str:
     return "".join(text(c) for c in node.named_children) if node else ""
+
+
+def _type_references(annotation: Node | None) -> tuple[str, ...]:
+    """Every type named in an annotation. `typeof users` is kept as "typeof users"."""
+    found: list[str] = []
+    waiting = [annotation] if annotation else []
+    while waiting and len(found) < 12:
+        current = waiting.pop(0)
+        if current.type in ("type_identifier", "type_query"):
+            found.append(text(current))
+        else:
+            waiting.extend(current.named_children)
+    return tuple(found)
 
 
 def _type_names(annotation: Node | None) -> tuple[str, ...]:

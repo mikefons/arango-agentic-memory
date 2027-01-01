@@ -104,6 +104,7 @@ def find_components(
                 id=identity, path=folder, kind=kind,
                 name=(said and said.name) or (mine[0].name if mine else last),
                 found_by=sorted(set(signs[folder])), packages=mine,
+                site=next((m.site for m in manifests if m.folder == folder and m.site), None),
                 stated_id=said.id if said else None,
             )
         )  # fmt: skip

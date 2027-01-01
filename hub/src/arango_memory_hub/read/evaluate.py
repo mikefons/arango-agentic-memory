@@ -10,7 +10,7 @@ import posixpath
 import re
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Literal
 
@@ -121,6 +121,17 @@ class Items:
 
 
 @dataclass(frozen=True, slots=True)
+class Contract:
+    """A client made from a typed contract, or one part of it: `api.users.byId.get` names a route
+    that is written only in the contract."""
+
+    of: Value
+    link: Made | None  # the call that says where the server is
+    prefix: str = ""
+    use: str = ""  # what is called on the route: `queryOptions`, `mutate`
+
+
+@dataclass(frozen=True, slots=True)
 class Parameter:
     function: Function
     context: Context
@@ -130,7 +141,7 @@ class Parameter:
 
 Value = (
     Texts | External | Made | FunctionValue | ClassValue | Instance | ModuleValue | Record
-    | Items | Parameter
+    | Items | Parameter | Contract
 )  # fmt: skip
 
 _JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
@@ -141,6 +152,12 @@ _SAME_TEXT = {
     "geturl",
 }  # fmt: skip
 _WRAPS_TEXT = {"str", "String", "AnyUrl", "HttpUrl", "AnyHttpUrl", "httpx.URL", "yarl.URL", "URL"}
+# Libraries where a contract is written as an object of routes.
+_CONTRACTS = ("@orpc/contract", "@ts-rest/core")
+# `initClient(contract, …)`, which names its contract. Others name it in a type.
+_FROM_CONTRACT = {"initClient", "initQueryClient", "initTsrReactQuery", "initTsrSolidQuery"}
+_CLIENT_TYPE = re.compile(r"RouterClient$")
+_KEEPS_CLIENT = re.compile(r"(Query|Utils|Client|Hooks)$")
 _SETTINGS = re.compile(r"(Settings|Config)$")
 
 
@@ -170,6 +187,7 @@ class Project:
                     self._python[".".join(parts[start:])].append(path)
         self._left = MAX_WORK
         self._open: set[tuple[str, str, str]] = set()  # names being worked out
+        self._clients: dict[tuple[str, str, str], Contract] = {}
         self.find_module = lru_cache(maxsize=None)(self._find_module)
 
     # --- imports ------------------------------------------------------------------------------
@@ -270,12 +288,19 @@ class Project:
             if full in module.classes:
                 return ClassValue(module.classes[full], here)
             key = (module.path, scope, name)
+            if key in self._clients:
+                return self._clients[key]
             if assigned and key not in self._open:
                 self._open.add(key)
                 try:
                     known = self._one_of(assigned, here, steps, name)
+                    contract = self._contract_of_type(module.declared.get((scope, name), ()), here)
+                    if contract and not isinstance(known, Contract):
+                        known = Contract(contract, self._link_of(assigned[0], here))
                 finally:
                     self._open.discard(key)
+                if isinstance(known, Contract):
+                    self._clients[key] = known
                 if known is not None:
                     return known
             function = module.functions.get(scope)
@@ -431,9 +456,14 @@ class Project:
             return self._attribute(of, name, steps)
         if isinstance(of, Record):
             return self.field(of, name, steps + 1)
+        if isinstance(of, Contract):
+            return self._part(of, name, steps)
         if isinstance(of, Parameter):
             if of.field:
                 return None
+            kinds = next((p.type_names for p in of.function.params if p.name == of.name), ())
+            if contract := self._contract_of_type(kinds, of.context):
+                return self._part(Contract(contract, None), name, steps)
             method = self._method_of_type(of, name, steps)
             return method or Parameter(of.function, of.context, of.name, name)
         return None
@@ -448,6 +478,124 @@ class Project:
                 if isinstance(found, FunctionValue):
                     return found
         return None
+
+    # --- typed contracts ----------------------------------------------------------------------
+
+    def _contract_of_type(self, names: Sequence[str], context: Context) -> Value | None:
+        """`ContractRouterClient<typeof contract>`, also behind type aliases."""
+        if context.module.language != "typescript":
+            return None
+        waiting, seen = [(names, context.module)], 0
+        while waiting and seen < 12:
+            refs, module = waiting.pop(0)
+            seen += 1
+            if any(_CLIENT_TYPE.search(ref) for ref in refs):
+                for ref in refs:
+                    if ref.startswith("typeof "):
+                        first, *rest = ref.removeprefix("typeof ").split(".")
+                        expr: Expr = Name(first)
+                        for part in rest:
+                            expr = Attr(expr, part)
+                        return self.value(expr, Context(module, ""), 1)
+            for ref in refs:
+                if ref in module.aliases:
+                    waiting.append((module.aliases[ref], module))
+                elif ref in module.imports:
+                    source, original = module.imports[ref]
+                    other = self.find_module(module.path, source)
+                    if other and original in other.aliases:
+                        waiting.append((other.aliases[original], other))
+        return None
+
+    def _link_of(self, made: Expr | None, context: Context) -> Made | None:
+        """The link in `createORPCClient(link)`, which holds the server's address."""
+        if not isinstance(made, Call) or not made.args:
+            return None
+        link = self.value(made.args[0], context, 1)
+        return link if isinstance(link, Made) else None
+
+    def _client_made(self, call: Call, target: Value | None, context: Context, steps: int
+    ) -> Contract | None:
+        name = _label(call.func)
+        if context.module.language != "typescript" or not call.args:
+            return None
+        if contract := self._contract_of_type(call.type_names, context):
+            return Contract(contract, self._link_of(call, context))
+        if isinstance(target, External) and name in _FROM_CONTRACT:
+            contract = self.value(call.args[0], context, steps + 1)
+            return Contract(contract, Made(name, call, context)) if contract else None
+        # `createQueryUtils(client)` has the same routes as the client.
+        if _KEEPS_CLIENT.search(name) and isinstance(call.args[0], (Name, Attr)):
+            client = self.value(call.args[0], context, steps + 1)
+            return client if isinstance(client, Contract) else None
+        return None
+
+    def _contract_part(self, call: Call, context: Context, steps: int) -> Made | None:
+        """`oc.route({ method, path }).input(…)` is a route and `c.router({ … })` a group."""
+        current: Expr | None = call
+        for _ in range(12):
+            if not isinstance(current, Call) or not isinstance(current.func, Attr):
+                return None
+            kind = current.func.name
+            if kind in ("route", "router") and current.args:
+                root: Expr | None = current.func.of
+                while isinstance(root, Call) and isinstance(root.func, Attr):
+                    root = root.func.of
+                library = self.value(root, context, steps + 1)
+                name = (
+                    library.name if isinstance(library, External)
+                    else library.by if isinstance(library, Made) else ""
+                )  # fmt: skip
+                if name.startswith(_CONTRACTS):
+                    return Made(f"contract.{kind}", current, context)
+                return None
+            current = current.func.of
+        return None
+
+    def _part(self, client: Contract, name: str, steps: int) -> Contract | None:
+        """`client.users`, down to a route and what is done with it."""
+        if client.use or self.contract_route(client):
+            return replace(client, use=name) if not client.use else None
+        of, prefix = client.of, client.prefix
+        if isinstance(of, Made) and of.by == "contract.router":
+            func, more = of.call.func, of.call.args[1:]
+            before = func.of if isinstance(func, Attr) else None
+            if isinstance(before, Call) and _label(before) == "prefix" and before.args:
+                prefix += self._plain(before.args[0], of.context)  # oc.prefix("/v1").router(…)
+            if more and isinstance(more[0], Obj):  # c.router({ … }, { pathPrefix: "/v1" })
+                given = next((v for k, v in more[0].fields if k == "pathPrefix"), None)
+                prefix += self._plain(given, of.context)
+            inside = self.value(of.call.args[0], of.context, steps + 1)
+        else:
+            inside = of
+        if not isinstance(inside, Record):
+            return None
+        found = self.field(inside, name, steps + 1)
+        return Contract(found, client.link, prefix) if found is not None else None
+
+    def _plain(self, expr: Expr | None, context: Context) -> str:
+        known = self.value(expr, context, 1)
+        if isinstance(known, Texts) and all(isinstance(p, str) for p in known.options[0]):
+            return "".join(str(p) for p in known.options[0])
+        return ""
+
+    def contract_route(self, client: Contract) -> tuple[str, str] | None:
+        """Method and path, when this part of the contract is one route."""
+        of = client.of
+        if isinstance(of, Made) and of.by == "contract.route":
+            obj, context = of.call.args[0], of.context
+        elif isinstance(of, Record):
+            obj, context = of.obj, of.context
+        else:
+            return None
+        if not isinstance(obj, Obj):
+            return None
+        fields = dict(obj.fields)
+        path = self._plain(fields.get("path"), context)
+        method = self._plain(fields.get("method"), context) or "POST"
+        if not path.startswith("/") or ("method" not in fields and isinstance(of, Record)):
+            return None
+        return method.upper(), client.prefix + path
 
     def field(self, record: Record, name: str, steps: int = 0) -> Value | None:
         for key, value in reversed(record.obj.fields):
@@ -516,6 +664,10 @@ class Project:
         if isinstance(func, Attr) and func.name == "format" and isinstance(func.of, Lit):
             return self._formatted(func.of.text, call, context, steps)
         target = self.value(func, context, steps + 1)
+        if client := self._client_made(call, target, context, steps):
+            return client
+        if target is None and context.module.language == "typescript":
+            return self._contract_part(call, context, steps)
         if isinstance(target, External):
             last = target.name.rsplit(".", 1)[-1]
             if target.name == "require" and call.args and isinstance(call.args[0], Lit):
@@ -529,7 +681,7 @@ class Project:
                 return self._joined(Join([call.args[1], call.args[0]]), context, steps)
             if last in _WRAPS_TEXT and len(call.args) == 1:
                 return self.value(call.args[0], context, steps + 1)
-            return Made(target.name, call, context)
+            return self._contract_part(call, context, steps) or Made(target.name, call, context)
         if isinstance(target, ClassValue):
             return Instance(target.cls, target.context, call, context)
         if isinstance(target, FunctionValue):
@@ -545,7 +697,10 @@ class Project:
                     if isinstance(cls, ClassValue):
                         return Instance(cls.cls, cls.context)
                 return None
-            return self._with_arguments(_merge(found), target, call, context, steps)
+            # `if (given) return given; return fallback`: the first may not be known here.
+            filled = (self._with_arguments(v, target, call, context, steps) for v in found)
+            returned = [value for value in filled if value is not None]
+            return _merge(returned) if returned else None
         return None
 
     def _with_arguments(
