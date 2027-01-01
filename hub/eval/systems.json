@@ -1,0 +1,13 @@
+{
+  "plane": {
+    "plane": ["https://github.com/makeplane/plane", "588f4f8cd0bf4248677b4eadb5f24334dc488458"]
+  },
+  "polar": {
+    "polar": ["https://github.com/polarsource/polar", "17554ec283e988a76185a9997218a964510a4cea"]
+  },
+  "label-studio": {
+    "label-studio": ["https://github.com/HumanSignal/label-studio", "9d0cdc66c58d7b36f9afada446edec9a9f3ad96d"],
+    "label-studio-sdk": ["https://github.com/HumanSignal/label-studio-sdk", "2cc638cba0b529f75ecdd76890f098efd57da503"],
+    "label-studio-ml-backend": ["https://github.com/HumanSignal/label-studio-ml-backend", "4eb04121c65c306e611c770ebcba75985b5e115a"]
+  }
+}
