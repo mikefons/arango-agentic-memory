@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .facts import Name, RepoPath
+from .facts import Name, RepoPath, Rewrite
 from .read.parse import load_yaml, mapping
 
 FILE_NAME = ".arango-hub.yml"
@@ -28,9 +28,25 @@ class StatedComponent(_Part):
     name: Name | None = None
 
 
+class StatedRewrite(_Part):
+    """`/api/billing/*` goes to `acme/billing:/*`."""
+
+    match: str = Field(alias="from", pattern=r"^/[^\s?#]*$", max_length=500)
+    to: str = Field(pattern=r"^[^\s:]+:/[^\s?#]*$", max_length=800)
+
+
 class HubFile(_Part):
     exclude: list[str] = Field(default=[], max_length=500)
     components: list[StatedComponent] = Field(default=[], max_length=2000)
+    services: dict[Name, Name] = Field(default={}, max_length=2000)
+    rewrites: list[StatedRewrite] = Field(default=[], max_length=2000)
+
+    def rules(self) -> list[Rewrite]:
+        return [
+            Rewrite(match=r.match, base=[f"component:{target}"], path=path, line=1)
+            for r in self.rewrites
+            for target, _, path in [r.to.partition(":")]
+        ]
 
 
 def parse_hub_file(data: bytes) -> HubFile:

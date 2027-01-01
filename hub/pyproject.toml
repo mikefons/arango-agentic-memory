@@ -29,6 +29,9 @@ arango-memory-hub = "arango_memory_hub.cli:main"
 # Reads checkouts. Kept out of the hub's own process, which never needs the source.
 reader = [
     "pyyaml>=6.0.5",  # earlier versions expand nested `<<` merges without bound
+    "tree-sitter>=0.25",
+    "tree-sitter-python>=0.25",
+    "tree-sitter-typescript>=0.23.2",
 ]
 dev = [
     "arango-memory-hub[reader]",

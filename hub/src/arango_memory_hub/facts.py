@@ -65,6 +65,51 @@ class Dependency(Fact):
     repository: str | None = None  # the canonical address it comes from, when installed from Git
 
 
+Method = Literal["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+# A route's path: parameters are `{}`, and `{*}` stands for the rest of the path.
+RoutePath = Annotated[str, Field(pattern=r"^/[^\s?#]*$", max_length=500)]
+
+
+class Place(Fact):
+    path: RepoPath
+    start: int
+    end: int
+
+
+class Serve(Fact):
+    """A route that this repository answers, or that an OpenAPI file describes."""
+
+    method: Method | None = None  # None: any method, or not known
+    path: RoutePath
+    source: Literal["code", "openapi"] = "code"
+    framework: str
+    registration: Place
+    handler: Place | None = None
+    models: list[Place] = []
+
+
+class RouteCall(Fact):
+    """A call to an HTTP route. Without a path, it is a call the map does not cover."""
+
+    method: Method | None = None
+    path: RoutePath | None = None
+    # What is known about the server: `env:BILLING_URL`, `host:billing:8080`, `name:base_url`.
+    # Empty: the path alone, which a browser sends to the server the page came from.
+    base: list[str] = []
+    via: str
+    line: int
+    missing: str | None = None
+
+
+class Rewrite(Fact):
+    """A gateway or proxy rule. `*` stands for the rest of the path."""
+
+    match: RoutePath
+    base: list[str]
+    path: RoutePath
+    line: int
+
+
 class Service(Fact):
     """A named service in a Compose file or a cluster manifest."""
 
@@ -82,6 +127,9 @@ class FileFacts(Fact):
     status: Literal["read", "partial", "failed"] = "read"
     component: RepoPath | None = None
     depends: list[Dependency] = []
+    serves: list[Serve] = []
+    calls: list[RouteCall] = []
+    rewrites: list[Rewrite] = []
 
 
 class Component(Fact):
@@ -103,4 +151,7 @@ class RepositoryFacts(Fact):
     components: list[Component]
     services: list[Service] = []
     files: list[FileFacts]
+    # From `.arango-hub.yml`. They hold for the whole repository.
+    rewrites: list[Rewrite] = []
+    stated_services: dict[str, str] = {}
     skipped: dict[str, int] = {}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import posixpath
 import re
 from pathlib import Path, PurePosixPath
 
@@ -15,6 +16,7 @@ from ..repo_address import AddressError, canonical_address
 from .files import MAX_BYTES, ReadError, git, list_files
 from .manifests import LOCK_READERS, Lock, Manifest, manifest_reader, with_locked_versions
 from .services import is_compose, read_cluster, read_compose
+from .source import read_source
 
 
 def repository_address(root: Path) -> str:
@@ -91,7 +93,15 @@ def read_repository(
             failed.add(path)  # a name or path that no honest repository has
             hashes[path] = _hash(data)
 
-    components = find_components(checkout.paths, manifests, services, hub_file, repository)
+    source = read_source(checkout, manifests)
+    hashes |= source.hashes
+    serving = {
+        posixpath.dirname(path) or "." for path, serves in source.serves.items()
+        if any(s.source == "code" for s in serves)
+    }  # fmt: skip
+    components = find_components(
+        checkout.paths, manifests, services, hub_file, repository, serving
+    )
     places = [c.path for c in components]
     depends: dict[str, list[Dependency]] = {
         m.path: with_locked_versions(m, locks) for m in manifests
@@ -105,12 +115,19 @@ def read_repository(
         files=[
             FileFacts(
                 path=path, content_hash=digest,
-                status="failed" if path in failed else "read",
+                status=(
+                    "failed" if path in failed else "partial" if path in source.partial else "read"
+                ),
                 component=component_of.get(path) or owner(path, places),
                 depends=depends.get(path, []),
+                serves=source.serves.get(path, []),
+                calls=source.calls.get(path, []),
+                rewrites=source.rewrites.get(path, []),
             )
             for path, digest in sorted(hashes.items())
         ],
+        rewrites=hub_file.rules(),
+        stated_services=hub_file.services,
         skipped=dict(sorted(checkout.skipped.items())),
     )  # fmt: skip
 
