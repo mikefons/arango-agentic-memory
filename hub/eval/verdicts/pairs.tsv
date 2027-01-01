@@ -1,0 +1,9 @@
+from	to	correct	place	why
+plane:apps/space	plane:apps/api	yes	apps/space/app/issues/[anchor]/layout.tsx:42	
+polar:sdk/python	polar:server	yes		client library of this API
+polar:sdk/typescript	polar:server	yes	sdk/typescript/src/auth/index.ts:87	
+polar:server/packages/sdk	polar:server	yes	server/packages/sdk/src/polar_sdk/v2027_01/services/benefit_grants.py:264	client library of this API
+polar:sdk/generator	polar:server	yes	sdk/generator/python/template/src/polar/outpost/client.py:1597	BORDERLINE: the generator does not call the API, but holds hand-written SDK code that does
+polar:server	polar:server/polar/backoffice	no	server/polar/integrations/discord/client.py:34	a call to Discord
+label-studio:web/libs/app-common	label-studio:.	yes	web/libs/app-common/src/pages/AccountSettings/hooks/useHotkeys.ts:116	
+edge-proxy:.	flagsmith:.	no	src/edge_proxy/environments.py:238	right repository, but the service is flagsmith:api; the root only holds the API description

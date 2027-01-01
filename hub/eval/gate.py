@@ -123,6 +123,22 @@ def gate(system: str, checkouts: Path) -> dict[str, Any]:
             caught += 1
         else:
             passed.append((kind, entry[1].model_dump()))
+    # No pinned system has two components with one name, so give another one the target's name.
+    shared = 0
+    for address, entry in good:
+        alike = []
+        for r in bare:
+            there = [c for c in r.components if entry.target in (
+                c.path, f"{short[r.repository]}/{c.path}"
+            ) and (r.repository == address or "/" in str(entry.target))]  # fmt: skip
+            extra = [c.model_copy(update={"id": "copy", "path": "a/copy", "stated_id": c.path})
+                     for c in there]  # fmt: skip
+            alike.append(r.model_copy(update={"components": [*r.components, *extra]}))
+        alone = link(stating(alike, [(address, entry)]))
+        several = [p for p in alone.problems if p.reason.startswith("several")]
+        shared += bool(several) and not alone.stated
+    result["targets with a shared name reported"] = share(shared, len(good))
+
     address, first = good[0]
     wrong_route = first.model_copy(update={"routes": [StatedRoute(path="/no/such/route")]})
     planted_route = link(stating(bare, [(address, wrong_route)]))
