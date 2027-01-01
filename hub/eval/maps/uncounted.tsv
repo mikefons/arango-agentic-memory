@@ -1,1 +1,2 @@
 from	to	package
+polar:sdk/generator/cli_commands/template	polar:sdk/typescript	npm:@polar-sh/sdk

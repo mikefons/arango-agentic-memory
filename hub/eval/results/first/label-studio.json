@@ -1,0 +1,703 @@
+{
+  "system": "label-studio",
+  "unowned": 0,
+  "packages found": "3/31 = 9.7%",
+  "packages missed": [
+    [
+      "label-studio-ml-backend:deploy/nebius",
+      "label-studio-sdk:.",
+      "pypi:label-studio-sdk"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/bert_classifier",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/deepgram",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/docling",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/easyocr",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/flair",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/gliner",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/grounding_dino",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/grounding_sam",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/huggingface_llm",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/huggingface_ner",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/interactive_substring_matching",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/langchain_search_agent",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/llm_interactive",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/mmdetection-3",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/nemo_asr",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/ppocr",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/segment_anything_2_image",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/segment_anything_2_video",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/segment_anything_model",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/segment_anything_video_interactive",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/sklearn_text_classifier",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/spacy",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/tesseract",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/timeseries_segmenter",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/watsonx_llm",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio-ml-backend:label_studio_ml/examples/yolo",
+      "label-studio-ml-backend:.",
+      "pypi:label-studio-ml"
+    ],
+    [
+      "label-studio:.",
+      "label-studio-sdk:.",
+      "pypi:label-studio-sdk"
+    ]
+  ],
+  "packages confirmed correct": "3/3 = 100.0%",
+  "packages confirmed wrong": [],
+  "packages likely correct": "0/0",
+  "packages likely wrong": [],
+  "packages candidate correct": "0/0",
+  "packages candidate wrong": [],
+  "routes found": "2/45 = 4.4%",
+  "routes found by group": {
+    "ls-sdk": {
+      "call seen, no link": 13
+    },
+    "ls-legacy": {
+      "call not seen": 11
+    },
+    "ls-web": {
+      "found": 2,
+      "call not seen": 14,
+      "call seen, no link": 1
+    },
+    "ls-server": {
+      "call not seen": 4
+    }
+  },
+  "routes missed": [
+    [
+      "label-studio-sdk:src/label_studio_sdk/annotations/raw_client.py:314",
+      "DELETE /api/annotations/{}",
+      "call seen, no link",
+      [
+        "('DELETE', '/api/annotations/{}')"
+      ]
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/export_storage/redis/raw_client.py:639",
+      "POST /api/storages/export/redis",
+      "call seen, no link",
+      [
+        "('POST', '/api/storages/export/redis')"
+      ]
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/export_storage/s3/raw_client.py:155",
+      "POST /api/storages/export/s3",
+      "call seen, no link",
+      [
+        "('POST', '/api/storages/export/s3')"
+      ]
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/import_storage/azure/raw_client.py:50",
+      "GET /api/storages/azure",
+      "call seen, no link",
+      [
+        "('GET', '/api/storages/azure')"
+      ]
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/import_storage/redis/raw_client.py:532",
+      "GET /api/storages/redis",
+      "call seen, no link",
+      [
+        "('GET', '/api/storages/redis')"
+      ]
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/import_storage/redis/raw_client.py:901",
+      "PATCH /api/storages/redis/{}",
+      "call seen, no link",
+      [
+        "('PATCH', '/api/storages/redis/{}')"
+      ]
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/import_storage/s3/raw_client.py:963",
+      "DELETE /api/storages/s3/{}",
+      "call seen, no link",
+      [
+        "('DELETE', '/api/storages/s3/{}')"
+      ]
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/projects/raw_client.py:2075",
+      "GET /api/projects/{}",
+      "call seen, no link",
+      [
+        "('GET', '/api/projects/{}')"
+      ]
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/views/raw_client.py:268",
+      "DELETE /api/dm/views/{}",
+      "call seen, no link",
+      [
+        "('DELETE', '/api/dm/views/{}')"
+      ]
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/webhooks/raw_client.py:46",
+      "GET /api/webhooks",
+      "call seen, no link",
+      [
+        "('GET', '/api/webhooks')"
+      ]
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/webhooks/raw_client.py:117",
+      "POST /api/webhooks",
+      "call seen, no link",
+      [
+        "('POST', '/api/webhooks')"
+      ]
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/webhooks/raw_client.py:217",
+      "GET /api/webhooks/{}",
+      "call seen, no link",
+      [
+        "('GET', '/api/webhooks/{}')"
+      ]
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/webhooks/raw_client.py:546",
+      "GET /api/webhooks/{}",
+      "call seen, no link",
+      [
+        "('GET', '/api/webhooks/{}')"
+      ]
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/_legacy/project.py:370",
+      "GET /api/projects/{}/model-versions",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/_legacy/project.py:822",
+      "GET /api/tasks",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/_legacy/project.py:899",
+      "POST /api/dm/views",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/_legacy/project.py:916",
+      "DELETE /api/dm/views/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/_legacy/project.py:1071",
+      "PATCH /api/tasks/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/_legacy/project.py:1230",
+      "GET /api/annotations/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/_legacy/project.py:1253",
+      "PATCH /api/annotations/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/_legacy/project.py:1746",
+      "POST /api/storages/azure",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/_legacy/project.py:2004",
+      "GET /api/storages",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/_legacy/project.py:2249",
+      "GET /api/projects/{}/exports",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio-sdk:src/label_studio_sdk/_legacy/project.py:2325",
+      "POST /api/projects/{}/exports",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/CreateProject/Config/Config.jsx:559",
+      "POST /api/projects/{}/sample-task",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/CreateProject/CreateProject.jsx:50",
+      "PATCH /api/projects/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/CreateProject/CreateProject.jsx:120",
+      "DELETE /api/projects/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/CreateProject/Import/useImportPage.js:25",
+      "POST /api/projects/{}/reimport",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/CreateProject/utils/useDraftProject.js:11",
+      "GET /api/projects",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/CreateProject/utils/useDraftProject.js:25",
+      "POST /api/projects",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/DataManager/DataManager.jsx:54",
+      "GET /api/ml",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/DataManager/DataManager.jsx:151",
+      "POST /api/ml/{}/interactive-annotating",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/Projects/Projects.jsx:57",
+      "GET /api/projects",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/Projects/Projects.jsx:68",
+      "GET /api/projects",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/Settings/DangerZone.jsx:81",
+      "DELETE /api/projects/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/Settings/PredictionsSettings/PredictionsSettings.jsx:23",
+      "GET /api/projects/{}/model-versions",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/Settings/StorageSettings/hooks/useStorageCard.tsx:12",
+      "GET /api/storages|GET /api/storages/export",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/WebhookPage/WebhookPage.jsx:63",
+      "GET /api/webhooks/info",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/libs/editor/src/components/TaskSummary/agreement-dashboard/use-task-summary-data.ts:52",
+      "GET /api/tasks/{}/summary",
+      "call seen, no link",
+      [
+        "('GET', '/api/tasks/{}/summary')"
+      ]
+    ],
+    [
+      "label-studio:label_studio/ml/api_connector.py:199",
+      "POST /webhook",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:label_studio/ml/api_connector.py:236",
+      "POST /predict",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:label_studio/ml/api_connector.py:239",
+      "GET /health",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:label_studio/ml/api_connector.py:247",
+      "POST /setup",
+      "call not seen",
+      []
+    ]
+  ],
+  "linked, but the map has no link": [],
+  "routes confirmed": 0,
+  "routes confirmed correct": "0/0",
+  "routes confirmed to judge": [],
+  "routes likely": 33,
+  "routes likely correct": "0/0",
+  "routes likely to judge": [
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "PATCH /api/users/{}",
+      "src/label_studio_sdk/users/raw_client.py:789",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio:web/libs/app-common",
+      "label-studio:.",
+      "POST /api/current-user/step-up",
+      "web/libs/app-common/src/components/step-up/with-step-up.tsx:42",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "POST /api/projects/{}/tasks/data-column",
+      "src/label_studio_sdk/tasks/raw_client.py:108",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "POST /api/token/refresh",
+      "src/label_studio_sdk/tokens/raw_client.py:180",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "DELETE /api/users/{}",
+      "src/label_studio_sdk/users/raw_client.py:709",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "POST /api/users",
+      "src/label_studio_sdk/users/raw_client.py:610",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "GET /api/jwt/settings",
+      "src/label_studio_sdk/jwt_settings/raw_client.py:37",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "GET /api/users/{}",
+      "src/label_studio_sdk/users/raw_client.py:667",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "POST /api/invite/reset-token",
+      "src/label_studio_sdk/organizations/raw_client.py:50",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "GET /api/current-user/whoami",
+      "src/label_studio_sdk/_extensions/interface/preview/cache.py:163",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "GET /api/session-policy",
+      "src/label_studio_sdk/session_policy/raw_client.py:37",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio:web/libs/core",
+      "label-studio:.",
+      "GET /api/users/{}",
+      "web/libs/core/src/hooks/useResolveUser.ts:27",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio:web/libs/app-common",
+      "label-studio:.",
+      "POST /api/current-user/reset-token",
+      "web/libs/app-common/src/pages/AccountSettings/sections/PersonalAccessToken.tsx:22",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio:web",
+      "label-studio:.",
+      "GET /heidi-tips",
+      "web/apps/labelstudio/src/components/HeidiTips/utils.ts:61",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "PATCH /api/session-policy",
+      "src/label_studio_sdk/session_policy/raw_client.py:87",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "POST /api/fsm/entities/{}/{}/transition",
+      "src/label_studio_sdk/states/raw_client.py:528",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio:web/libs/app-common",
+      "label-studio:.",
+      "GET /api/current-user/token",
+      "web/libs/app-common/src/pages/AccountSettings/sections/PersonalAccessToken.tsx:13",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "GET /api/fsm/entities/{}/{}/history",
+      "src/label_studio_sdk/states/raw_client.py:441",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "GET /api/current-user/token",
+      "src/label_studio_sdk/users/raw_client.py:452",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "GET /api/current-user/hotkeys",
+      "src/label_studio_sdk/users/raw_client.py:200",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "GET /api/dm/actions",
+      "src/label_studio_sdk/actions/raw_client.py:47",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "POST /api/token",
+      "src/label_studio_sdk/tokens/raw_client.py:88",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio:web/libs/app-common",
+      "label-studio:.",
+      "GET /api/current-user/hotkeys",
+      "web/libs/app-common/src/pages/AccountSettings/hooks/useHotkeys.ts:116",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "POST /api/current-user/reset-token",
+      "src/label_studio_sdk/users/raw_client.py:412",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "POST /api/token/blacklist",
+      "src/label_studio_sdk/tokens/raw_client.py:127",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "GET /api/invite",
+      "src/label_studio_sdk/organizations/invites/raw_client.py:43",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "GET /data/{}/{}",
+      "src/label_studio_sdk/files/raw_client.py:265",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "POST /api/jwt/settings",
+      "src/label_studio_sdk/jwt_settings/raw_client.py:90",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "PATCH /api/current-user/hotkeys",
+      "src/label_studio_sdk/users/raw_client.py:307",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "GET /api/users",
+      "src/label_studio_sdk/users/raw_client.py:533",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "POST /api/token/rotate",
+      "src/label_studio_sdk/tokens/raw_client.py:229",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "GET /api/token",
+      "src/label_studio_sdk/tokens/raw_client.py:47",
+      "only one component serves this route"
+    ],
+    [
+      "label-studio-sdk:.",
+      "label-studio:.",
+      "POST /api/dm/actions",
+      "src/label_studio_sdk/actions/raw_client.py:113",
+      "only one component serves this route"
+    ]
+  ],
+  "routes candidate": 1,
+  "calls without a link": {
+    "external": 5,
+    "run time": 54,
+    "not found": 858
+  }
+}
