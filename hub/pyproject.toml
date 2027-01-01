@@ -26,7 +26,13 @@ Repository = "https://github.com/mikefons/arango-agentic-memory"
 arango-memory-hub = "arango_memory_hub.cli:main"
 
 [project.optional-dependencies]
+# Reads checkouts. Kept out of the hub's own process, which never needs the source.
+reader = [
+    "pyyaml>=6.0.5",  # earlier versions expand nested `<<` merges without bound
+]
 dev = [
+    "arango-memory-hub[reader]",
+    "types-pyyaml>=6.0.12",
     "pytest>=8.3.0",
     "testcontainers>=4.8.0",
     "ruff>=0.7.0",
