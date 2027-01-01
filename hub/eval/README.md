@@ -46,6 +46,17 @@ system that nobody has scanned, mapped by hand and committed beforehand.
 Known gaps in the new readers: calls made *from* Go, Go routes registered from a table or through a project's own
 router type, and contracts other than oRPC and ts-rest.
 
+## Third round: Flagsmith, mapped before its first scan
+
+Seven repositories nobody had scanned. Choices made while mapping, before any result was known:
+
+- A client library's call is mapped to Flagsmith's own API, also where the library's default address is a hosted
+  service with closed code: the API declares the same paths. The edge proxy answers some of them too. A link only
+  to the proxy does not count as found.
+- A route counts when the public code registers its path, also when the view behind it is in a private package
+  (change requests, roles). A path registered only inside a private package (SAML) is "no such route".
+- "run time" marks a shared helper whose address comes from its callers.
+
 ## What the first round missed
 
 | Cause | Calls missed |

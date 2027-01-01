@@ -1,0 +1,70 @@
+group	place	from	to	route
+fs-web	flagsmith:frontend/common/services/useAuditLog.ts:25	flagsmith:frontend	flagsmith:api	GET /api/v1/audit
+fs-web	flagsmith:frontend/common/services/useAvailablePermissions.ts:17	flagsmith:frontend	flagsmith:api	GET /api/v1/organisations/permissions|GET /api/v1/projects/permissions|GET /api/v1/environments/permissions
+fs-web	flagsmith:frontend/common/services/useChangeRequest.ts:118	flagsmith:frontend	flagsmith:api	GET /api/v1/environments/{}/list-change-requests
+fs-web	flagsmith:frontend/common/services/useCohort.ts:96	flagsmith:frontend	flagsmith:api	POST /api/v1/environments/{}/cohorts/{}/sync-csv
+fs-web	flagsmith:frontend/common/services/useCohort.ts:119	flagsmith:frontend	flagsmith:api	PATCH /api/v1/environments/{}/cohorts/{}
+fs-web	flagsmith:frontend/common/services/useEmailActivation.ts:26	flagsmith:frontend	flagsmith:api	POST /api/v1/auth/users/resend_activation
+fs-web	flagsmith:frontend/common/services/useEnvironment.ts:32	flagsmith:frontend	flagsmith:api	GET /api/v1/environments
+fs-web	flagsmith:frontend/common/services/useEnvironmentOnboardingStatus.ts:19	flagsmith:frontend	flagsmith:api	GET /api/v1/environments/{}/onboarding-status
+fs-web	flagsmith:frontend/common/services/useExperiment.ts:148	flagsmith:frontend	flagsmith:api	POST /api/v1/environments/{}/experiments/{}/exposures/refresh
+fs-web	flagsmith:frontend/common/services/useFeatureVersion.ts:261	flagsmith:frontend	flagsmith:api	GET /api/v1/environments/{}/features/{}/versions
+fs-web	flagsmith:frontend/common/services/useFeatureVersion.ts:285	flagsmith:frontend	flagsmith:api	POST /api/v1/environments/{}/features/{}/versions/{}/publish
+fs-web	flagsmith:frontend/common/services/useFlagsmithProjectImport.ts:22	flagsmith:frontend	flagsmith:api	POST /api/v1/features/feature-import/{}
+fs-web	flagsmith:frontend/common/services/useGithubIntegration.ts:27	flagsmith:frontend	flagsmith:api	POST /api/v1/organisations/{}/integrations/github
+fs-web	flagsmith:frontend/common/services/useGroup.ts:139	flagsmith:frontend	flagsmith:api	POST /api/v1/organisations/{}/groups/{}/remove-users
+fs-web	flagsmith:frontend/common/services/useIdentity.ts:48	flagsmith:frontend	flagsmith:api	DELETE /api/v1/environments/{}/identities/{}|DELETE /api/v1/environments/{}/edge-identities/{}
+fs-web	flagsmith:frontend/common/services/useMetadataField.ts:164	flagsmith:frontend	flagsmith:api	GET /api/v1/metadata/fields/{}
+fs-web	flagsmith:frontend/common/services/useMetric.ts:50	flagsmith:frontend	flagsmith:api	GET /api/v1/environments/{}/experiment-metrics
+fs-web	flagsmith:frontend/common/services/useMultivariateOption.ts:84	flagsmith:frontend	flagsmith:api	DELETE /api/v1/projects/{}/features/{}/mv-options/{}
+fs-web	flagsmith:frontend/common/services/useOnboardingSupportOptIn.ts:17	flagsmith:frontend	flagsmith:api	POST /api/v1/onboarding/request/send
+fs-web	flagsmith:frontend/common/services/useProject.ts:44	flagsmith:frontend	flagsmith:api	GET /api/v1/projects
+fs-web	flagsmith:frontend/common/services/useProjectChangeRequest.ts:77	flagsmith:frontend	flagsmith:api	POST /api/v1/projects/{}/change-requests
+fs-web	flagsmith:frontend/common/services/useProjectChangeRequest.ts:101	flagsmith:frontend	flagsmith:api	GET /api/v1/projects/{}/change-requests/{}
+fs-web	flagsmith:frontend/common/services/useProjectFlag.ts:193	flagsmith:frontend	flagsmith:api	POST /api/v1/projects/{}/features/{}/remove-owners
+fs-web	flagsmith:frontend/common/services/useSamlConfiguration.ts:58	flagsmith:frontend	-	no such route
+fs-web	flagsmith:frontend/common/services/useServersideEnvironmentKey.ts:28	flagsmith:frontend	flagsmith:api	DELETE /api/v1/environments/{}/api-keys/{}
+fs-web	flagsmith:frontend/common/services/useTag.ts:43	flagsmith:frontend	flagsmith:api	PUT /api/v1/projects/{}/tags/{}
+fs-web	flagsmith:frontend/common/services/useUserPermissions.ts:40	flagsmith:frontend	flagsmith:api	GET /api/v1/organisations/{}/user-detailed-permissions/{}|GET /api/v1/projects/{}/user-detailed-permissions/{}|GET /api/v1/environments/{}/user-detailed-permissions/{}
+fs-web	flagsmith:frontend/common/services/useUserWithRole.ts:13	flagsmith:frontend	flagsmith:api	DELETE /api/v1/organisations/{}/users/{}/roles/{}
+fs-web	flagsmith:frontend/common/services/useWebhooks.ts:16	flagsmith:frontend	flagsmith:api	POST /api/v1/environments/{}/webhooks
+fs-web	flagsmith:frontend/common/services/useWebhooks.ts:24	flagsmith:frontend	flagsmith:api	DELETE /api/v1/environments/{}/webhooks/{}
+fs-web	flagsmith:frontend/common/stores/account-store.js:180	flagsmith:frontend	flagsmith:api	POST /api/v1/auth/{}/activate
+fs-web	flagsmith:frontend/common/stores/feature-list-store.ts:937	flagsmith:frontend	flagsmith:api	GET /api/v1/projects/{}/features/{}
+fs-web	flagsmith:frontend/common/stores/organisation-store.js:133	flagsmith:frontend	flagsmith:api	GET /api/v1/organisations/{}/users
+fs-web	flagsmith:frontend/common/types/requests.ts:334	flagsmith:frontend	-	not a call
+fs-web	flagsmith:frontend/common/types/responses.ts:325	flagsmith:frontend	-	not a call
+fs-web	flagsmith:frontend/web/components/Breadcrumb.tsx:5	flagsmith:frontend	-	not a call
+fs-web	flagsmith:frontend/web/components/FlagSelect.js:12	flagsmith:frontend	-	not a call
+fs-web	flagsmith:frontend/web/components/modals/ConfirmRemoveWebhook.tsx:11	flagsmith:frontend	-	not a call
+fs-web	flagsmith:frontend/web/components/pages/ProjectChangeRequestDetailPage.tsx:229	flagsmith:frontend	-	not a call
+fs-web	flagsmith:frontend/web/components/pages/organisation-settings/tabs/trust-relationships/WorkflowSetupSnippet/WorkflowSetupSnippet.tsx:50	flagsmith:frontend	-	not a call
+fs-js	flagsmith-js-client:event-processor.ts:292	flagsmith-js-client:.	flagsmith:api	POST /api/v1/events
+fs-js	flagsmith-js-client:flagsmith-core.ts:218	flagsmith-js-client:.	flagsmith:api	POST /api/v1/identities
+fs-js	flagsmith-js-client:flagsmith-core.ts:235	flagsmith-js-client:.	flagsmith:api	GET /api/v1/identities
+fs-js	flagsmith-js-client:flagsmith-core.ts:245	flagsmith-js-client:.	flagsmith:api	GET /api/v1/flags
+fs-js	flagsmith-js-client:flagsmith-core.ts:260	flagsmith-js-client:.	flagsmith:api	POST /api/v1/analytics/flags
+fs-js	flagsmith-js-client:flagsmith-core.ts:433	flagsmith-js-client:.	-	not a call
+fs-js	flagsmith-js-client:flagsmith-core.ts:912	flagsmith-js-client:.	-	run time
+fs-node	flagsmith-nodejs-client:sdk/analytics.ts:67	flagsmith-nodejs-client:.	flagsmith:api	POST /api/v1/analytics/flags
+fs-node	flagsmith-nodejs-client:sdk/events.ts:458	flagsmith-nodejs-client:.	flagsmith:api	POST /api/v1/events
+fs-node	flagsmith-nodejs-client:sdk/index.ts:542	flagsmith-nodejs-client:.	-	run time
+fs-node	flagsmith-nodejs-client:sdk/utils.ts:106	flagsmith-nodejs-client:.	-	run time
+fs-python	flagsmith-python-client:flagsmith/analytics.py:81	flagsmith-python-client:.	flagsmith:api	POST /api/v1/analytics/flags
+fs-python	flagsmith-python-client:flagsmith/analytics.py:432	flagsmith-python-client:.	flagsmith:api	POST /api/v1/events
+fs-python	flagsmith-python-client:flagsmith/flagsmith.py:494	flagsmith-python-client:.	flagsmith:api	GET /api/v1/environment-document
+fs-python	flagsmith-python-client:flagsmith/flagsmith.py:566	flagsmith-python-client:.	flagsmith:api	GET /api/v1/flags
+fs-python	flagsmith-python-client:flagsmith/flagsmith.py:594	flagsmith-python-client:.	flagsmith:api	POST /api/v1/identities
+fs-python	flagsmith-python-client:flagsmith/flagsmith.py:612	flagsmith-python-client:.	-	not a call
+fs-python	flagsmith-python-client:flagsmith/streaming_manager.py:33	flagsmith-python-client:.	-	external
+fs-edge	edge-proxy:src/edge_proxy/environments.py:238	edge-proxy:.	flagsmith:api	GET /api/v1/environment-document
+fs-mcp	flagsmith:mcp/src/flagsmith_mcp/oauth.py:61	flagsmith:mcp	flagsmith:api	GET /api/v1/organisations
+fs-common	flagsmith-common:src/common/core/cli/healthcheck.py:103	flagsmith-common:.	-	run time
+fs-api	flagsmith:api/custom_auth/oauth/github.py:35	flagsmith:api	-	external
+fs-api	flagsmith:api/edge_api/identities/edge_request_forwarder.py:27	flagsmith:api	-	external
+fs-api	flagsmith:api/integrations/github/client.py:189	flagsmith:api	-	external
+fs-api	flagsmith:api/integrations/github/client.py:316	flagsmith:api	-	external
+fs-api	flagsmith:api/integrations/gitlab/client/api.py:196	flagsmith:api	-	external
+fs-api	flagsmith:api/integrations/gitlab/client/api.py:233	flagsmith:api	-	external
+fs-api	flagsmith:api/integrations/gitlab/client/api.py:254	flagsmith:api	-	external
+fs-api	flagsmith:api/integrations/grafana/grafana.py:35	flagsmith:api	-	external
