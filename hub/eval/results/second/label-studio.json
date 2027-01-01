@@ -1,0 +1,141 @@
+{
+  "system": "label-studio",
+  "unowned": 0,
+  "packages found": "31/31 = 100.0%",
+  "packages missed": [],
+  "packages confirmed correct": "31/31 = 100.0%",
+  "packages confirmed wrong": [],
+  "packages likely correct": "0/0",
+  "packages likely wrong": [],
+  "packages candidate correct": "0/0",
+  "packages candidate wrong": [],
+  "routes found": "30/45 = 66.7%",
+  "routes found by group": {
+    "ls-sdk": {
+      "found": 13
+    },
+    "ls-legacy": {
+      "found": 11
+    },
+    "ls-web": {
+      "found": 3,
+      "call not seen": 14
+    },
+    "ls-server": {
+      "found": 3,
+      "call seen, no link": 1
+    }
+  },
+  "routes missed": [
+    [
+      "label-studio:web/apps/labelstudio/src/pages/CreateProject/Config/Config.jsx:559",
+      "POST /api/projects/{}/sample-task",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/CreateProject/CreateProject.jsx:50",
+      "PATCH /api/projects/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/CreateProject/CreateProject.jsx:120",
+      "DELETE /api/projects/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/CreateProject/Import/useImportPage.js:25",
+      "POST /api/projects/{}/reimport",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/CreateProject/utils/useDraftProject.js:11",
+      "GET /api/projects",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/CreateProject/utils/useDraftProject.js:25",
+      "POST /api/projects",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/DataManager/DataManager.jsx:54",
+      "GET /api/ml",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/DataManager/DataManager.jsx:151",
+      "POST /api/ml/{}/interactive-annotating",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/Projects/Projects.jsx:57",
+      "GET /api/projects",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/Projects/Projects.jsx:68",
+      "GET /api/projects",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/Settings/DangerZone.jsx:81",
+      "DELETE /api/projects/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/Settings/PredictionsSettings/PredictionsSettings.jsx:23",
+      "GET /api/projects/{}/model-versions",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/Settings/StorageSettings/hooks/useStorageCard.tsx:12",
+      "GET /api/storages|GET /api/storages/export",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:web/apps/labelstudio/src/pages/WebhookPage/WebhookPage.jsx:63",
+      "GET /api/webhooks/info",
+      "call not seen",
+      []
+    ],
+    [
+      "label-studio:label_studio/ml/api_connector.py:239",
+      "GET /health",
+      "call seen, no link",
+      [
+        "('GET', '/health')",
+        "('GET', '/predict')",
+        "('GET', '/validate')",
+        "('POST', '/health')",
+        "('POST', '/predict')",
+        "('POST', '/validate')"
+      ]
+    ]
+  ],
+  "linked, but the map has no link": [],
+  "routes confirmed": 0,
+  "routes confirmed correct": "0/0",
+  "routes confirmed to judge": [],
+  "routes likely": 184,
+  "routes likely correct": "39/40 = 97.5%",
+  "routes likely to judge": [],
+  "routes candidate": 5,
+  "calls without a link": {
+    "external": 5,
+    "run time": 50,
+    "not found": 612
+  }
+}
