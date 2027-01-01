@@ -1,0 +1,68 @@
+[project]
+name = "arango-memory-hub"
+version = "0.1.0.dev0"
+description = "Optional add-on for Arango Agentic Memory — maps dependencies between repositories"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Michael Fonseca" }]
+dependencies = [
+    # The hub uses parts of the core that are not a published interface, so each core minor
+    # version is allowed only after the hub's tests pass against it.
+    "arango-memory>=0.13.0,<0.14",
+    "python-arango>=8.1.0",
+    "fastapi>=0.118.0",
+    "uvicorn[standard]>=0.32.0",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.6.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/mikefons/arango-agentic-memory"
+Repository = "https://github.com/mikefons/arango-agentic-memory"
+
+[project.scripts]
+arango-memory-hub = "arango_memory_hub.cli:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "testcontainers>=4.8.0",
+    "ruff>=0.7.0",
+    "mypy>=1.13.0",
+    "httpx>=0.27.0",
+    # The boundary tests compare the core's MCP tool list with and without the hub.
+    "arango-memory[mcp]",
+]
+core-tests = ["arango-memory[dev]"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/arango_memory_hub"]
+
+[tool.uv.sources]
+arango-memory = { path = "../core", editable = true }
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+# The environment is cleared before the core reads it at import.
+"tests/conftest.py" = ["E402"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
