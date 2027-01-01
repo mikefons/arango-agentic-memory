@@ -30,6 +30,7 @@ from .syntax import Attr, Call, Expr, Lit, Name, Obj
 HELPER_STEPS = 4
 
 _VERBS = {method.lower(): method for method in METHODS} | {method: method for method in METHODS}
+_BY_ARGUMENT = ("request", "stream", "build_request")  # the method is an argument
 _MODULES = {"httpx", "requests", "axios", "ky", "got", "superagent", "aiohttp"}
 _FETCH = {
     "fetch", "window.fetch", "globalThis.fetch", "global.fetch", "self.fetch", "node-fetch",
@@ -157,7 +158,9 @@ class CallFinder:
         named = _receiver(call) if via.startswith("client.") else ""
         for option in self._texts(url, context) or ((),):
             for start in self._base(base, context):
-                if named and not start and option and str(option[0]).startswith("/"):
+                if named and not start and option and (
+                    str(option[0]).startswith("/") or _path_first(call)
+                ):
                     start = (Hole("name", named),)
                 yield _Request(method, _joined(start, option), via, context, call.line)
 
@@ -222,7 +225,10 @@ class CallFinder:
                 return self._by_verb(verb, call, receiver, context, f"{receiver.by}.{verb}")
             if self._is_client_type(receiver):
                 return self._by_verb(verb, call, None, context, f"client.{verb}")
-            if self._seems_client(call.func.of, receiver) and self._is_path(first, context):
+            if self._seems_client(call.func.of, receiver) and (
+                self._is_path(first, context)
+                or (_path_first(call) and self._is_relative(first, context))
+            ):
                 return self._by_verb(verb, call, None, context, f"client.{verb}")
         if self._seems_fetch(call.func, target) and self._is_path(first, context):
             options = args[1] if len(args) > 1 else None
@@ -251,11 +257,13 @@ class CallFinder:
             if isinstance(record, Record):
                 return self._described(record, made, via, _VERBS[verb])
             return _VERBS[verb], first, made, via
-        if verb in ("request", "stream", "build_request"):
+        if verb in _BY_ARGUMENT:
             if len(args) == 1 and isinstance(
                 record := self._project.value(args[0], context), Record
             ):
                 return self._described(record, made, via, None)
+            if _path_first(call):
+                return self._method(named["method"], context), args[0], made, via
             method = args[0] if args else named.get("method")
             url = args[1] if len(args) > 1 else named.get("url")
             return self._method(method, context), url, made, via
@@ -355,6 +363,12 @@ class CallFinder:
                 return True
         return False
 
+    def _is_relative(self, expr: Expr | None, context: Context) -> bool:
+        return any(
+            option and isinstance(option[0], str) and re.match(r"^[\w.-]+/", option[0])
+            for option in self._texts(expr, context)
+        )
+
     # --- helpers ------------------------------------------------------------------------------
 
     def _bind(
@@ -429,6 +443,12 @@ _SERVER = re.compile(r"(Router|FastAPI|Flask|Blueprint|express|fastify|Hono|Test
 def _receiver(call: Call) -> str:
     of = call.func.of if isinstance(call.func, Attr) else None
     return of.id if isinstance(of, Name) else of.name.lstrip("#") if isinstance(of, Attr) else ""
+
+
+def _path_first(call: Call) -> bool:
+    """`client.request("api/users/", method="GET")`, as some generated Python clients write it."""
+    verb = call.func.name if isinstance(call.func, Attr) else ""
+    return verb in _BY_ARGUMENT and len(call.args) == 1 and "method" in call.named
 
 
 def _of(value: Parameter) -> str:

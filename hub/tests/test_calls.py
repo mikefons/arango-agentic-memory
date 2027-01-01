@@ -163,6 +163,24 @@ def test_a_generated_client_is_read(tmp_path: Path) -> None:
     assert {(c.method, c.path) for c in found} == {("GET", "/api/v1/items/{}"), ("POST", "/items")}
 
 
+def test_a_generated_python_client_is_read(tmp_path: Path) -> None:
+    found = calls(tmp_path, {
+        "raw.py": (
+            "class Users:\n"
+            "    def __init__(self, *, client_wrapper): self._client_wrapper = client_wrapper\n"
+            "    def update(self, id):\n"
+            "        self._client_wrapper.httpx_client.request(\n"
+            "            f'api/users/{quote(id)}/', method='PATCH', json={})\n"
+            "    def list(self):\n"
+            "        self._client_wrapper.httpx_client.request('api/users/', method='GET')\n"
+            "    def other(self):\n"
+            "        self._client_wrapper.httpx_client.request('hello', method='GET')\n"
+        ),
+    })  # fmt: skip
+    base = ("name:httpx_client",)
+    assert short(found) == {("PATCH", "/api/users/{}", base), ("GET", "/api/users", base)}
+
+
 def test_text_is_not_a_call(tmp_path: Path) -> None:
     found = calls(tmp_path, {
         "package.json": '{"name": "web"}',
