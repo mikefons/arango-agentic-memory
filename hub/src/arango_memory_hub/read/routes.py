@@ -31,13 +31,15 @@ from .evaluate import (
 )
 from .parse import mapping, strings
 from .paths import METHODS, PARAMETER, from_regex, normal
-from .syntax import Attr, Call, Expr, Function, Lit, Module, Name, Obj, Seq
+from .syntax import Attr, Call, Class, Expr, Function, Lit, Module, Name, Obj, Seq
 
 _VERBS = {m.lower(): m for m in METHODS}
 _ROUTERS = {
     "FastAPI": "fastapi", "APIRouter": "fastapi",
     "Flask": "flask", "Blueprint": "flask", "Quart": "flask", "APIFlask": "flask",
 }  # fmt: skip
+# Libraries whose `Api` and `Namespace` hold routes written as classes.
+_RESTFUL = {"flask_restx", "flask_restful", "flask_restplus"}
 _EXPRESS = {"express", "express.Router", "express.default", "express.express"}
 _APP_NAME = re.compile(r"(^|_)(app|application|router|server|api|blueprint|bp)$|(App|Router)$")
 _NEXT_FILE = re.compile(r"^(?:src/)?(?:app/(.*?)/?route|pages/(api(?:/.*)?))\.[cm]?[jt]sx?$")
@@ -70,6 +72,9 @@ class RouteFinder:
             for function in list(module.functions.values()):
                 for decorator in function.decorators:
                     self._decorated(module, function, decorator)
+            for cls in module.classes.values() if module.language == "python" else ():
+                for decorator in cls.decorators:
+                    self._class_decorated(module, cls, decorator)
             for scope, call in module.calls:
                 self._registered(call, Context(module, scope))
             self._next_file(module)
@@ -108,9 +113,14 @@ class RouteFinder:
             framework = _ROUTERS.get(by.rsplit(".", 1)[-1])
             if framework is None and by in _EXPRESS:
                 framework = "express"
+            key = f"{where.module.path}@{id(call)}"
+            library, _, kind = by.partition(".")
+            if library in _RESTFUL and kind in ("Api", "Namespace"):
+                framework = "flask"
+                if key not in self._own:
+                    self._restful(key, kind, call, where)
             if framework is None:
                 return None
-            key = f"{where.module.path}@{id(call)}"
             if key not in self._own:
                 given = call.named.get("prefix") or call.named.get("url_prefix")
                 self._own[key] = self._path(given, where) or ""
@@ -125,6 +135,19 @@ class RouteFinder:
                 owner = function_key(FunctionValue(value.function, value.context))
                 return f"{owner}({value.name})", framework
         return None
+
+    def _restful(self, key: str, kind: str, call: Call, where: Context) -> None:
+        """`Api(app, prefix="/v1")` and `Namespace("users", path="/people")`"""
+        args, named = call.args, call.named
+        if kind == "Namespace":
+            given = named.get("path") or (args[2] if len(args) > 2 else None)
+            name = args[0] if args else named.get("name")
+            self._own[key] = self._path(given, where) or f"/{self._path(name, where) or ''}"
+            return
+        self._own[key] = self._path(named.get("prefix"), where) or ""
+        parent = self._router(self._project.value(args[0] if args else named.get("app"), where))
+        if parent and parent[0] != key:
+            self._mounts[key].append((parent[0], "", False))
 
     def _prefixes(self, router: str, above: tuple[str, ...]) -> list[str]:
         own = self._own.get(router, "")
@@ -194,6 +217,34 @@ class RouteFinder:
                 )
             )  # fmt: skip
 
+    def _class_decorated(self, module: Module, cls: Class, decorator: Expr | None) -> None:
+        """`@users.route("/<int:id>", "/me")` on a class with a method for each verb."""
+        if not isinstance(decorator, Call) or _last_name(decorator.func) != "route":
+            return
+        context = Context(module, cls.name.rpartition(".")[0])
+        router = (
+            self._router(self._project.value(decorator.func.of, context))
+            if isinstance(decorator.func, Attr) else None
+        )  # fmt: skip
+        if router:
+            self._class_route(
+                router, ClassValue(cls, context), decorator.args, decorator, context
+            )
+
+    def _class_route(
+        self, router: tuple[str, str], view: ClassValue, paths: Sequence[Expr | None],
+        call: Call, context: Context,
+    ) -> None:  # fmt: skip
+        methods = tuple(dict.fromkeys(self._class_methods(view, 0))) or (None,)
+        for path in (p for expr in paths for p in self._paths(expr, context)):
+            self._routes.append(
+                _Route(
+                    router[0], methods, path, router[1],
+                    Place(path=context.module.path, start=call.line, end=call.end),
+                    _place(view), (),
+                )
+            )  # fmt: skip
+
     def _registered(self, call: Call, context: Context) -> None:
         target = self._project.value(call.func, context)
         if isinstance(target, FunctionValue):
@@ -217,6 +268,20 @@ class RouteFinder:
                 prefix = self._path(given, context) or ""
                 replaces = verb == "register_blueprint" and given is not None
                 self._mounts[inner[0]].append((key, prefix, replaces))
+        elif verb == "add_namespace" and args:
+            inner = self._router(self._project.value(args[0], context))
+            given = args[1] if len(args) > 1 else named.get("path")
+            if inner and inner[0] != key:
+                prefix = self._path(given, context) or ""
+                self._mounts[inner[0]].append((key, prefix, bool(prefix)))
+        elif verb == "init_app" and args and framework == "flask":
+            outer = self._router(self._project.value(args[0], context))
+            if outer and outer[0] != key:
+                self._mounts[key].append((outer[0], "", False))
+        elif verb == "add_resource" and args:
+            resource = self._project.value(args[0], context)
+            if isinstance(resource, ClassValue):
+                self._class_route(router, resource, args[1:], call, context)
         elif verb == "use" and framework == "express":
             paths = self._paths(args[0], context) if args else []
             for arg in args[1:] if paths else args:

@@ -320,3 +320,17 @@ def test_a_guess_is_no_evidence_for_a_better_link(tmp_path: Path) -> None:
     ))  # fmt: skip
     (only,) = link([shop, web]).links
     assert (only.certainty, [p.line for p in only.places]) == ("likely", [1])
+
+
+def test_a_host_under_the_components_own_home_page(tmp_path: Path) -> None:
+    api = read(tmp_path, "api", service("api", "GET /v1/invoices/{id}"))
+    code = "fetch(`https://api.acme.com/v1/invoices/${id}`)"
+    for page, expected in {
+        "https://www.acme.com/docs": {("sdk", "api", "GET /v1/invoices/{}", "likely")},
+        "https://github.com/acme/sdk": set(),
+        "https://me.com": set(),
+        "https://other.acme.com": set(),
+    }.items():
+        package = json.dumps({"name": "sdk", "homepage": page})
+        sdk = read(tmp_path, f"sdk{len(page)}", {"package.json": package, "src/a.ts": code})
+        assert short(link([sdk, api]), sdk, api) == expected, page

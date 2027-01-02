@@ -266,7 +266,9 @@ class _Linker:
             else:
                 self._leave(part, file, call, "not found")
             return
-        certainty, reason = self._judge(found, call, path, base)
+        # `api.acme.com` is no stranger to a component whose home page is `acme.com`.
+        strange = [h for h in base if not h.startswith("host:") or not self._is_own(part, h[5:])]
+        certainty, reason = self._judge(found, call, path, strange)
         for match in found:
             self._route(part, file, call, match, certainty, reason)
 
@@ -376,9 +378,16 @@ class _Linker:
                 known_host = self._host(part, hint[5:])
                 if known_host is not None:
                     return known_host
+                if self._is_own(part, hint[5:]):
+                    continue
                 if not variables and _is_external(hint[5:]):
                     return _Target(None, "external")
         return None
+
+    @staticmethod
+    def _is_own(part: _Part, host: str) -> bool:
+        name, site = host.partition(":")[0], part.component.site
+        return site is not None and (name == site or name.endswith("." + site))
 
     def _given(self, part: _Part, variable: str) -> tuple[set[str], bool]:
         """Addresses that deployment files give to a variable, and whether they give them to this

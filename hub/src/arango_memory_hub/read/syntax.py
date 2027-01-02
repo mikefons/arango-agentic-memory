@@ -57,6 +57,7 @@ class Call(Expr):
     named: dict[str, Expr | None]
     line: int
     end: int
+    type_names: tuple[str, ...] = ()  # `create<Client>()`
 
 
 @dataclass(eq=False, slots=True)
@@ -145,6 +146,10 @@ class Module:
     classes: dict[str, Class] = field(default_factory=dict)
     # (function, name) → everything assigned to that name there.
     names: dict[tuple[str, str], list[Expr | None]] = field(default_factory=dict)
+    # TypeScript: (function, name) → names in the declared type of that variable, and type alias →
+    # names in it. `typeof x` is kept as "typeof x".
+    declared: dict[tuple[str, str], tuple[str, ...]] = field(default_factory=dict)
+    aliases: dict[str, tuple[str, ...]] = field(default_factory=dict)
     # Exported name → expression, for the forms that are not plain definitions.
     exports: dict[str, Expr | None] = field(default_factory=dict)
     exported: set[str] = field(default_factory=set)

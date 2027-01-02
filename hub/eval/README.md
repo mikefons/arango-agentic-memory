@@ -11,7 +11,7 @@ are made, but too many are missed: on Label Studio, and on all of Dify, the syst
 | Plane | 67 of 67 | 67 of 67 | 46 of 55, 84% | 39 of 40 |
 | Polar | 56 of 56 | 56 of 56 | 45 of 46, 98% | 40 of 40 |
 | Label Studio, its SDK and ML backend | 31 of 31 | 31 of 31 | **30 of 45, 67%** | 39 of 40 |
-| Dify (fair check) | 71 of 71 | 71 of 71 | **0 of 42** | 2 of 2 |
+| Dify (fair check, first scan) | 71 of 71 | 71 of 71 | **0 of 42** | 2 of 2 |
 
 No system produced a *confirmed* route link, so the 98% target for those was **not tested**. A route link is
 confirmed only when settings or a hub file say which service is meant.
@@ -21,23 +21,43 @@ confirmed only when settings or a hub file say which service is meant.
 They were scored after fixing what the first scan got wrong, on the same systems. The first scan found 2 of
 55, 0 of 46 and 2 of 45 routes, and 3 of 31 of Label Studio's packages (`results/first/`). The fixes are
 general, with no rule for one project, but only Dify shows how the scanner does on code it was not
-improved on. Nothing was changed after Dify was scanned.
+improved on. That row is its first and only fair scan.
 
 Support for clients that take the path first (`client.request("api/x", method="GET")`) was also added before the
 first scan, because it was seen in Label Studio's SDK while choosing the systems.
 
-## What is missed
+## Second round: three readers added
+
+Flask-RESTX servers, Go servers and typed contracts are now read, and a default host under a component's own home page
+(`api.dify.ai` under `dify.ai`) is no longer taken for a stranger's. Scored again on the same systems
+(`results/second/`):
+
+| System | Routes found | Likely route links correct |
+|---|---|---|
+| Plane | 46 of 55, 84% | 39 of 40 (31 of them newly drawn) |
+| Polar | 45 of 46, 98% | 40 of 40 |
+| Label Studio, its SDK and ML backend | **30 of 45, 67%** | 39 of 40 |
+| Dify, **after fixing what it showed** | 42 of 42 | 40 of 40 (all newly drawn) |
+
+Package links did not change. **This does not pass the gate.** Dify is no longer a fair check, because the readers were written
+while looking at it. Label Studio is still below the target. What counts next is the first scan of a
+system that nobody has scanned, mapped by hand and committed beforehand.
+
+Known gaps in the new readers: calls made *from* Go, Go routes registered from a table or through a project's own
+router type, and contracts other than oRPC and ts-rest.
+
+## What the first round missed
 
 | Cause | Calls missed |
 |---|---|
-| **Flask-RESTX** routes (`@namespace.route` on a `Resource` class) are not read. Dify's server declares over 1,300 | 38 of Dify's 42 |
-| **Typed contracts** are not followed: `consoleQuery.apps.byAppId.get()` names a route without writing it | 23 of the same 38 |
-| **Go** servers are not read | 4 of Dify's 42 |
+| **Flask-RESTX** routes (`@namespace.route` on a `Resource` class) were not read. Dify's server declares over 1,300 | 38 of Dify's 42 |
+| **Typed contracts** were not followed: `consoleQuery.apps.byAppId.get()` names a route without writing it | 23 of the same 38 |
+| **Go** servers were not read | 4 of Dify's 42 |
 | **Calls by name** through a table of endpoints: `api.callApi("updateProject")` | 14 of Label Studio's 15 |
 | A part of the path that is chosen at run time, or set in a subclass | most of Plane's 9 |
 
-All 19 calls in the Dify sample that write out their path were read correctly. They have no link because the
-server's side was not read.
+The last two rows are still missed. All 19 calls in the Dify sample that write out their path were read correctly
+in the first scan. They had no link because the server's side was not read.
 
 Both wrong links have one cause: a fixed word was matched with a route that only takes an id there, such as
 `/memberships/filter-schema` with `/memberships/<int:user_pk>`.

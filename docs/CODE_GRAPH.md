@@ -592,7 +592,7 @@ memory links cannot be rebuilt, so they always get a real migration.
 
 | Part | First release | Rules |
 |---|---|---|
-| Served routes | FastAPI, Flask, Django, Express, NestJS, Next.js; OpenAPI files | Read decorators **and** function-call registration. Join router prefixes |
+| Served routes | FastAPI, Flask, Flask-RESTX, Django, Express, NestJS, Next.js, Go (standard library and common routers); OpenAPI files | Read decorators **and** function-call registration. Join router prefixes |
 | Calls | `httpx`, `requests`, `fetch`, `axios` | The path must be an argument of a call. Text elsewhere does not count |
 | Helper functions | The project's own `get(path)` or `post(path)` wrappers | Follow a helper that passes its argument on to a known client, up to four steps |
 | Relative addresses and gateways | Next.js rewrites, Vite proxy settings, and `rewrites` in `.arango-hub.yml` | `fetch("/api/invoices")` follows the rewrite to the real service and path. Settings files are read, never run, so only literal values count |
@@ -1297,8 +1297,10 @@ evidence behind them.
 **Gate 0 was not passed (2027-01-01).** Measured on Plane, Polar, and Label Studio with its SDK and ML
 backend, and then on Dify, which was kept aside as a fair check. Package links met every target on all four.
 Route links were correct when made (118 of 120 judged on the first three), but too few were found: 84%, 98%
-and **67%**, and **none** of 42 on Dify. The reader does not know Flask-RESTX servers, typed API contracts, Go servers
-or calls through a table of endpoints. So no coordination is built yet. Details and limits:
+and **67%**, and **none** of 42 on Dify. The reader did not know Flask-RESTX servers, typed API contracts, Go servers
+or calls through a table of endpoints. The first three were added in a second round. Dify then scored 42 of 42, but
+it no longer counts as a fair check, and Label Studio is still at 67%. So the gate stays closed until a system that
+nobody has scanned passes. No coordination is built yet. Details and limits:
 [hub/eval](../hub/eval/README.md).
 
 Gate 1 is the important one. A hub nobody trusts, or that warns too often, is worse than none.

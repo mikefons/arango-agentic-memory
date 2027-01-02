@@ -11,6 +11,7 @@ from ..facts import RouteCall
 from .evaluate import (
     ClassValue,
     Context,
+    Contract,
     External,
     FunctionValue,
     Hole,
@@ -26,7 +27,7 @@ from .evaluate import (
     function_key,
     passed_on,
 )
-from .paths import METHODS, normal
+from .paths import METHODS, PARAMETER, normal
 from .syntax import Attr, Call, Expr, Lit, Name, Obj
 
 HELPER_STEPS = 4
@@ -56,6 +57,14 @@ _CAMEL_CLIENT = re.compile(r"(Client|Http|Api|API|Session|Axios|Fetcher)$")
 _PATH_NAME = re.compile(r"(path|url|uri|endpoint|route|href|resource|suffix)$", re.I)
 _BASE_NAME = re.compile(r"(url|uri|base|host|api|endpoint|origin|server|address|addr|root)", re.I)
 _ADDRESS = re.compile(r"^(?:https?|wss?)://", re.I)
+
+# What is done with a route of a contract when it is called. `queryKey` only names a cache entry.
+_CONTRACT_USES = {
+    "", "call", "query", "mutate", "mutation", "queryOptions", "mutationOptions",
+    "infiniteOptions", "streamedOptions", "liveOptions", "useQuery", "useMutation",
+    "useInfiniteQuery", "useSuspenseQuery", "useSuspenseInfiniteQuery", "fetchQuery",
+    "prefetchQuery", "ensureQueryData",
+}  # fmt: skip
 
 MethodValue = str | Hole | None
 
@@ -151,6 +160,9 @@ class CallFinder:
     # --- direct calls -------------------------------------------------------------------------
 
     def _request(self, call: Call, target: Value | None, context: Context) -> Iterator[_Request]:
+        if isinstance(target, Contract):
+            yield from self._by_contract(call, target, context)
+            return
         described = self._client_call(call, target, context)
         if described is None:
             return
@@ -165,6 +177,34 @@ class CallFinder:
                 ):
                     start = (Hole("name", named),)
                 yield _Request(method, _joined(start, option), via, context, call.line)
+
+    def _by_contract(self, call: Call, client: Contract, context: Context) -> Iterator[_Request]:
+        """`api.users.byId.get(…)`, where the contract says method and path."""
+        route = self._project.contract_route(client)
+        if route is None or client.use.removeprefix("experimental_") not in _CONTRACT_USES:
+            return
+        if client.link and client.link.by.rsplit(".", 1)[-1] == "RPCLink":
+            return  # it posts to addresses of its own, not to the routes in the contract
+        method, path = route[0], PARAMETER.sub("{}", route[1])
+        start = self._server(client.link)
+        yield _Request(method, _joined(start, (path,)), "contract", context, call.line)
+
+    def _server(self, link: Made | None) -> Text:
+        """The address in `new OpenAPILink(contract, { url })` or `initClient(c, { baseUrl })`."""
+        options = next((a for a in link.call.args if isinstance(a, Obj)), None) if link else None
+        given = [v for k, v in options.fields if k in ("url", "baseUrl")] if options else []
+        if not link or not given:
+            return (Hole("name", "base"),)
+        address, context = given[0], link.context
+        value = self._project.value(address, context)
+        if isinstance(value, FunctionValue) and value.function.returns:
+            address = value.function.returns[0]
+            context = Context(value.context.module, value.function.name)
+        func = address.func if isinstance(address, Call) else None
+        if isinstance(address, Call) and isinstance(func, Name) and func.id == "URL":
+            address = address.args[0] if address.args else None
+        found = self._texts(address, context)
+        return found[0] if found else (Hole("name", "base"),)
 
     def _texts(self, url: Expr | None, context: Context) -> list[Text]:
         found = self._project.texts(url, context) or ()
@@ -465,6 +505,12 @@ def _host(text: str) -> str:
 def _take_apart(request: _Request) -> _Found | _Helper | None:
     """Splits an address into the server and the path."""
     parts = [p for p in request.url if p != ""]
+    for position in range(len(parts) - 1, 0, -1):
+        part = parts[position]
+        if isinstance(part, str) and _ADDRESS.match(part.lstrip("/")):
+            # `new URL("http://api/v1", origin)`: a whole address replaces what is before it.
+            parts = [part.lstrip("/"), *parts[position + 1 :]]
+            break
     base: list[str] = []
     prefix = ""
     relative = False

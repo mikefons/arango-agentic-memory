@@ -390,3 +390,81 @@ def test_this_repositorys_routes_and_calls_are_found() -> None:
     # These files only mention routes, in text.
     texts = [f for f in facts.files if f.path.endswith(("lib/explainer.ts", "src/schema.ts"))]
     assert texts and not any(f.calls for f in texts)
+
+
+def test_typed_contracts(tmp_path: Path) -> None:
+    found = calls(tmp_path, {
+        "package.json": '{"name": "web"}',
+        "contract.ts": (
+            "import { oc } from '@orpc/contract'\n"
+            "const get = oc.route({ method: 'GET', path: '/users/{id}' }).input(a).output(b)\n"
+            "const create = oc.input(a).route({ path: '/users' })\n"
+            "export const contract = { users: { byId: { get }, create }, ...others }\n"
+            "const others = oc.prefix('/v2').router({ ping: oc.route({ method: 'GET', "
+            "path: '/ping' }) })\n"
+            "export const second = { others }\n"
+        ),
+        "client.ts": (
+            "import type { ContractRouterClient } from '@orpc/contract'\n"
+            "import { contract, second } from './contract'\n"
+            "import { createORPCClient } from '@orpc/client'\n"
+            "import { createTanstackQueryUtils } from '@orpc/tanstack-query'\n"
+            "import { OpenAPILink } from '@orpc/openapi-client/fetch'\n"
+            "import { RPCLink } from '@orpc/client/fetch'\n"
+            "export type Client = Simple<ContractRouterClient<typeof contract>>\n"
+            "const link = new OpenAPILink(contract, { url: () => new URL("
+            "process.env.API_URL, location.origin) })\n"
+            "export const client: Client = createORPCClient(link)\n"
+            "export const query = createTanstackQueryUtils(client)\n"
+            "export const other = createORPCClient<ContractRouterClient<typeof second>>(x)\n"
+            "export const rpc: Client = createORPCClient(new RPCLink({ url: '/rpc' }))\n"
+        ),
+        "page.tsx": (
+            "import { client, query, other, rpc } from './client'\n"
+            "import type { Client } from './client'\n"
+            "client.users.byId.get({ id })\n"
+            "useMutation(query.users.create.mutationOptions())\n"
+            "cache.invalidate(query.users.byId.get.queryKey())\n"
+            "other.others.ping()\n"
+            "rpc.users.create({})\n"
+        ),
+        "rest.ts": (
+            "import { initContract } from '@ts-rest/core'\n"
+            "import { initClient } from '@ts-rest/core'\n"
+            "const c = initContract()\n"
+            "const teams = c.router({ one: { method: 'GET', path: '/teams/:id', responses } }, "
+            "{ pathPrefix: '/v3' })\n"
+            "const api = initClient(c.router({ teams }), { baseUrl: 'http://teams:80' })\n"
+            "api.teams.one({ params })\n"
+        ),
+    })  # fmt: skip
+    base = ("env:API_URL",)
+    assert short(found) == {
+        ("GET", "/users/{}", base), ("POST", "/users", base), ("GET", "/v2/ping", ("name:base",)),
+        ("GET", "/v3/teams/{}", ("host:teams:80",)),
+    }  # fmt: skip
+    assert {c.via for c in found} == {"contract"}
+
+
+def test_contract_client_passed_as_a_parameter(tmp_path: Path) -> None:
+    found = calls(tmp_path, {
+        "package.json": '{"name": "web"}',
+        "a.ts": (
+            "import { oc, ContractRouterClient } from '@orpc/contract'\n"
+            "const contract = { jobs: { list: oc.route({ method: 'GET', path: '/jobs' }) } }\n"
+            "type Client = ContractRouterClient<typeof contract>\n"
+            "export function load(client: Client) { return client.jobs.list() }\n"
+        ),
+    })  # fmt: skip
+    assert {(c.method, c.path) for c in found} == {("GET", "/jobs")}
+
+
+def test_a_whole_address_replaces_the_base(tmp_path: Path) -> None:
+    found = calls(tmp_path, {
+        "package.json": '{"name": "web"}',
+        "a.ts": (
+            "const API = 'http://billing:80/api'\n"
+            "fetch(`${origin}/${API}/invoices/${id}`)\n"
+        ),
+    })  # fmt: skip
+    assert short(found) == {("GET", "/api/invoices/{}", ("host:billing:80",))}

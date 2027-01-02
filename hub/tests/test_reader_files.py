@@ -144,3 +144,15 @@ def test_a_hostile_manifest_fails_alone(tmp_path: Path) -> None:
         "good/package.json": "read",
     }  # fmt: skip
     assert [c.name for c in facts.components] == ["good"]
+
+
+def test_long_go_chains_are_read_in_time(tmp_path: Path) -> None:
+    chain = "x" + ".\n\t\tNext()" * 2000
+    facts = read_repository(make_repo(tmp_path / "repo", {
+        "go.mod": "module example.com/a\n",
+        "a.go": (
+            'package a\nimport "net/http"\nfunc f(x *T) {\n'
+            f'\t{chain}\n}}\nfunc g() {{ http.HandleFunc("GET /ok", nil) }}\n'
+        ),
+    }))  # fmt: skip
+    assert [s.path for f in facts.files for s in f.serves] == ["/ok"]

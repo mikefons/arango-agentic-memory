@@ -1,0 +1,38 @@
+{
+  "system": "dify",
+  "unowned": 0,
+  "packages found": "71/71 = 100.0%",
+  "packages missed": [],
+  "packages confirmed correct": "53/53 = 100.0%",
+  "packages confirmed wrong": [],
+  "packages likely correct": "18/18 = 100.0%",
+  "packages likely wrong": [],
+  "packages candidate correct": "0/0",
+  "packages candidate wrong": [],
+  "routes found": "42/42 = 100.0%",
+  "routes found by group": {
+    "dify-web": {
+      "found": 23
+    },
+    "dify-clients": {
+      "found": 10
+    },
+    "dify-agent": {
+      "found": 9
+    }
+  },
+  "routes missed": [],
+  "linked, but the map has no link": [],
+  "routes confirmed": 0,
+  "routes confirmed correct": "0/0",
+  "routes confirmed to judge": [],
+  "routes likely": 1011,
+  "routes likely correct": "40/40 = 100.0%",
+  "routes likely to judge": [],
+  "routes candidate": 9,
+  "calls without a link": {
+    "not found": 165,
+    "run time": 162,
+    "external": 21
+  }
+}

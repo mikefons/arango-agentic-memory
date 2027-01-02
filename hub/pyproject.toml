@@ -30,6 +30,7 @@ arango-memory-hub = "arango_memory_hub.cli:main"
 reader = [
     "pyyaml>=6.0.5",  # earlier versions expand nested `<<` merges without bound
     "tree-sitter>=0.25",
+    "tree-sitter-go>=0.25.0",
     "tree-sitter-python>=0.25",
     "tree-sitter-typescript>=0.23.2",
 ]
