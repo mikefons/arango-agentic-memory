@@ -78,5 +78,28 @@ services:
       core:
         condition: service_healthy
 
+  # Optional: the project hub (docs/CODE_GRAPH.md), an add-on with its own image and its own
+  # `hub_*` collections. `docker compose --profile hub up` → http://localhost:8090. It gets only
+  # the database settings, not the rest of .env.
+  hub:
+    profiles: ["hub"]
+    build:
+      context: .
+      dockerfile: hub/Dockerfile
+    container_name: arango-memory-hub
+    environment:
+      ARANGO_URL: http://arangodb:8529
+      ARANGO_DB: ${ARANGO_DB:-agentic_memory}
+      ARANGO_USERNAME: ${ARANGO_USERNAME:-root}
+      ARANGO_PASSWORD: ${ARANGO_PASSWORD:-changeme}
+      HUB_DATABASE: ${HUB_DATABASE:-}
+      HUB_DB_USER: ${HUB_DB_USER:-}
+      HUB_DB_PASSWORD: ${HUB_DB_PASSWORD:-}
+    ports:
+      - "127.0.0.1:8090:8090"
+    depends_on:
+      core:
+        condition: service_healthy
+
 volumes:
   arango-data:

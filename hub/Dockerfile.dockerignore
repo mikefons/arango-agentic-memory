@@ -1,0 +1,16 @@
+# The build context is the repository root, so start from nothing and allow only what is copied.
+*
+!core/pyproject.toml
+!core/README.md
+!core/LICENSE
+!core/NOTICE
+!core/src
+!hub/pyproject.toml
+!hub/uv.lock
+!hub/README.md
+!hub/LICENSE
+!hub/NOTICE
+!hub/src
+**/__pycache__
+**/.env*
+**/.DS_Store
