@@ -33,7 +33,7 @@ def repository_address(root: Path) -> str:
             return canonical_address(url)
         except AddressError:
             pass
-    raise ReadError(f"{root} has no remote that names a repository; give it a name with --name")
+    raise ReadError(f"{root} has no remote that names a repository; write it as NAME=PATH")
 
 
 def _config(root: Path) -> list[str]:
@@ -123,6 +123,7 @@ def read_repository(
                 serves=source.serves.get(path, []),
                 calls=source.calls.get(path, []),
                 rewrites=source.rewrites.get(path, []),
+                hosts=source.hosts.get(path, []),
             )
             for path, digest in sorted(hashes.items())
         ],

@@ -130,6 +130,7 @@ class FileFacts(Fact):
     serves: list[Serve] = []
     calls: list[RouteCall] = []
     rewrites: list[Rewrite] = []
+    hosts: list[str] = []  # servers that an OpenAPI file names
 
 
 class Component(Fact):

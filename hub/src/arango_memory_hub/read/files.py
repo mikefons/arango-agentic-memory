@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 
+from ..errors import ScanError
+
 MAX_FILES = 50_000
 MAX_BYTES = 1_000_000
 MAX_LOCK_BYTES = 30_000_000
@@ -39,7 +41,7 @@ _DATA_SUFFIXES = {
 }
 
 
-class ReadError(RuntimeError):
+class ReadError(ScanError):
     """The checkout cannot be read."""
 
 

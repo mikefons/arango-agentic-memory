@@ -1,0 +1,547 @@
+"""Links the components of several repositories through packages and HTTP routes.
+
+Certainty (docs/CODE_GRAPH.md section 9):
+  confirmed  it is stated: a manifest names a known package, or the service is identified and
+             serves the route
+  likely     one good match, but nothing says which service is meant
+  candidate  several matches, or a part is not known
+
+The result depends only on the set of repositories, never on their order.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+from .facts import (
+    Component,
+    Dependency,
+    Fact,
+    FileFacts,
+    Package,
+    RepositoryFacts,
+    Rewrite,
+    RouteCall,
+    Serve,
+)
+
+Certainty = Literal["confirmed", "likely", "candidate"]
+_RANK: dict[Certainty, int] = {"confirmed": 0, "likely": 1, "candidate": 2}
+MAX_PLACES = 20
+_MAX_HOPS = 4  # rewrites that lead to other rewrites
+
+# Every service has these, so the path says nothing about which one is meant.
+_COMMON = {
+    "", "health", "healthz", "healthcheck", "ready", "readyz", "readiness", "live", "livez",
+    "liveness", "ping", "status", "metrics", "version", "info", "docs", "openapi.json",
+    "favicon.ico", "robots.txt", "graphql", "login", "logout",
+}  # fmt: skip
+_PREFIX_WORDS = re.compile(r"^(api|v\d+|rest)$")
+
+
+class Ref(Fact):
+    """A component. The id is only unique inside its repository."""
+
+    repository: str
+    component: str
+
+
+class Evidence(Fact):
+    path: str
+    line: int | None = None
+
+
+class Link(Fact):
+    source: Ref
+    target: Ref
+    kind: Literal["depends_on", "calls"]
+    through: str  # `npm:@acme/ui` or `POST /invoices`
+    certainty: Certainty
+    reason: str
+    wanted: str | None = None  # the version in use, for a package
+    offered: str | None = None  # the version its component has now
+    places: list[Evidence]
+    count: int
+
+
+class Unmatched(Fact):
+    """A call without a link. Kept, because the other side may be added later."""
+
+    source: Ref
+    method: str | None
+    path: str | None
+    base: list[str]
+    reason: Literal["external", "no such route", "not found", "run time", "no code"]
+    place: Evidence
+
+
+class LinkedMap(Fact):
+    links: list[Link]
+    unmatched: list[Unmatched]
+    internal: int  # calls that a component makes to its own routes
+    unowned: int  # calls in files that belong to no component
+
+
+@dataclass(frozen=True, slots=True)
+class _Part:
+    repository: RepositoryFacts
+    component: Component
+
+    @property
+    def ref(self) -> Ref:
+        return Ref(repository=self.repository.repository, component=self.component.id)
+
+
+@dataclass(frozen=True, slots=True)
+class _Found:
+    part: _Part
+    serve: Serve
+    exact: bool  # False: the route has a prefix that the call does not show
+    vague: bool  # the call leaves open a part that is fixed in the route
+
+
+@dataclass(frozen=True, slots=True)
+class _Target:
+    """Where a base address leads."""
+
+    part: _Part | None
+    reason: str
+    sure: bool = True  # False: the setting belongs to another component
+
+
+_NO_CODE = _Target(None, "no code")
+
+
+def link(repositories: Sequence[RepositoryFacts]) -> LinkedMap:
+    names = [r.repository for r in repositories]
+    if len(set(names)) < len(names):
+        raise ValueError("a repository was given twice")
+    return _Linker(sorted(repositories, key=lambda r: r.repository)).run()
+
+
+class _Linker:
+    def __init__(self, repositories: Sequence[RepositoryFacts]) -> None:
+        self._repositories = repositories
+        self._parts = [_Part(r, c) for r in repositories for c in r.components]
+        self._at = {(p.repository.repository, p.component.path): p for p in self._parts}
+        self._routes = {p.ref: list(self._served(p)) for p in self._parts}
+        self._hosts: dict[str, set[Ref]] = defaultdict(set)
+        for repository in repositories:
+            for file in repository.files:
+                owner = self._owner(repository, file)
+                # A description of someone else's API can lie in any repository.
+                if owner and any(s.source == "openapi" for s in self._routes[owner.ref]):
+                    for host in file.hosts:
+                        self._hosts[host].add(owner.ref)
+        self._by_ref = {p.ref: p for p in self._parts}
+        self._publishers: dict[tuple[str, str], list[tuple[_Part, Package]]] = defaultdict(list)
+        for part in self._parts:
+            for package in part.component.packages:
+                self._publishers[package.ecosystem, package.name].append((part, package))
+        self._links: list[Link] = []
+        self._unmatched: list[Unmatched] = []
+        self._internal = self._unowned = 0
+
+    def run(self) -> LinkedMap:
+        for repository in self._repositories:
+            for file in repository.files:
+                part = self._owner(repository, file)
+                if part is None:
+                    self._unowned += len(file.calls)
+                    continue
+                for dependency in file.depends:
+                    self._package(part, file, dependency)
+                for call in file.calls:
+                    self._call(part, file, call)
+        return LinkedMap(
+            links=_joined(self._links),
+            unmatched=sorted(self._unmatched, key=lambda u: u.model_dump_json()),
+            internal=self._internal,
+            unowned=self._unowned,
+        )
+
+    def _owner(self, repository: RepositoryFacts, file: FileFacts) -> _Part | None:
+        return self._at.get((repository.repository, file.component or ""))
+
+    def _served(self, part: _Part) -> Iterator[Serve]:
+        """An OpenAPI file counts only for a service whose routes the code does not show. In a
+        client library, it describes the server that the library calls."""
+        mine = [
+            s for f in part.repository.files if f.component == part.component.path
+            for s in f.serves
+        ]  # fmt: skip
+        code = [s for s in mine if s.source == "code"]
+        yield from code or (mine if part.component.kind == "service" else [])
+
+    # --- packages -----------------------------------------------------------------------------
+
+    def _package(self, part: _Part, file: FileFacts, wanted: Dependency) -> None:
+        found, certainty, reason = self._publisher(part, wanted)
+        for target, package in found:
+            if target.ref == part.ref:
+                continue
+            self._links.append(
+                Link(
+                    source=part.ref, target=target.ref, kind="depends_on",
+                    through=f"{wanted.ecosystem}:{wanted.name}", certainty=certainty,
+                    reason=reason, wanted=wanted.version or wanted.spec,
+                    offered=package.version if package else None,
+                    places=[Evidence(path=file.path, line=wanted.line)], count=1,
+                )
+            )  # fmt: skip
+
+    def _publisher(
+        self, part: _Part, wanted: Dependency
+    ) -> tuple[Sequence[tuple[_Part, Package | None]], Certainty, str]:
+        known = self._publishers.get((wanted.ecosystem, wanted.name), [])
+        here = part.repository.repository
+        if wanted.local is not None:
+            target = self._at.get((here, wanted.local))
+            package = next((p for t, p in known if target and t.ref == target.ref), None)
+            return [(target, package)] if target else [], "confirmed", "local path in the manifest"
+        if wanted.repository is not None:
+            inside = [(t, p) for t, p in known if t.repository.repository == wanted.repository]
+            sure: Certainty = "confirmed" if len(inside) == 1 else "candidate"
+            return inside, sure, "installed from this repository's address"
+        # A private package cannot be installed by name from another repository.
+        found = [(t, p) for t, p in known if not p.private or t.repository.repository == here]
+        if len(found) > 1:
+            return found, "candidate", f"{len(found)} components publish this name"
+        if found and found[0][1].private:
+            if wanted.version:  # the lockfile took it from a registry, so it is another package
+                return found, "candidate", "a private package has the same name"
+            return found, "likely", "a private package in this repository has this name"
+        return found, "confirmed", "the manifest names a package that this component publishes"
+
+    # --- routes -------------------------------------------------------------------------------
+
+    def _call(self, part: _Part, file: FileFacts, call: RouteCall) -> None:
+        if call.path is None:
+            self._leave(part, file, call, "run time")
+            return
+        base, path, ruled = list(call.base), call.path, False
+        for _ in range(_MAX_HOPS):
+            # A server answers its own routes before it applies rewrites.
+            if base or self._matches(part, call.method, path, exactly=True):
+                break
+            rule = self._rewrite(part, path)
+            if rule is None:
+                break
+            base, path, ruled = rule[0], rule[1], True
+
+        target = self._identify(part, base)
+        if target and target.part is None:
+            self._leave(part, file, call, "no code" if target is _NO_CODE else "external")
+            return
+        if target and target.part:
+            found = self._matches(target.part, call.method, path)
+            if target.part.ref == part.ref:
+                self._internal += 1
+            elif not found:
+                self._leave(part, file, call, "no such route")
+            for match in _best(found):
+                reason = target.reason + (", through a rewrite rule" if ruled else "")
+                certainty = self._sure(match, call)
+                if not target.sure and certainty != "candidate":
+                    certainty = "candidate" if _is_common(path) else "likely"
+                self._route(part, file, call, match, certainty, reason)
+            return
+
+        own = self._matches(part, call.method, path, exactly=True)
+        if own and not any(hint.startswith(("env:", "host:")) for hint in base):
+            self._internal += 1
+            return
+        found = _best(
+            m for other in self._parts if other.ref != part.ref
+            for m in self._matches(other, call.method, path)
+            if _has_words(m.serve.path)
+        )  # fmt: skip
+        if not found:
+            if own:
+                self._internal += 1
+            else:
+                self._leave(part, file, call, "not found")
+            return
+        certainty, reason = self._judge(found, call, path, base)
+        for match in found:
+            self._route(part, file, call, match, certainty, reason)
+
+    @staticmethod
+    def _sure(match: _Found, call: RouteCall) -> Certainty:
+        if call.method is None or match.vague:
+            return "candidate"
+        return "confirmed" if match.exact else "likely"
+
+    @staticmethod
+    def _judge(
+        found: Sequence[_Found], call: RouteCall, path: str, base: Sequence[str]
+    ) -> tuple[Certainty, str]:
+        """Certainty when nothing says which service is meant."""
+        match = found[0]
+        if _is_common(path):
+            return "candidate", "many services have this path"
+        if len(found) > 1:
+            return "candidate", f"{len(found)} components serve this route"
+        if call.method is None:
+            return "candidate", "the method is not known"
+        if match.vague:
+            return "candidate", "a part of the path is not known"
+        if any(hint.startswith("host:") and not _is_local(hint[5:]) for hint in base):
+            return "candidate", "the default address is another host"
+        if not match.exact:
+            words = [s for s in path.split("/") if s and "{" not in s]
+            if len(words) < 2:
+                return "candidate", "only the end of the route's path matches"
+            return "likely", "one component serves a route that ends like this"
+        return "likely", "only one component serves this route"
+
+    def _route(
+        self, part: _Part, file: FileFacts, call: RouteCall, match: _Found, certainty: Certainty,
+        reason: str,
+    ) -> None:  # fmt: skip
+        if match.part.ref == part.ref:
+            return
+        self._links.append(
+            Link(
+                source=part.ref, target=match.part.ref, kind="calls",
+                through=f"{match.serve.method or call.method or 'ANY'} {match.serve.path}",
+                certainty=certainty, reason=reason,
+                places=[Evidence(path=file.path, line=call.line)], count=1,
+            )
+        )  # fmt: skip
+
+    def _leave(
+        self, part: _Part, file: FileFacts, call: RouteCall,
+        reason: Literal["external", "no such route", "not found", "run time", "no code"],
+    ) -> None:  # fmt: skip
+        self._unmatched.append(
+            Unmatched(
+                source=part.ref, method=call.method, path=call.path, base=call.base,
+                reason=reason, place=Evidence(path=file.path, line=call.line),
+            )
+        )  # fmt: skip
+
+    def _rewrite(self, part: _Part, path: str) -> tuple[list[str], str] | None:
+        rules = [
+            r for f in part.repository.files if f.component == part.component.path
+            for r in f.rewrites
+        ] + part.repository.rewrites  # fmt: skip
+        fitting = [(rule, rest) for rule in rules if (rest := _rest(rule, path)) is not None]
+        if not fitting:
+            return None
+        rule, rest = max(fitting, key=lambda pair: len(pair[0].match))
+        return rule.base, re.sub(r"/+", "/", rule.path.replace("*", rest)) or "/"
+
+    def _matches(
+        self, part: _Part, method: str | None, path: str, *, exactly: bool = False
+    ) -> list[_Found]:
+        found = []
+        for serve in self._routes[part.ref]:
+            answers = {method, "GET"} if method == "HEAD" else {method}
+            if method and serve.method and serve.method not in answers:
+                continue
+            fit = _fit(path, serve.path)
+            if fit is not None and (fit[0] or not exactly):
+                found.append(_Found(part, serve, exact=fit[0], vague=fit[1]))
+        return _best(found)
+
+    # --- which service a base address means -----------------------------------------------------
+
+    def _identify(self, part: _Part, base: Sequence[str]) -> _Target | None:
+        """None: not known. Settings say more than the default address in the code."""
+        variables = [hint[4:] for hint in base if hint.startswith("env:")]
+        for hint in base:
+            if hint.startswith("component:"):
+                target = self._named(part, hint[10:])
+                return _Target(target, "named in .arango-hub.yml") if target else None
+        for variable in variables:
+            stated = part.repository.stated_services.get(variable)
+            if stated and (target := self._named(part, stated)):
+                return _Target(target, f"{variable} is set in .arango-hub.yml")
+            hosts, own = self._given(part, variable)
+            targets = [t for h in sorted(hosts) if (t := self._host(part, h)) is not None]
+            found = {t.part.ref if t.part else None: t for t in targets}
+            if len(found) == 1:
+                known = targets[0]
+                if known.part is None:
+                    return known
+                where = "" if own else " in another component's settings"
+                return _Target(known.part, f"{variable} points to it{where}", sure=own)
+        for hint in base:
+            if hint.startswith("host:"):
+                known_host = self._host(part, hint[5:])
+                if known_host is not None:
+                    return known_host
+                if not variables and _is_external(hint[5:]):
+                    return _Target(None, "external")
+        return None
+
+    def _given(self, part: _Part, variable: str) -> tuple[set[str], bool]:
+        """Addresses that deployment files give to a variable, and whether they give them to this
+        component."""
+        services = part.repository.services
+        mine = [s for s in services if s.component == part.component.path]
+        for group in (mine, services):
+            if hosts := {s.addresses[variable] for s in group if variable in s.addresses}:
+                return hosts, group is mine
+        return set(), False
+
+    def _host(self, part: _Part, host: str) -> _Target | None:
+        """`billing:8000` and `billing.shop.svc.cluster.local` mean the service `billing`."""
+        name = host.partition(":")[0]
+        if _is_local(name):
+            return None
+        refs = self._hosts.get(name, set())
+        if len(refs) == 1:
+            return _Target(self._by_ref[next(iter(refs))], f"its API description names {name}")
+        if "." in name and ".svc" not in name:
+            return None
+        label = name.partition(".")[0]
+        here = [part.repository]
+        for group in (here, [r for r in self._repositories if r is not part.repository]):
+            named = [(r, s) for r in group for s in r.services if s.name == label]
+            parts = {
+                found.ref: found for r, s in named
+                if s.component and (found := self._at.get((r.repository, s.component)))
+            }  # fmt: skip
+            if len(parts) == 1:
+                return _Target(next(iter(parts.values())), f"{label} is a service name")
+            if parts:
+                return None
+            if named and group is here:
+                return _NO_CODE  # an image, such as a database
+        # A repository's only service, called by the name of that repository or component.
+        by_name = [p for p in self._parts if p.component.name == label and self._routes[p.ref]]
+        if len(by_name) == 1:
+            return _Target(by_name[0], f"{label} is the component's name")
+        return None
+
+    def _named(self, part: _Part, name: str) -> _Part | None:
+        """A component as a person writes it: an id, a name, a folder, or `repository/name`."""
+        for group in ([p for p in self._parts if p.repository is part.repository], self._parts):
+            found = [p for p in group if name in _names(p)]
+            if len(found) == 1:
+                return found[0]
+        return None
+
+
+def _names(part: _Part) -> set[str]:
+    component, address = part.component, part.repository.repository
+    own = {component.id, component.name, component.path, component.stated_id or component.id}
+    short = address.rsplit("/", 1)[-1]
+    names = own | {f"{short}/{n}" for n in own} | {f"{address}/{n}" for n in own}
+    services = [c for c in part.repository.components if c.kind == "service"]
+    if services == [component] or len(part.repository.components) == 1:
+        names |= {address, short, "/".join(address.split("/")[-2:])}
+    return names
+
+
+def _is_local(host: str) -> bool:
+    return host.partition(":")[0] in ("localhost", "127", "127.0.0.1", "0.0.0.0", "::1") or (
+        host.startswith(("host.docker.internal", "["))
+    )
+
+
+def _is_external(host: str) -> bool:
+    return "." in host and ".svc" not in host and not _is_local(host)
+
+
+def _rest(rule: Rewrite, path: str) -> str | None:
+    """What `*` stands for, if the rule covers the path."""
+    head, star, _ = rule.match.partition("*")
+    if not star:
+        fit = _fit(path, rule.match)
+        return "" if fit and fit[0] else None
+    if path.startswith(head):
+        return path[len(head) :]
+    return "" if path == head.rstrip("/") else None
+
+
+def _is_common(path: str) -> bool:
+    words = [s for s in path.strip("/").split("/") if not _PREFIX_WORDS.match(s)]
+    return len(words) <= 1 and "".join(words).lower() in _COMMON
+
+
+def _has_words(path: str) -> bool:
+    return any(s and "{" not in s for s in path.split("/"))
+
+
+def _fit(path: str, route: str) -> tuple[bool, bool] | None:
+    """(whole route, something left open) if a call to `path` can reach `route`."""
+    asked, served = path.strip("/").split("/"), route.strip("/").split("/")
+    if (vague := _segments(asked, served)) is not None:
+        return True, vague
+    missing = len(served) - len(asked)
+    # A base address often holds the first part: `https://host/api/v1`.
+    if 0 < missing <= 3 and not any("{" in s for s in served[:missing]):
+        vague = _segments(asked, served[missing:])
+        if vague is False and asked[0] == served[missing]:
+            return False, False
+    return None
+
+
+def _segments(asked: Sequence[str], served: Sequence[str]) -> bool | None:
+    vague = False
+    for index, segment in enumerate(served):
+        if segment == "{*}":
+            return vague
+        if index >= len(asked):
+            return None
+        if segment == asked[index] or segment == "{}":
+            continue
+        # More open parts than this could make a hostile pattern very slow to compare.
+        if 0 < segment.count("{}") <= 3 and re.fullmatch(
+            re.escape(segment).replace(r"\{\}", ".+"), asked[index]
+        ):
+            continue
+        if asked[index] != "{}":
+            return None
+        vague = True
+    return vague if len(asked) == len(served) else None
+
+
+def _best(found: Iterable[_Found]) -> list[_Found]:
+    """The closest matches: whole routes first, then the ones with the most fixed parts. At most
+    one for each component."""
+
+    def closeness(match: _Found) -> tuple[bool, bool, int, int]:
+        segments = match.serve.path.split("/")
+        fixed = sum("{" not in s for s in segments)
+        return not match.exact, match.vague, "{*}" in segments, -fixed
+
+    everything = list(found)
+    if not everything:
+        return []
+    nearest = min(map(closeness, everything))
+    chosen: dict[Ref, _Found] = {}
+    for match in sorted(everything, key=lambda m: (m.serve.path, m.serve.method or "")):
+        if closeness(match) == nearest:
+            chosen.setdefault(match.part.ref, match)
+    return [chosen[ref] for ref in sorted(chosen, key=lambda r: (r.repository, r.component))]
+
+
+def _joined(links: Iterable[Link]) -> list[Link]:
+    """One link for each pair of components and thing between them. The best evidence decides
+    its certainty."""
+    groups: dict[tuple[str, ...], list[Link]] = defaultdict(list)
+    for item in links:
+        source, target = item.source, item.target
+        groups[
+            source.repository, source.component, target.repository, target.component,
+            item.kind, item.through,
+        ].append(item)  # fmt: skip
+    result = []
+    for key in sorted(groups):
+        group = sorted(
+            groups[key],
+            key=lambda i: (_RANK[i.certainty], i.places[0].path, i.places[0].line or 0, i.reason),
+        )
+        places = list(dict.fromkeys(place for item in group for place in item.places))
+        result.append(
+            group[0].model_copy(update={"places": places[:MAX_PLACES], "count": len(places)})
+        )
+    return result
