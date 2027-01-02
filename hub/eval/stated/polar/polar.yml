@@ -1,0 +1,7 @@
+calls:
+  - from: "clients/apps/app"
+    to: "server"
+  - from: "clients/apps/web"
+    to: "server"
+  - from: "clients/packages/checkout"
+    to: "server"

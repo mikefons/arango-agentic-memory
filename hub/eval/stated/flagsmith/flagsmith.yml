@@ -1,0 +1,5 @@
+calls:
+  - from: "frontend"
+    to: "api"
+  - from: "mcp"
+    to: "api"

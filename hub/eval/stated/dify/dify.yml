@@ -1,0 +1,9 @@
+calls:
+  - from: "dify-agent"
+    to: "api"
+  - from: "dify-agent"
+    to: "dify-agent-runtime"
+  - from: "sdks/nodejs-client"
+    to: "api"
+  - from: "web"
+    to: "api"

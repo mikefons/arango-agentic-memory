@@ -1,0 +1,30 @@
+{
+  "system": "flagsmith",
+  "packages found": "9/9 = 100.0%",
+  "packages missed": [],
+  "packages confirmed correct": "9/9 = 100.0%",
+  "packages confirmed wrong": [],
+  "packages likely correct": "0/0",
+  "packages likely wrong": [],
+  "packages candidate correct": "0/0",
+  "packages candidate wrong": [],
+  "stated links on the map": "6/6 = 100.0%",
+  "stated links that are wrong": [],
+  "stated links reported as problems": [],
+  "targets with a shared name reported": "6/6 = 100.0%",
+  "planted mistakes reported": "31/31 = 100.0%",
+  "planted mistakes missed": [],
+  "components warned": 6,
+  "warnings without a stated link": [],
+  "warnings when nothing is stated": 0,
+  "suggested links correct": "0/1 = 0.0%",
+  "suggested links to judge": [],
+  "suggested links wrong": [
+    [
+      "edge-proxy:.",
+      "flagsmith:."
+    ]
+  ],
+  "mapped links suggested": "0/6 = 0.0%",
+  "same map in another order": true
+}

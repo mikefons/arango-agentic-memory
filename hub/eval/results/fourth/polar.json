@@ -1,0 +1,30 @@
+{
+  "system": "polar",
+  "packages found": "56/56 = 100.0%",
+  "packages missed": [],
+  "packages confirmed correct": "25/25 = 100.0%",
+  "packages confirmed wrong": [],
+  "packages likely correct": "31/31 = 100.0%",
+  "packages likely wrong": [],
+  "packages candidate correct": "0/0",
+  "packages candidate wrong": [],
+  "stated links on the map": "3/3 = 100.0%",
+  "stated links that are wrong": [],
+  "stated links reported as problems": [],
+  "targets with a shared name reported": "3/3 = 100.0%",
+  "planted mistakes reported": "15/15 = 100.0%",
+  "planted mistakes missed": [],
+  "components warned": 3,
+  "warnings without a stated link": [],
+  "warnings when nothing is stated": 0,
+  "suggested links correct": "7/8 = 87.5%",
+  "suggested links to judge": [],
+  "suggested links wrong": [
+    [
+      "polar:server",
+      "polar:server/polar/backoffice"
+    ]
+  ],
+  "mapped links suggested": "3/3 = 100.0%",
+  "same map in another order": true
+}

@@ -6,6 +6,9 @@ Certainty (docs/CODE_GRAPH.md section 9):
   likely     one good match, but nothing says which service is meant
   candidate  several matches, or a part is not known
 
+A team states which services a component calls (`calls` in `.arango-hub.yml`). Only those service
+links count. A call that the scanner found is evidence for a stated link, or else a suggestion.
+
 The result depends only on the set of repositories, never on their order.
 """
 
@@ -27,6 +30,8 @@ from .facts import (
     Rewrite,
     RouteCall,
     Serve,
+    StatedCall,
+    StatedRoute,
 )
 
 Certainty = Literal["confirmed", "likely", "candidate"]
@@ -66,6 +71,43 @@ class Link(Fact):
     offered: str | None = None  # the version its component has now
     places: list[Evidence]
     count: int
+    # A call between components whose link nobody stated. It must never warn anyone.
+    suggestion: bool = False
+
+
+class ServiceLink(Fact):
+    """A team stated that `source` calls `target`."""
+
+    source: Ref
+    target: Ref
+    routes: list[StatedRoute]  # empty: any route
+
+
+class Problem(Fact):
+    """An entry in `calls` that does not hold. It is reported, and nothing is guessed."""
+
+    repository: str
+    key: Literal["from", "to", "routes"]
+    written: str
+    reason: Literal[
+        "no such component",
+        "several components have this name",
+        "a component cannot call itself",
+        "it is also stated that this calls no other service",
+        "no such route was found there",
+    ]
+    choices: tuple[str, ...] = ()
+
+
+class Suggestion(Fact):
+    """A service link that the scanner sees and nobody stated, as a team could write it."""
+
+    source: Ref
+    target: Ref
+    write_from: str
+    write_to: str
+    calls: int
+    first: Evidence
 
 
 class Unmatched(Fact):
@@ -81,6 +123,10 @@ class Unmatched(Fact):
 
 class LinkedMap(Fact):
     links: list[Link]
+    stated: list[ServiceLink]
+    problems: list[Problem]
+    suggested: list[Suggestion]
+    silent: list[Ref]  # components that stated nothing, so what they call is not known
     unmatched: list[Unmatched]
     internal: int  # calls that a component makes to its own routes
     unowned: int  # calls in files that belong to no component
@@ -138,6 +184,7 @@ class _Linker:
                     for host in file.hosts:
                         self._hosts[host].add(owner.ref)
         self._by_ref = {p.ref: p for p in self._parts}
+        self._all_names = {p.ref: _names(p) for p in self._parts}
         self._publishers: dict[tuple[str, str], list[tuple[_Part, Package]]] = defaultdict(list)
         for part in self._parts:
             for package in part.component.packages:
@@ -157,8 +204,19 @@ class _Linker:
                     self._package(part, file, dependency)
                 for call in file.calls:
                     self._call(part, file, call)
+        stated, problems, silent = self._stated()
+        pairs = {(s.source, s.target) for s in stated}
+        links = [
+            i.model_copy(update={"suggestion": True})
+            if i.kind == "calls" and (i.source, i.target) not in pairs else i
+            for i in _joined(self._links)
+        ]  # fmt: skip
         return LinkedMap(
-            links=_joined(self._links),
+            links=links,
+            stated=stated,
+            problems=problems,
+            suggested=self._suggested(links),
+            silent=silent,
             unmatched=sorted(self._unmatched, key=lambda u: u.model_dump_json()),
             internal=self._internal,
             unowned=self._unowned,
@@ -176,6 +234,111 @@ class _Linker:
         ]  # fmt: skip
         code = [s for s in mine if s.source == "code"]
         yield from code or (mine if part.component.kind == "service" else [])
+
+    # --- what teams state ---------------------------------------------------------------------
+
+    def _stated(self) -> tuple[list[ServiceLink], list[Problem], list[Ref]]:
+        routes: dict[tuple[Ref, Ref], list[StatedRoute]] = {}
+        problems: list[Problem] = []
+        nothing: dict[Ref, tuple[str, str]] = {}
+        spoke: set[Ref] = set()
+        for repository in self._repositories:
+            for entry in repository.stated_calls:
+                source = self._one(repository, "from", entry.source, problems)
+                target = (
+                    self._one(repository, "to", entry.target, problems) if entry.target else None
+                )
+                if source is None:
+                    continue
+                spoke.add(source.ref)
+                if entry.target is None:
+                    nothing[source.ref] = (repository.repository, entry.source)
+                elif target and target.ref == source.ref:
+                    problems.append(Problem(
+                        repository=repository.repository, key="to", written=entry.target,
+                        reason="a component cannot call itself",
+                    ))  # fmt: skip
+                elif target:
+                    problems += self._missing_routes(repository, target, entry)
+                    pair = source.ref, target.ref
+                    known = routes.get(pair)
+                    # An entry without routes covers them all, whatever another one lists.
+                    both = known + entry.routes if known and entry.routes else []
+                    routes[pair] = entry.routes if known is None else both
+        for ref in {source for source, _ in routes} & nothing.keys():
+            address, written = nothing[ref]
+            problems.append(Problem(
+                repository=address, key="from", written=written,
+                reason="it is also stated that this calls no other service",
+            ))  # fmt: skip
+        links = [
+            ServiceLink(source=source, target=target, routes=sorted(
+                set(some), key=lambda r: (r.path, r.method or "")
+            ))
+            for (source, target), some in routes.items()
+        ]  # fmt: skip
+        return (
+            sorted(links, key=lambda s: (_key(s.source), _key(s.target))),
+            sorted(dict.fromkeys(problems), key=lambda p: p.model_dump_json()),
+            sorted((p.ref for p in self._parts if p.ref not in spoke), key=_key),
+        )
+
+    def _one(
+        self, repository: RepositoryFacts, key: Literal["from", "to"], name: str,
+        problems: list[Problem],
+    ) -> _Part | None:  # fmt: skip
+        found = self._having(repository, name, own=key == "from")
+        if len(found) == 1:
+            return found[0]
+        places = sorted(f"{p.repository.repository}/{p.component.path}" for p in found)
+        problems.append(Problem(
+            repository=repository.repository, key=key, written=name,
+            reason="several components have this name" if found else "no such component",
+            choices=tuple(places[:MAX_PLACES]),
+        ))  # fmt: skip
+        return None
+
+    def _missing_routes(
+        self, repository: RepositoryFacts, target: _Part, entry: StatedCall
+    ) -> Iterator[Problem]:
+        for route in entry.routes:
+            if not any(covers(route, s.method, s.path) for s in self._routes[target.ref]):
+                yield Problem(
+                    repository=repository.repository, key="routes",
+                    written=f"{route.method or 'ANY'} {route.path}",
+                    reason="no such route was found there",
+                )  # fmt: skip
+
+    def _suggested(self, links: Iterable[Link]) -> list[Suggestion]:
+        """Only from calls with one good match. A candidate is too weak to propose."""
+        groups: dict[tuple[Ref, Ref], list[Link]] = defaultdict(list)
+        for item in links:
+            if item.suggestion and item.certainty != "candidate":
+                groups[item.source, item.target].append(item)
+        return [
+            Suggestion(
+                source=source, target=target,
+                write_from=self._written(self._by_ref[source], self._by_ref[source], own=True),
+                write_to=self._written(self._by_ref[source], self._by_ref[target], own=False),
+                calls=sum(i.count for i in group), first=group[0].places[0],
+            )
+            for (source, target), group in groups.items()
+        ]  # fmt: skip
+
+    def _written(self, reader: _Part, meant: _Part, *, own: bool) -> str:
+        """The shortest name that leads to `meant` when `reader`'s repository states it."""
+        address, component = meant.repository.repository, meant.component
+        short = address.rsplit("/", 1)[-1]
+        names = [f"{address}/{component.path}", f"{address}/{component.id}"]
+        if meant.repository is reader.repository:
+            names = [component.path, component.id, *names]
+        else:
+            last_two = "/".join(address.split("/")[-2:])
+            names = [last_two, f"{short}/{component.path}", *names]
+        for name in names:
+            if self._having(reader.repository, name, own=own) == [meant]:
+                return name
+        return names[-1]  # reported as ambiguous if it is used; an `id` in the file solves it
 
     # --- packages -----------------------------------------------------------------------------
 
@@ -406,7 +569,9 @@ class _Linker:
             return None
         refs = self._hosts.get(name, set())
         if len(refs) == 1:
-            return _Target(self._by_ref[next(iter(refs))], f"its API description names {name}")
+            described = self._by_ref[next(iter(refs))]
+            # The description may lie beside the service, or be a copy of someone else's.
+            return _Target(described, f"its API description names {name}", sure=False)
         if "." in name and ".svc" not in name:
             return None
         label = name.partition(".")[0]
@@ -431,11 +596,28 @@ class _Linker:
 
     def _named(self, part: _Part, name: str) -> _Part | None:
         """A component as a person writes it: an id, a name, a folder, or `repository/name`."""
-        for group in ([p for p in self._parts if p.repository is part.repository], self._parts):
-            found = [p for p in group if name in _names(p)]
-            if len(found) == 1:
-                return found[0]
-        return None
+        found = self._having(part.repository, name)
+        return found[0] if len(found) == 1 else None
+
+    def _having(
+        self, repository: RepositoryFacts, name: str, *, own: bool = False
+    ) -> list[_Part]:
+        """The components with this name, those of `repository` first."""
+        named = [p for p in self._parts if name in self._all_names[p.ref]]
+        mine = [p for p in named if p.repository is repository]
+        return mine if mine or own else named
+
+
+def covers(stated: StatedRoute, method: str | None, path: str) -> bool:
+    """Whether a stated route means this one."""
+    if stated.method and method and stated.method != method:
+        return False
+    head, rest, _ = stated.path.partition("{*}")
+    return f"{path}/".startswith(head) if rest else path == stated.path
+
+
+def _key(ref: Ref) -> tuple[str, str]:
+    return ref.repository, ref.component
 
 
 def _names(part: _Part) -> set[str]:

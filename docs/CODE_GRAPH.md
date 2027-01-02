@@ -1,10 +1,11 @@
 # Code graph and project hub: sub-PRD and implementation plan
 
-**Status:** phase 0 (prove the map) was approved and built on 2027-01-01. [Gate 0](#gates) was **not
-passed**: package links are good enough, route links are not. A
-[change to the map and to Gate 0](#proposed-change-teams-state-service-links) awaits approval. Later phases and all
-core changes are still proposals. First written 2026-12-30 against `main` at 792e6dc (0.13.0);
-rewritten 2026-12-31 around coordination across projects.
+**Status:** phase 0 (prove the map) was approved and built on 2027-01-01. The first
+[Gate 0](#gates) was **not passed**: package links are good enough, route links are not. So teams now
+[state their service links](#stated-service-links), and Gate 0 was changed and measured again. The
+maintainer accepted it as **passed** on 2027-01-01. Of phase 1, only CG-1a
+is approved, once phase 0 is merged. The rest is still a proposal; two core changes are approved for phase 1.
+First written 2026-12-30 against `main` at 792e6dc (0.13.0); rewritten 2026-12-31 around coordination across projects.
 **Work package prefix:** `CG-*`. Companion to [ROADMAP.md](ROADMAP.md) and [DESIGN.md](DESIGN.md).
 
 **In one paragraph.** The project hub is an **optional add-on** to Arango Agentic Memory. It does two
@@ -154,10 +155,10 @@ fallback until then.
 
 | ID | Proposed change | Helps the core by | If not approved | Useful before | Status |
 |---|---|---|---|---|---|
-| CC-1 | Let an operator list add-on collections, so a tenant purge clears them too. Today the purge uses fixed lists | Making one purge command complete for any add-on | The hub has its own `erase`; operators run two commands | CG-2a | Awaiting review |
-| CC-2 | Keep the caller's verified identity (token subject or key fingerprint) on the sign-in record, also when a delegate key acts for a user. Today it holds only tenant, scope and agents | Allowing an audit trail of who stored or deleted a memory | The hub works out the person itself | CG-1b | Awaiting review |
-| CC-3 | Read memories by id, in a new `POST /v1/memories/batch`, under the existing agent rules. Today `GET /v1/memories` only lists | Letting any client open a memory it holds a reference to | The hub reads the collection directly, in one function (A5) | CG-1m | Awaiting review |
-| CC-4 | Document sign-in checks, agent rules, redaction and the connection pool as a supported Python interface | Giving every add-on a stable base | The hub pins a core version range and tests against it | After CG-1b | Awaiting review; recommended to wait |
+| CC-1 | Let an operator list add-on collections, so a tenant purge clears them too. Today the purge uses fixed lists | Making one purge command complete for any add-on | The hub has its own `erase`; operators run two commands | CG-2a | Decided later, before hosting for others |
+| CC-2 | Keep the caller's verified identity (token subject or key fingerprint) on the sign-in record, also when a delegate key acts for a user. Today it holds only tenant, scope and agents | Allowing an audit trail of who stored or deleted a memory | The hub works out the person itself | CG-1b | Approved for phase 1 |
+| CC-3 | Read memories by id, in a new `POST /v1/memories/batch`, under the existing agent rules. Today `GET /v1/memories` only lists | Letting any client open a memory it holds a reference to | The hub reads the collection directly, in one function (A5) | CG-1m | Approved for phase 1 |
+| CC-4 | Document sign-in checks, agent rules, redaction and the connection pool as a supported Python interface | Giving every add-on a stable base | The hub pins a core version range and tests against it | After CG-1b | Decided later, after CG-1b |
 
 None of them is required. [Section 25](#25-proposed-core-changes-in-detail) describes each one. If CC-3
 is approved, rule A5 becomes stricter: the hub no longer reads core collections at all.
@@ -266,7 +267,7 @@ demand.
 | F-1 | Find the components in each repository: every service, library or app it contains | Must | CG-0b |
 | F-2 | Read package manifests and lockfiles, with versions | Must | CG-0b |
 | F-3 | Find HTTP routes that are served and the calls made to them | Must | CG-0c |
-| F-4 | Link components through packages and routes, each marked confirmed, likely or candidate, with evidence | Must | CG-0d |
+| F-4 | Link components through packages and through the service links that teams state, with evidence. Calls that the scanner finds are evidence or suggestions | Must | CG-0d, CG-0f |
 | F-5 | Let a person confirm or reject a link, and keep that answer | Must | CG-1d |
 | F-6 | Update from the command line or CI, reading only what changed | Must | CG-1a |
 | F-7 | Show what uses an item, what it uses, and the path between two components | Must | CG-1d |
@@ -623,16 +624,17 @@ One record per file, with a format version. Shortened example:
 
 | Level | Meaning | Examples |
 |---|---|---|
-| **Confirmed** | Stated somewhere, or checked by a person | Dependency in a manifest whose publisher is known; a call whose service is identified and whose route exists; a person confirmed it |
+| **Confirmed** | Stated somewhere, or checked by a person | Dependency in a manifest whose publisher is known; a service link stated in `calls`; a person confirmed it |
 | **Likely** | One good match, service not identified | Method and path match a route in exactly one component |
 | **Candidate** | Several matches, or something is missing | Two services serve the path; the method is unknown; the path is built at run time; a common path such as `/health` |
 
-- Warnings and notices use confirmed and likely links. Candidates appear only when asked for, or in the
-  "to confirm" list.
+- Warnings and notices use confirmed and likely **package** links, and **stated** service links. A call that the
+  scanner found never warns on its own, whatever its certainty: it is evidence for a stated link, or a
+  suggestion ([stated service links](#stated-service-links)).
 - A variable that deployment files set only for another component gives a likely link, not a confirmed one.
 - A base address may hold the first part of a path, such as `/api/v1`. Then the link is at most likely.
-- A service is identified by its base URL variable, a Compose or cluster service name, an OpenAPI server
-  entry, a rewrite rule, or the `services` list in `.arango-hub.yml`.
+- A service is identified by its base URL variable, a Compose or cluster service name, a rewrite rule, or the
+  `services` list in `.arango-hub.yml`. An OpenAPI server entry makes a call at most likely.
 - A person's answer is kept across updates until the code at that place changes.
 - Calls that match nothing are kept, so the link appears when the other repository is added.
 - Version differences are shown. If `web` pins version 1.2 of a library that is now at 2.0, the answer
@@ -876,7 +878,8 @@ source that has not reported for longer than expected is marked, not hidden.
 ### How "what does this affect" works
 
 1. Find the item. If the name matches several, return the choices instead of picking one.
-2. Fetch what uses it directly, limited to repositories the caller may read.
+2. Fetch what uses it directly through package links and stated service links, limited to repositories the
+   caller may read. Suggested links are listed apart.
 3. Continue step by step up to `depth` (default 2, maximum 5), without repeating a component.
 4. Stop at the result limit (default 200, maximum 2,000) or the time limit.
 5. Add who is active in, or has claimed, each affected component.
@@ -894,7 +897,8 @@ source that has not reported for longer than expected is marked, not hidden.
     "active": [{ "person": "dana", "agent": "claude-code", "state": "working", "seen": "2m" }]
   }],
   "coverage": { "web": "partial", "not_sharing_at_least": 2 },
-  "candidates": 1,
+  "suggested": 1,
+  "stated_nothing": ["docs"],
   "not_covered": { "unmatched_calls": 2, "unread_languages": ["go"] },
   "truncated": false
 }
@@ -1158,6 +1162,9 @@ components:
   - path: "services/billing"
     id: "billing"                              # keeps links when the folder moves
     name: "Billing"
+calls:                                         # the services that this repository calls
+  - from: "services/billing"                   # left out: the root folder
+    to: "acme/users"
 services: { "BILLING_URL": "acme/billing" }   # which component a base URL points to
 rewrites:                                      # what a gateway or proxy does
   - from: "/api/billing/*"
@@ -1268,15 +1275,17 @@ Repeat the trials through the real API, then on real repositories.
 
 ### Targets
 
-Proposed, to be confirmed at Gate 0. Only the claim and overlap-lookup rows (database only) have trial
+Only the claim and overlap-lookup rows (database only) have trial
 evidence behind them.
 
 | Measure | Target |
 |---|---|
-| Confirmed links that are correct | at least 98% |
-| Likely links that are correct | at least 90% |
+| Confirmed package links that are correct | at least 98% |
+| Likely package links that are correct | at least 90% |
 | Package links found, confirmed or likely | at least 95% |
-| Route links found, confirmed or likely | at least 80% |
+| Suggested service links that are correct | at least 90% over all measured systems |
+| Real service links that teams stated | at least 90%, in the pilot |
+| Stated service links that are out of date | at most 1 in 20, after the pilot |
 | Simultaneous claims where both sides are unaware | 0 |
 | Overlap lookup | 95% within 150 ms at the API |
 | Event to visible | 95% within 10 s on the read-only page, 3 s in the full web hub |
@@ -1291,11 +1300,11 @@ evidence behind them.
 
 | Gate | After | Continue only if | Otherwise |
 |---|---|---|---|
-| **0: Is the map right?** | CG-0e | Every link target is met for packages and for routes separately, on each of the three systems | Improve matching, or ask people to confirm more. Do not build coordination on a wrong map |
-| **1: Does it help people and agents work together?** | CG-1l | In E2, broken dependents and duplicate work together fall by at least half against the better of the other two setups, warnings and silence meet their targets, and the pilot group wants to keep it | Stop. Keep the map as a stand-alone tool, or remove the hub. The core is unaffected |
+| **0: Is the map right?** | CG-0f | Every row of the [table below](#gate-0-measured-again) is met. Changed on 2027-01-01, after the first version was not passed | Improve matching. Do not build coordination on a wrong map |
+| **1: Does it help people and agents work together?** | CG-1l | In E2, broken dependents and duplicate work together fall by at least half against the better of the other two setups, warnings and silence meet their targets, and the pilot group wants to keep it. Service links warn only if at least 90% of the real ones are stated, and at most 1 in 20 is out of date after the pilot; otherwise only package links warn | Stop. Keep the map as a stand-alone tool, or remove the hub. The core is unaffected |
 | **2: Is it safe to host?** | CG-2a | Independent security review passed; no permission leak in tests; erasure verified; privacy guide written | Local and single-team use only |
 
-**Gate 0 was not passed (2027-01-01).** Measured on Plane, Polar, and Label Studio with its SDK and ML
+**The first Gate 0 was not passed (2027-01-01).** It also asked for 80% of route links to be found. Measured on Plane, Polar, and Label Studio with its SDK and ML
 backend, and then on Dify, which was kept aside as a fair check. Package links met every target on all four.
 Route links were correct when made (118 of 120 judged on the first three), but too few were found: 84%, 98%
 and **67%**, and **none** of 42 on Dify. The reader did not know Flask-RESTX servers, typed API contracts, Go servers
@@ -1308,15 +1317,13 @@ through the project's own helper, 2 keep the address on an object, and 5 were re
 service, because an API description counted as a server. The one confirmed route link named the wrong component.
 
 So package links can be relied on. Links from calls to routes cannot, on a system the scanner has not been
-improved on: both fair checks scored zero. The gate stays closed and no coordination
-is built. Details and limits: [hub/eval](../hub/eval/README.md).
+improved on: both fair checks scored zero. Details and limits: [hub/eval](../hub/eval/README.md).
 
 Gate 1 is the important one. A hub nobody trusts, or that warns too often, is worse than none.
 
-### Proposed change: teams state service links
+### Stated service links
 
-**Status: proposed 2027-01-01, not approved, nothing built.** The maintainer chose the direction. This section is the
-whole change; if it is approved, sections 5, 9, 11, 12, 17 and 20 and the two tables above are updated to match.
+**Status: approved and built on 2027-01-01** (CG-0f).
 
 **Be clear about what this does.** It changes a gate after failing it. The reason is not that 80% was too strict. It
 is that the hub should not depend on guessing something the team already knows. The old result stays on record, and
@@ -1343,7 +1350,9 @@ calls:
 - A repository states only what **it** calls. It cannot state that somebody else calls it.
 - **Nothing stated means unknown**, never "calls nothing". Answers say which components have stated nothing.
 - A name that fits no component, or several, is reported and makes no link. It is never guessed.
-- A target the reader may not see is shown as "one link not visible to you", without its name.
+- An entry with an unknown key is refused. A misspelled `from` would otherwise speak for the root folder.
+- A target the reader may not see is shown as "one link not visible to you", without its name. This comes with
+  the hub's permissions in phase 1; the command line shows whoever runs it their own checkouts.
 - In a public repository this file is public. The guide says not to name private services in it.
 
 #### What each kind of link may do
@@ -1370,16 +1379,20 @@ calls:
 - `scan` reports stated links whose target is gone, and suggestions that are not stated yet. That is how an old
   file is noticed. The scanner can miss calls, so "no call was seen" never marks a stated link as wrong.
 
-#### Gate 0, as proposed
+#### Gate 0, measured again
 
-| Measure | Target | Today |
+| Measure | Target | Result, 2027-01-01 |
 |---|---|---|
-| Package links: found, and correct | at least 95%, and 98%, per system | Met on all five |
-| Stated links that are valid and appear on the map | all | Not built |
-| Wrong, ambiguous or missing names that are reported and make no link | all, tested with planted mistakes | Not built |
-| Warnings that rest only on a suggestion | 0 | Not built |
-| Suggested links between components that are correct | at least 90% over the five systems together; one system has too few to judge alone | Not measured by component |
-| Service links the scanner would have suggested | reported, **no target** | Not measured |
+| Package links: found, and correct | at least 95%, and 98%, per system | 234 of 234, and all correct |
+| Stated links that are valid and appear on the map | all | 22 of 22 |
+| Wrong, ambiguous or missing names that are reported and make no link | all, tested with planted mistakes | 128 of 128 |
+| Warnings that rest only on a suggestion | 0 | 0 |
+| Suggested links between components that are correct | at least 90% over the five systems together; one system has too few to judge alone | **22 of 24, 92%. One of them is borderline; without it, 21 of 24, 88%** |
+| Service links the scanner would have suggested | reported, **no target** | 16 of 22: all on four systems, none of 6 on Flagsmith |
+
+**The suggestions row depends on one judgement.** Polar's SDK generator never calls the API itself, but it holds
+hand-written SDK code that does. It is counted as correct, as such templates were in the earlier maps. Details:
+[hub/eval](../hub/eval/README.md).
 
 This gate mostly proves that stated links are handled properly. It **cannot** prove that teams state them fully and
 keep them right. So Gate 1 gets two more conditions, measured in the pilot:
@@ -1402,13 +1415,10 @@ If either fails, service links stay out of warnings and the hub works with packa
 **CG-0f. Stated service links** (M, after CG-0e)
 - *Build:* the `calls` key and its checks; stated links in the linker; the rules in the table above; `suggest`;
   reports of stale names and unstated links; the guide.
-- *Done when:* the proposed Gate 0 table is measured on the five pinned systems, with their stated links written
+- *Done when:* the new Gate 0 table is measured on the five pinned systems, with their stated links written
   from the hand-made maps; older files without `calls` read as before; the order of repositories changes nothing.
 
 No change to `core/`. Phase 1 still needs its own approval after Gate 0.
-
-**To approve:** the `calls` key, suggestions that never warn, the new Gate 0 and Gate 1 conditions, and building
-CG-0f. They can be answered separately.
 
 ---
 
@@ -1426,7 +1436,8 @@ into several.
 | 2 | CG-0b | Map | Facts format, file rules, components and manifests | L | CG-0a |
 | 3 | CG-0c | Map | Routes served and called | L | CG-0b |
 | 4 | CG-0d | Map | Linker with certainty | M | CG-0b, CG-0c |
-| 5 | CG-0e | Map | Map accuracy evaluation → **Gate 0** | M | CG-0d |
+| 5 | CG-0e | Map | Map accuracy evaluation → first Gate 0, not passed | M | CG-0d |
+| 5a | CG-0f | Map | [Stated service links](#stated-service-links) → **Gate 0** | M | CG-0e |
 | 6 | CG-1a | Map | Index runs, command line, CI step | L | CG-0d |
 | 7 | CG-1b | Base | People, linked sign-ins, roles | M | CG-0a |
 | 8 | CG-1c | Coordination | Projects | M | CG-1a, CG-1b |
@@ -1767,7 +1778,8 @@ the maintainer approves it.
 |---|---|---|
 | The hub slowly turns the project into something else | The core's purpose blurs | Rules A1 to A8 tested in CI; every core change approved first; separate package, release and docs; core priorities come first |
 | The map is wrong or full of gaps | False or missing warnings | Gate 0 before coordination; certainty levels; people can correct links |
-| Too many warnings | People turn it off | Only confirmed and likely links warn; limits and muting; needless warnings measured at Gate 1 |
+| Teams forget to state a service link, or leave an old one | A missed or needless warning | "Nothing stated" is shown as unknown; `suggest` and `scan` point at differences; two conditions at Gate 1 |
+| Too many warnings | People turn it off | Only package links and stated service links warn; limits and muting; needless warnings measured at Gate 1 |
 | Status goes stale | It is trusted when it should not be, then never again | Evidence first, ages shown, expiry everywhere, an "unknown" label |
 | Only part of a team shares | Silence looks safe when it is not, which is worse than having no hub | Coverage note on every answer about activity; tested at Gate 1 with an agent that does not share |
 | People feel watched | The team refuses it, rightly | Opt-in sharing, no scores, short retention, visible data; a rule, not a setting |
@@ -1797,15 +1809,19 @@ the maintainer approves it.
 | D8 | Name | Project Hub, package `arango-memory-hub` |
 | D13 | When the full web hub is built | After Gate 1. The first release has a read-only page with the map, who is active, status and overlaps |
 | D9 | Start building phase 0 | Yes, on 2027-01-01. Phase 0 only; Gate 0 decides what follows |
+| D14 | Service links | Teams state them in `calls`; what the scanner finds never warns; new Gate 0 and two new Gate 1 conditions; build CG-0f (2027-01-01) |
+| D15 | Is [Gate 0](#gate-0-measured-again) passed? | Yes (2027-01-01), with the borderline case known |
+| D16 | Start phase 1 | CG-1a only (2027-01-02), after the phase 0 pull requests are merged. Each later package is asked for separately |
+| D10 | Core changes | [CC-2](#cc-2-who-the-caller-is) and [CC-3](#cc-3-read-memories-by-id) approved, to be built only once phase 1 is approved. [CC-1](#cc-1-a-purge-that-covers-add-ons) and [CC-4](#cc-4-a-supported-interface-for-add-ons) are decided later |
+| D11 | Budget for the coordination test | One situation first, asked for when phase 1 reaches it; then a fixed limit that the runner enforces |
+| D12 | Who runs the GitHub App | Each organization runs its own |
 
 ### Still open
 
 | # | Decision | Recommendation | Needed before |
 |---|---|---|---|
-| D10 | Each of the four [proposed core changes](#25-proposed-core-changes-in-detail) | Decide one by one | See each proposal |
-| D11 | Budget for the coordination test (paid model calls) | One situation first, then approve a fixed spending limit | CG-1l |
-| D14 | [Teams state service links](#proposed-change-teams-state-service-links), with the new Gate 0 and CG-0f | Approve all four parts | Any further hub work |
-| D12 | Who runs the GitHub App | Each organization runs its own. A shared hosted service is a separate decision | CG-2a |
+| D10 | CC-1, a purge that covers add-ons | Decide before hosting for others | CG-2a |
+| D10 | CC-4, a supported interface | Wait for what CG-1b shows | After CG-1b |
 
 ---
 
@@ -1825,8 +1841,8 @@ the maintainer approves it.
 
 ## 25. Proposed core changes in detail
 
-**Status of all four: awaiting review. Nothing here is approved or started.** The descriptions of today's
-behavior come from the code at 792e6dc. The recommendation is to approve CC-2 and CC-3 when their packages start, decide CC-1 before hosting for others, and wait with CC-4.
+**Status: CC-2 and CC-3 approved on 2027-01-01, to be built only once phase 1 is approved. CC-1 and CC-4 are
+decided later. Nothing is started.** The descriptions of today's behavior come from the code at 792e6dc.
 
 ### CC-1: a purge that covers add-ons
 

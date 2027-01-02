@@ -1,0 +1,9 @@
+calls:
+  - from: "apps/live"
+    to: "apps/api"
+  - from: "apps/mcp"
+    to: "apps/api"
+  - from: "apps/web"
+    to: "apps/api"
+  - from: "packages/services"
+    to: "apps/api"

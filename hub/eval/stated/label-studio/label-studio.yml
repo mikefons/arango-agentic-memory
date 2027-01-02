@@ -1,0 +1,9 @@
+calls:
+  - from: "."
+    to: "label-studio-ml-backend/."
+  - from: "web"
+    to: "."
+  - from: "web/libs/core"
+    to: "."
+  - from: "web/libs/editor"
+    to: "."

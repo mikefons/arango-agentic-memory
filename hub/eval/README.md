@@ -1,9 +1,39 @@
 # Is the map right? (Gate 0)
 
+## The gate as it is now: teams state service links
+
+**Measured 2027-01-01** (`gate.py`, `results/fourth/`). The maintainer changed the gate after the first version,
+described further down, was not passed, and accepted this result as passed, knowing the borderline case below.
+
+| System | Packages found, all correct | Stated links on the map | Planted mistakes reported | Suggested links correct | Mapped links it would suggest |
+|---|---|---|---|---|---|
+| Plane | 67 of 67 | 4 of 4 | 21 of 21 | 5 of 5 | 4 of 4 |
+| Polar | 56 of 56 | 3 of 3 | 18 of 18 | 7 of 8 | 3 of 3 |
+| Label Studio, its SDK and ML backend | 31 of 31 | 5 of 5 | 31 of 31 | 6 of 6 | 5 of 5 |
+| Dify | 71 of 71 | 4 of 4 | 21 of 21 | 4 of 4 | 4 of 4 |
+| Flagsmith | 9 of 9 | 6 of 6 | 37 of 37 | **0 of 1** | **0 of 6** |
+| **Together** | 234 of 234 | 22 of 22 | 128 of 128 | **22 of 24, 92%** (target 90%) | 16 of 22 |
+
+No warning rested only on a suggestion, and none was made when nothing was stated.
+
+**Read these results with care:**
+
+- **Suggestions pass by one judgement.** Polar's SDK generator does not call the API, but it holds hand-written SDK code
+  that does. It is counted as correct, as templates were in `maps/uncounted.tsv`. Without it: 21 of 24, 88%. With so few
+  links, the true share could be anywhere from about 75% to 98%.
+- The two wrong ones: a call to Discord's `/users/@me`, taken for a back-office route, and Flagsmith's edge proxy,
+  linked to the folder that holds the API description instead of the service.
+- Flagsmith is the only row whose calls the scanner was not improved on. There it suggested none of the real links.
+- `stated/` was written from the maps. So "22 of 22" shows that stated links are handled, **not** that a team would
+  state them all. Only the pilot can show that.
+- The measures were committed before the first run, except the planted shared names, added when no system had any.
+
+## The first version of the gate
+
 The scanner's links, compared with maps made by hand on public systems. The targets are in
 [CODE_GRAPH.md](../../docs/CODE_GRAPH.md).
 
-**Result, 2027-01-01: not passed.** Package links meet every target. Nearly all route links that are
+**Not passed.** Package links meet every target. Nearly all route links that are
 made are correct, but too many are missed: on Label Studio, and on **both** systems used as a fair
 check. Dify and Flagsmith each scored zero on their first scan.
 
@@ -108,6 +138,8 @@ Both wrong links have one cause: a fixed word was matched with a route that only
 39 correct means roughly 87% to 100%. Text search cannot find a call written in a way nobody thought of.
 
 ## Run it
+
+`gate.py` measures the gate as it is now, and `score.py` the first version. Both take the same arguments.
 
 Clone the repositories of `systems.json` at their commits into one folder, then, from `hub/`:
 
