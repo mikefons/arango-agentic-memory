@@ -224,6 +224,12 @@ jobs:
           docker build -t arango-memory-hub:ci -f hub/Dockerfile .
           docker run --rm arango-memory-hub:ci arango-memory-hub --version
 
+      - name: Run the hub's GitHub Action without sending anything
+        continue-on-error: ${{ steps.changed.outputs.hub != 'true' }}
+        uses: ./hub
+        with:
+          dry-run: "true"
+
   docs:
     name: Docs (link check)
     runs-on: ubuntu-latest

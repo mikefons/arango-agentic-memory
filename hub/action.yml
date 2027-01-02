@@ -1,0 +1,72 @@
+name: Index into Arango Memory Hub
+description: Sends facts about this repository (never source code) to your hub, from the default branch only.
+
+inputs:
+  hub-url:
+    description: The hub's address. Needed unless dry-run is true.
+    default: ""
+  token:
+    description: An API key of the hub with write access. Pass it from a secret.
+    default: ""
+  path:
+    description: The checkout, relative to the workspace.
+    default: "."
+  dry-run:
+    description: "true: show what would be sent, and send nothing. Works on any event and needs no secret."
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    # `pull_request_target` runs with secrets and reports the default branch as its ref, while the
+    # code may come from a fork. So the event is checked too, against a list of safe ones.
+    - name: Allow only the default branch
+      shell: bash
+      env:
+        DRY_RUN: ${{ inputs.dry-run }}
+        EVENT: ${{ github.event_name }}
+        REF: ${{ github.ref }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: |
+        case "$DRY_RUN" in
+          true) exit 0 ;;
+          false) ;;
+          *) echo "::error::dry-run must be true or false"; exit 1 ;;
+        esac
+        case "$EVENT" in
+          push | schedule | workflow_dispatch) ;;
+          *) echo "::error::The hub is indexed on push, schedule or workflow_dispatch only. Use dry-run elsewhere."; exit 1 ;;
+        esac
+        if [ -z "$DEFAULT_BRANCH" ] || [ "$REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+          echo "::error::The hub shows the default branch. Run this on that branch only."
+          exit 1
+        fi
+
+    - id: python
+      uses: actions/setup-python@v6
+      with:
+        python-version: "3.12"
+        update-environment: false
+
+    - name: Install the reader
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        PYTHON: ${{ steps.python.outputs.python-path }}
+      run: |
+        "$PYTHON" -m venv arango-memory-hub
+        arango-memory-hub/bin/pip install --quiet --disable-pip-version-check \
+          "$GITHUB_ACTION_PATH/../core" "${GITHUB_ACTION_PATH}[reader]"
+
+    - name: Index
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        DRY_RUN: ${{ inputs.dry-run }}
+        HUB_URL: ${{ inputs.hub-url }}
+        HUB_TOKEN: ${{ inputs.dry-run == 'false' && inputs.token || '' }}
+        CHECKOUT: ${{ inputs.path }}
+      run: |
+        # `--anyway`: a checkout in CI does not know the default branch. The first step checked it.
+        if [ "$DRY_RUN" = true ]; then mode=--dry-run; else mode=--anyway; fi
+        arango-memory-hub/bin/arango-memory-hub index "$mode" -- "$GITHUB_WORKSPACE/$CHECKOUT"

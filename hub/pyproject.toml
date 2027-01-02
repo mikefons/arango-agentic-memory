@@ -28,6 +28,7 @@ arango-memory-hub = "arango_memory_hub.cli:main"
 [project.optional-dependencies]
 # Reads checkouts. Kept out of the hub's own process, which never needs the source.
 reader = [
+    "httpx>=0.27.0",  # sends what was read
     "pyyaml>=6.0.5",  # earlier versions expand nested `<<` merges without bound
     "tree-sitter>=0.25",
     "tree-sitter-go>=0.25.0",
@@ -41,7 +42,6 @@ dev = [
     "testcontainers>=4.8.0",
     "ruff>=0.7.0",
     "mypy>=1.13.0",
-    "httpx>=0.27.0",
     # The boundary tests compare the core's MCP tool list with and without the hub.
     "arango-memory[mcp]",
 ]

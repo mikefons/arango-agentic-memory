@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -14,7 +16,7 @@ from arango_memory.client import ArangoMemoryClient
 
 from . import __version__
 from .config import HubSettings
-from .errors import ScanError
+from .errors import HubError, ScanError
 from .schema import SCHEMA_VERSION, SchemaError, installed, migrate, uninstall
 
 if TYPE_CHECKING:
@@ -55,19 +57,82 @@ def _uninstall(settings: HubSettings, *, confirmed: bool) -> int:
     return 0
 
 
-def _read(places: list[str]) -> tuple[list[RepositoryFacts], LinkedMap]:
-    """Needs no database and stores nothing."""
+def _read_one(place: str) -> RepositoryFacts:
     try:
-        from .link import link
         from .read.repository import read_repository
     except ImportError as exc:
-        raise ScanError('scanning needs: pip install "arango-memory-hub[reader]"') from exc
+        raise ScanError('this needs: pip install "arango-memory-hub[reader]"') from exc
 
-    repositories = []
-    for place in places:
-        name, equals, path = place.rpartition("=")
-        repositories.append(read_repository(Path(path), name=name if equals else None))
+    name, equals, path = place.rpartition("=")
+    return read_repository(Path(path), name=name if equals else None)
+
+
+def _read(places: list[str]) -> tuple[list[RepositoryFacts], LinkedMap]:
+    """Needs no database and stores nothing."""
+    from .link import link
+
+    repositories = [_read_one(place) for place in places]
     return repositories, link(repositories)
+
+
+def _index(place: str, *, dry_run: bool, as_json: bool, anyway: bool) -> int:
+    """Send one checkout's facts to the hub at HUB_URL."""
+    facts = _read_one(place)
+    from . import client
+
+    root = Path(place.rpartition("=")[2])
+    wrong = client.off_default_branch(root)
+    if client.has_changes(root):
+        wrong = "the checkout has changes that are not committed"
+        facts = facts.model_copy(update={"commit": None})  # these are not the commit's facts
+    if dry_run:
+        manifest, texts = client.payload(facts)
+        if as_json:
+            files = [f.model_dump(mode="json", exclude_defaults=True) for f in facts.files]
+            body = {"address": facts.repository, "manifest": manifest, "files": files}
+            print(json.dumps(body, indent=2))
+            return 0
+        print(f"{facts.repository} at {facts.commit or 'no commit'}")
+        print(f"  {len(facts.components)} components, {len(facts.files)} files")
+        print(f"  at most {sum(map(len, texts.values())) / 1e6:.1f} MB of facts, no source code")
+        if wrong:
+            print(f"  would be refused without --anyway: {wrong}")
+        print("nothing was sent; add --json to see all of it")
+        return 0
+    if wrong and not anyway:
+        raise ScanError(f"{wrong}; --anyway sends it all the same")
+    with client.connect(os.environ) as http:
+        result = client.index(http, facts)
+    if result is None:
+        print(f"{facts.repository}: a later run took over, so this one was not published")
+        return 0
+    print(
+        f"{facts.repository}: {result['components']} components, {result['files_changed']} files"
+        f" changed, {result['map_changes']} changes to the map, {result['problems']} problems"
+    )
+    return 0
+
+
+def _status() -> int:
+    """List the repositories of the hub at HUB_URL."""
+    try:
+        from . import client
+    except ImportError as exc:
+        raise ScanError('this needs: pip install "arango-memory-hub[reader]"') from exc
+
+    with client.connect(os.environ) as http:
+        found = client.repositories(http)
+    for repo in found:
+        at = repo["indexed_at"]
+        when = f"{datetime.fromtimestamp(at, UTC):%Y-%m-%d %H:%M} UTC" if at else "never"
+        commit = (repo["commit"] or "no commit")[:12]
+        print(f"{repo['address']}  {commit}  indexed {when}  {repo['components']} components")
+        for problem in repo["problems"]:
+            written = json.dumps(problem["written"])
+            print(f"  .arango-hub.yml: {problem['key']} {written}: {problem['reason']}")
+    if not found:
+        print("no repositories yet; `index PATH` adds one")
+    return 0
 
 
 def _scan(places: list[str], *, as_json: bool) -> int:
@@ -160,25 +225,43 @@ def _parser() -> argparse.ArgumentParser:
         "suggest", help="print service links to add to .arango-hub.yml, without changing it"
     )
     suggest.add_argument("checkout", nargs="+", help="PATH, or NAME=PATH without a remote")
+    index = commands.add_parser("index", help="send a checkout's facts to the hub at HUB_URL")
+    index.add_argument("checkout", help="PATH, or NAME=PATH without a remote")
+    index.add_argument("--dry-run", action="store_true", help="show what would be sent")
+    index.add_argument("--json", action="store_true", help="with --dry-run: print all of it")
+    index.add_argument(
+        "--anyway", action="store_true",
+        help="also with uncommitted changes, or off the default branch",
+    )  # fmt: skip
+    commands.add_parser("status", help="list the repositories of the hub at HUB_URL")
     remove = commands.add_parser("uninstall", help="delete the hub's collections and graph")
     remove.add_argument("--yes", action="store_true", help="delete without asking again")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
+    if args.command == "index" and args.json and not args.dry_run:
+        parser.error("--json goes with --dry-run")
     try:
         if args.command == "scan":
             return _scan(args.checkout, as_json=args.json)
         if args.command == "suggest":
             return _suggest(args.checkout)
+        if args.command == "index":
+            return _index(
+                args.checkout, dry_run=args.dry_run, as_json=args.json, anyway=args.anyway
+            )
+        if args.command == "status":
+            return _status()
         settings = HubSettings()
         if args.command == "serve":
             return _serve(settings)
         if args.command == "migrate":
             return _migrate(settings)
         return _uninstall(settings, confirmed=args.yes)
-    except (ArangoError, SchemaError, ScanError) as exc:
+    except (ArangoError, SchemaError, ScanError, HubError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
