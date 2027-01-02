@@ -1,0 +1,615 @@
+{
+  "system": "plane",
+  "unowned": 0,
+  "packages found": "67/67 = 100.0%",
+  "packages missed": [],
+  "packages confirmed correct": "0/0",
+  "packages confirmed wrong": [],
+  "packages likely correct": "67/67 = 100.0%",
+  "packages likely wrong": [],
+  "packages candidate correct": "0/0",
+  "packages candidate wrong": [],
+  "routes found": "2/55 = 3.6%",
+  "routes found by group": {
+    "plane-web": {
+      "call seen, no link": 21
+    },
+    "plane-services": {
+      "call seen, no link": 11,
+      "found": 2
+    },
+    "plane-live": {
+      "call seen, no link": 6
+    },
+    "plane-mcp": {
+      "call not seen": 15
+    }
+  },
+  "routes missed": [
+    [
+      "plane:apps/web/services/estimate.service.ts:23",
+      "GET /api/workspaces/{}/estimates",
+      "call seen, no link",
+      [
+        "('GET', '/api/workspaces/{}/estimates')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/estimate.service.ts:100",
+      "PATCH /api/workspaces/{}/projects/{}/estimates/{}/estimate-points/{}",
+      "call seen, no link",
+      [
+        "('PATCH', '/api/workspaces/{}/projects/{}/estimates/{}/estimate-points/{}')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/file.service.ts:241",
+      "POST /api/assets/v2/workspaces/{}/restore/{}",
+      "call seen, no link",
+      [
+        "('POST', '/api/assets/v2/workspaces/{}/restore/{}')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/issue/issue.service.ts:227",
+      "PATCH /api/workspaces/{}/projects/{}/issues/{}",
+      "call seen, no link",
+      [
+        "('PATCH', '/api/workspaces/{}/projects/{}/{}/{}')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/issue/issue.service.ts:235",
+      "DELETE /api/workspaces/{}/projects/{}/issues/{}",
+      "call seen, no link",
+      [
+        "('DELETE', '/api/workspaces/{}/projects/{}/{}/{}')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/issue/issue.service.ts:330",
+      "DELETE /api/workspaces/{}/projects/{}/issues/{}/issue-links/{}",
+      "call seen, no link",
+      [
+        "('DELETE', '/api/workspaces/{}/projects/{}/{}/{}/issue-links/{}')",
+        "('DELETE', '/api/workspaces/{}/projects/{}/{}/{}/links/{}')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/issue/issue.service.ts:403",
+      "POST /api/workspaces/{}/projects/{}/issues/{}/subscribe",
+      "call seen, no link",
+      [
+        "('POST', '/api/workspaces/{}/projects/{}/{}/{}/subscribe')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/issue/issue_reaction.service.ts:39",
+      "GET /api/workspaces/{}/projects/{}/issues/{}/reactions",
+      "call seen, no link",
+      [
+        "('GET', '/api/workspaces/{}/projects/{}/{}/{}/reactions')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/module.service.ts:43",
+      "PUT /api/workspaces/{}/projects/{}/modules/{}",
+      "call seen, no link",
+      [
+        "('PUT', '/api/workspaces/{}/projects/{}/modules/{}')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/project/project-publish.service.ts:45",
+      "PATCH /api/workspaces/{}/projects/{}/project-deploy-boards/{}",
+      "call seen, no link",
+      [
+        "('PATCH', '/api/workspaces/{}/projects/{}/project-deploy-boards/{}')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/project/project-state.service.ts:20",
+      "POST /api/workspaces/{}/projects/{}/states",
+      "call seen, no link",
+      [
+        "('POST', '/api/workspaces/{}/projects/{}/states')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/project/project-state.service.ts:44",
+      "GET /api/workspaces/{}/projects/{}/intake-state",
+      "call seen, no link",
+      [
+        "('GET', '/api/workspaces/{}/projects/{}/intake-state')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/project/project.service.ts:55",
+      "GET /api/workspaces/{}/projects/details",
+      "call seen, no link",
+      [
+        "('GET', '/api/workspaces/{}/projects/details')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/project/project.service.ts:84",
+      "PATCH /api/workspaces/{}/projects/{}",
+      "call seen, no link",
+      [
+        "('PATCH', '/api/workspaces/{}/projects/{}')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/project/project.service.ts:101",
+      "GET /api/workspaces/{}/projects/{}/user-properties",
+      "call seen, no link",
+      [
+        "('GET', '/api/workspaces/{}/projects/{}/user-properties')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/user.service.ts:131",
+      "PATCH /api/users/me/tour-completed",
+      "call seen, no link",
+      [
+        "('PATCH', '/api/users/me/tour-completed')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/user.service.ts:141",
+      "PATCH /api/users/me/notification-preferences",
+      "call seen, no link",
+      [
+        "('PATCH', '/api/users/me/notification-preferences')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/workspace-notification.service.ts:86",
+      "POST /api/workspaces/{}/users/notifications/{}/archive",
+      "call seen, no link",
+      [
+        "('POST', '/api/workspaces/{}/users/notifications/{}/archive')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/workspace.service.ts:87",
+      "POST /api/workspaces/{}/invitations/{}/join",
+      "call seen, no link",
+      [
+        "('POST', '/api/workspaces/{}/invitations/{}/join')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/workspace.service.ts:264",
+      "GET /api/workspaces/{}/views",
+      "call seen, no link",
+      [
+        "('GET', '/api/workspaces/{}/views')"
+      ]
+    ],
+    [
+      "plane:apps/web/services/workspace.service.ts:338",
+      "GET /api/workspaces/{}/entity-search",
+      "call seen, no link",
+      [
+        "('GET', '/api/workspaces/{}/entity-search')"
+      ]
+    ],
+    [
+      "plane:packages/services/src/cycle/cycle-archive.service.ts:45",
+      "GET /api/workspaces/{}/projects/{}/archived-cycles/{}",
+      "call seen, no link",
+      [
+        "('GET', '/api/workspaces/{}/projects/{}/archived-cycles/{}')"
+      ]
+    ],
+    [
+      "plane:packages/services/src/cycle/cycle.service.ts:105",
+      "GET /api/workspaces/{}/projects/{}/cycles/{}",
+      "call seen, no link",
+      [
+        "('GET', '/api/workspaces/{}/projects/{}/cycles/{}')"
+      ]
+    ],
+    [
+      "plane:packages/services/src/developer/api-token.service.ts:64",
+      "DELETE /api/users/api-tokens/{}",
+      "call seen, no link",
+      [
+        "('DELETE', '/api/users/api-tokens/{}')"
+      ]
+    ],
+    [
+      "plane:packages/services/src/developer/webhook.service.ts:58",
+      "POST /api/workspaces/{}/webhooks",
+      "call seen, no link",
+      [
+        "('POST', '/api/workspaces/{}/webhooks')"
+      ]
+    ],
+    [
+      "plane:packages/services/src/file/sites-file.service.ts:113",
+      "POST /api/public/assets/v2/anchor/{}/restore/{}",
+      "call seen, no link",
+      [
+        "('POST', '/api/public/assets/v2/anchor/{}/restore/{}')"
+      ]
+    ],
+    [
+      "plane:packages/services/src/module/module.service.ts:38",
+      "GET /api/workspaces/{}/projects/{}/modules/{}",
+      "call seen, no link",
+      [
+        "('GET', '/api/workspaces/{}/projects/{}/modules/{}')"
+      ]
+    ],
+    [
+      "plane:packages/services/src/module/operations.service.ts:102",
+      "DELETE /api/workspaces/{}/projects/{}/modules/{}/issues/{}",
+      "call seen, no link",
+      [
+        "('DELETE', '/api/workspaces/{}/projects/{}/modules/{}/issues/{}')"
+      ]
+    ],
+    [
+      "plane:packages/services/src/workspace/member.service.ts:33",
+      "GET /api/workspaces/{}/workspace-members/me",
+      "call seen, no link",
+      [
+        "('GET', '/api/workspaces/{}/workspace-members/me')"
+      ]
+    ],
+    [
+      "plane:packages/services/src/workspace/member.service.ts:63",
+      "PATCH /api/workspaces/{}/members/{}",
+      "call seen, no link",
+      [
+        "('PATCH', '/api/workspaces/{}/members/{}')"
+      ]
+    ],
+    [
+      "plane:packages/services/src/workspace/view.service.ts:29",
+      "PATCH /api/workspaces/{}/views/{}",
+      "call seen, no link",
+      [
+        "('PATCH', '/api/workspaces/{}/views/{}')"
+      ]
+    ],
+    [
+      "plane:packages/services/src/workspace/workspace.service.ts:139",
+      "GET /api/workspaces/{}/search",
+      "call seen, no link",
+      [
+        "('GET', '/api/workspaces/{}/search')"
+      ]
+    ],
+    [
+      "plane:apps/live/src/services/page/core.service.ts:43",
+      "GET /api/workspaces/{}/projects/{}/pages/{}/description",
+      "call seen, no link",
+      [
+        "('GET', '/{}/pages/{}/description')"
+      ]
+    ],
+    [
+      "plane:apps/live/src/services/page/core.service.ts:91",
+      "PATCH /api/workspaces/{}/projects/{}/pages/{}",
+      "call seen, no link",
+      [
+        "('PATCH', '/{}/pages/{}')"
+      ]
+    ],
+    [
+      "plane:apps/live/src/services/page/core.service.ts:120",
+      "PATCH /api/workspaces/{}/projects/{}/pages/{}/description",
+      "call seen, no link",
+      [
+        "('PATCH', '/{}/pages/{}/description')"
+      ]
+    ],
+    [
+      "plane:apps/live/src/services/page/core.service.ts:175",
+      "GET /api/assets/v2/workspaces/{}/projects/{}/{}|GET /api/assets/v2/workspaces/{}/{}",
+      "call seen, no link",
+      [
+        "('GET', '/api/assets/v2/workspaces/{}/projects/{}/{}')",
+        "('GET', '/api/assets/v2/workspaces/{}/{}')"
+      ]
+    ],
+    [
+      "plane:apps/live/src/services/user.service.ts:59",
+      "GET /api/workspaces/{}/pages/{}/live-access",
+      "call seen, no link",
+      [
+        "('GET', '/api/workspaces/{}/pages/{}/live-access')"
+      ]
+    ],
+    [
+      "plane:apps/live/src/services/user.service.ts:71",
+      "GET /api/workspaces/{}/workspace-members/me",
+      "call seen, no link",
+      [
+        "('GET', '/api/workspaces/{}/workspace-members/me')"
+      ]
+    ],
+    [
+      "plane:apps/mcp/plane_mcp/tools/cycle.py:264",
+      "GET /api/v1/workspaces/{}/projects/{}/cycles/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "plane:apps/mcp/plane_mcp/tools/cycle.py:308",
+      "DELETE /api/v1/workspaces/{}/projects/{}/cycles/{}/cycle-issues/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "plane:apps/mcp/plane_mcp/tools/cycle.py:332",
+      "DELETE /api/v1/workspaces/{}/projects/{}/archived-cycles/{}/unarchive",
+      "call not seen",
+      []
+    ],
+    [
+      "plane:apps/mcp/plane_mcp/tools/label.py:74",
+      "POST /api/v1/workspaces/{}/projects/{}/labels",
+      "call not seen",
+      []
+    ],
+    [
+      "plane:apps/mcp/plane_mcp/tools/member.py:70",
+      "GET /api/v1/users/me",
+      "call not seen",
+      []
+    ],
+    [
+      "plane:apps/mcp/plane_mcp/tools/member.py:86",
+      "GET /api/v1/workspaces/{}/projects/{}/project-members-lite",
+      "call not seen",
+      []
+    ],
+    [
+      "plane:apps/mcp/plane_mcp/tools/module.py:275",
+      "DELETE /api/v1/workspaces/{}/projects/{}/modules/{}/module-issues/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "plane:apps/mcp/plane_mcp/tools/state.py:91",
+      "GET /api/v1/workspaces/{}/projects/{}/states",
+      "call not seen",
+      []
+    ],
+    [
+      "plane:apps/mcp/plane_mcp/tools/sticky.py:80",
+      "POST /api/v1/workspaces/{}/stickies",
+      "call not seen",
+      []
+    ],
+    [
+      "plane:apps/mcp/plane_mcp/tools/sticky.py:97",
+      "PATCH /api/v1/workspaces/{}/stickies/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "plane:apps/mcp/plane_mcp/tools/sticky.py:107",
+      "DELETE /api/v1/workspaces/{}/stickies/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "plane:apps/mcp/plane_mcp/tools/workitem.py:241",
+      "GET /api/v1/workspaces/{}/projects/{}/work-items",
+      "call not seen",
+      []
+    ],
+    [
+      "plane:apps/mcp/plane_mcp/tools/workitem.py:434",
+      "DELETE /api/v1/workspaces/{}/projects/{}/work-items/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "plane:apps/mcp/plane_mcp/tools/workitem.py:451",
+      "PATCH /api/v1/workspaces/{}/projects/{}/work-items/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "plane:apps/mcp/plane_mcp/tools/workitem_relation.py:84",
+      "POST /api/v1/workspaces/{}/projects/{}/work-items/{}/relations",
+      "call not seen",
+      []
+    ]
+  ],
+  "linked, but the map has no link": [],
+  "routes confirmed": 0,
+  "routes confirmed correct": "0/0",
+  "routes confirmed to judge": [],
+  "routes likely": 25,
+  "routes likely correct": "0/0",
+  "routes likely to judge": [
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "POST /api/instances/email-credentials-check",
+      "packages/services/src/instance/instance.service.ts:123",
+      "only one component serves this route"
+    ],
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "DELETE /api/instances/configurations/disable-email-feature",
+      "packages/services/src/instance/instance.service.ts:138",
+      "only one component serves this route"
+    ],
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "POST /auth/forgot-password",
+      "packages/services/src/auth/auth.service.ts:62",
+      "only one component serves this route"
+    ],
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "PATCH /api/instances",
+      "packages/services/src/instance/instance.service.ts:82",
+      "only one component serves this route"
+    ],
+    [
+      "plane:apps/web",
+      "plane:apps/api",
+      "GET /api/instances",
+      "apps/web/services/instance.service.ts:28",
+      "only one component serves this route"
+    ],
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "POST /auth/spaces/email-check",
+      "packages/services/src/auth/sites-auth.service.ts:35",
+      "only one component serves this route"
+    ],
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "GET /api/instances/configurations",
+      "packages/services/src/instance/instance.service.ts:95",
+      "only one component serves this route"
+    ],
+    [
+      "plane:apps/web",
+      "plane:apps/api",
+      "POST /auth/email-check",
+      "apps/web/services/auth.service.ts:28",
+      "only one component serves this route"
+    ],
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "GET /api/instances",
+      "packages/services/src/instance/instance.service.ts:41",
+      "only one component serves this route"
+    ],
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "POST /auth/magic-generate",
+      "packages/services/src/auth/auth.service.ts:95",
+      "only one component serves this route"
+    ],
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "POST /auth/email-check",
+      "packages/services/src/auth/auth.service.ts:48",
+      "only one component serves this route"
+    ],
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "POST /auth/spaces/magic-generate",
+      "packages/services/src/auth/sites-auth.service.ts:49",
+      "only one component serves this route"
+    ],
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "GET /auth/get-csrf-token",
+      "packages/services/src/auth/auth.service.ts:34",
+      "only one component serves this route"
+    ],
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "GET /api/instances/admins",
+      "packages/services/src/instance/instance.service.ts:68",
+      "only one component serves this route"
+    ],
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "GET /api/instances/workspace-slug-check",
+      "packages/services/src/workspace/instance-workspace.service.ts:51",
+      "only one component serves this route"
+    ],
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "GET /api/instances/workspaces",
+      "packages/services/src/workspace/instance-workspace.service.ts:32",
+      "only one component serves this route"
+    ],
+    [
+      "plane:apps/web",
+      "plane:apps/api",
+      "POST /auth/change-password",
+      "apps/web/services/user.service.ts:149",
+      "only one component serves this route"
+    ],
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "PATCH /api/instances/configurations",
+      "packages/services/src/instance/instance.service.ts:109",
+      "only one component serves this route"
+    ],
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "POST /auth/set-password",
+      "packages/services/src/auth/auth.service.ts:77",
+      "only one component serves this route"
+    ],
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "GET /api/instances/admins/me",
+      "packages/services/src/user/user.service.ts:86",
+      "only one component serves this route"
+    ],
+    [
+      "plane:apps/web",
+      "plane:apps/api",
+      "POST /auth/forgot-password",
+      "apps/web/services/auth.service.ts:35",
+      "only one component serves this route"
+    ],
+    [
+      "plane:apps/web",
+      "plane:apps/api",
+      "POST /auth/set-password",
+      "apps/web/services/auth.service.ts:43",
+      "only one component serves this route"
+    ],
+    [
+      "plane:apps/web",
+      "plane:apps/api",
+      "GET /auth/get-csrf-token",
+      "apps/web/services/auth.service.ts:20",
+      "only one component serves this route"
+    ],
+    [
+      "plane:packages/services",
+      "plane:apps/api",
+      "POST /api/instances/workspaces",
+      "packages/services/src/workspace/instance-workspace.service.ts:65",
+      "only one component serves this route"
+    ],
+    [
+      "plane:apps/web",
+      "plane:apps/api",
+      "POST /auth/magic-generate",
+      "apps/web/services/auth.service.ts:55",
+      "only one component serves this route"
+    ]
+  ],
+  "routes candidate": 8,
+  "calls without a link": {
+    "not found": 460,
+    "run time": 24,
+    "external": 5
+  }
+}

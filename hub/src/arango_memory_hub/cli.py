@@ -86,6 +86,8 @@ def _scan(places: list[str], *, as_json: bool) -> int:
     counts = Counter(item.reason for item in found.unmatched)
     left = ", ".join(f"{n} {reason}" for reason, n in sorted(counts.items()))
     print(f"\ncalls without a link: {left or 0}")
+    if found.unowned:
+        print(f"calls left out, because their file belongs to no component: {found.unowned}")
     return 0
 
 

@@ -163,6 +163,82 @@ def test_a_generated_client_is_read(tmp_path: Path) -> None:
     assert {(c.method, c.path) for c in found} == {("GET", "/api/v1/items/{}"), ("POST", "/items")}
 
 
+def test_a_generated_python_client_is_read(tmp_path: Path) -> None:
+    found = calls(tmp_path, {
+        "raw.py": (
+            "class Users:\n"
+            "    def __init__(self, *, client_wrapper): self._client_wrapper = client_wrapper\n"
+            "    def update(self, id):\n"
+            "        self._client_wrapper.httpx_client.request(\n"
+            "            f'api/users/{quote(id)}/', method='PATCH', json={})\n"
+            "    def list(self):\n"
+            "        self._client_wrapper.httpx_client.request('api/users/', method='GET')\n"
+            "    def other(self):\n"
+            "        self._client_wrapper.httpx_client.request('hello', method='GET')\n"
+        ),
+    })  # fmt: skip
+    base = ("name:httpx_client",)
+    assert short(found) == {("PATCH", "/api/users/{}", base), ("GET", "/api/users", base)}
+
+
+def test_an_openapi_client_under_any_name(tmp_path: Path) -> None:
+    found = calls(tmp_path, {
+        "package.json": '{"name": "web"}',
+        "src/a.ts": "shop.GET('/v1/orders/{id}', {}); shop.GET('orders'); shop.get('/v1/x');\n",
+    })  # fmt: skip
+    assert [(c.method, c.path) for c in found] == [("GET", "/v1/orders/{}")]
+
+
+def test_python_helpers_that_pass_arguments_on(tmp_path: Path) -> None:
+    found = calls(tmp_path, {
+        "client.py": (
+            "import requests\n"
+            "from typing import NamedTuple\n"
+            "class Strict(requests.Session): ...\n"
+            "class Client:\n"
+            "    def __init__(self, url):\n"
+            "        self.url = url\n"
+            "        self.session = Strict()\n"
+            "    def get_url(self, suffix):\n"
+            "        return f'{self.url}/{suffix.lstrip(\"/\")}'\n"
+            "    def send(self, method, url, *args, **kwargs):\n"
+            "        return self.session.request(method, self.get_url(url), *args, **kwargs)\n"
+            "    def post(self, *args, **kwargs):\n"
+            "        return self.session.request('POST', *args, **kwargs)\n"
+            "class Connected(NamedTuple):\n"
+            "    client: Client\n"
+            "    team: str\n"
+            "def connect() -> Connected: ...\n"
+        ),
+        "use.py": (
+            "from client import Client, connect\n"
+            "def one(api: Client, id):\n"
+            "    api.send('DELETE', f'/api/users/{id}')\n"
+            "    api.post(url='/api/users')\n"
+            "def two():\n"
+            "    client, team = connect()\n"
+            "    client.send('GET', f'api/teams/{team}')\n"
+        ),
+    })  # fmt: skip
+    assert {(c.line, c.method, c.path) for c in found if c.path} == {
+        (3, "DELETE", "/api/users/{}"), (4, "POST", "/api/users"), (7, "GET", "/api/teams/{}"),
+    }  # fmt: skip
+
+
+def test_a_function_that_calls_itself_does_not_stop_the_scan(tmp_path: Path) -> None:
+    found = calls(tmp_path, {
+        "a.py": (
+            "import httpx\n"
+            "def path(x):\n    return path('/a' + x)\n"
+            "url = url + '/x'\n"
+            "a, b = b, a\n"
+            "rows = [*rows, *rows]\n"
+            "httpx.get(path('/b'))\nhttpx.get(url)\nhttpx.get(a)\nhttpx.get(rows[0])\n"
+        ),
+    })  # fmt: skip
+    assert len(found) == 4
+
+
 def test_text_is_not_a_call(tmp_path: Path) -> None:
     found = calls(tmp_path, {
         "package.json": '{"name": "web"}',

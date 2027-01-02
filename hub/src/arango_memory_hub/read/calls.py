@@ -22,7 +22,9 @@ from .evaluate import (
     Text,
     Texts,
     Value,
+    argument,
     function_key,
+    passed_on,
 )
 from .paths import METHODS, normal
 from .syntax import Attr, Call, Expr, Lit, Name, Obj
@@ -30,6 +32,7 @@ from .syntax import Attr, Call, Expr, Lit, Name, Obj
 HELPER_STEPS = 4
 
 _VERBS = {method.lower(): method for method in METHODS} | {method: method for method in METHODS}
+_BY_ARGUMENT = ("request", "stream", "build_request")  # the method is an argument
 _MODULES = {"httpx", "requests", "axios", "ky", "got", "superagent", "aiohttp"}
 _FETCH = {
     "fetch", "window.fetch", "globalThis.fetch", "global.fetch", "self.fetch", "node-fetch",
@@ -157,7 +160,9 @@ class CallFinder:
         named = _receiver(call) if via.startswith("client.") else ""
         for option in self._texts(url, context) or ((),):
             for start in self._base(base, context):
-                if named and not start and option and str(option[0]).startswith("/"):
+                if named and not start and option and (
+                    str(option[0]).startswith("/") or _path_first(call)
+                ):
                     start = (Hole("name", named),)
                 yield _Request(method, _joined(start, option), via, context, call.line)
 
@@ -222,7 +227,15 @@ class CallFinder:
                 return self._by_verb(verb, call, receiver, context, f"{receiver.by}.{verb}")
             if self._is_client_type(receiver):
                 return self._by_verb(verb, call, None, context, f"client.{verb}")
-            if self._seems_client(call.func.of, receiver) and self._is_path(first, context):
+            if (
+                verb in METHODS and context.module.language == "typescript"
+                and self._is_path(first, context)
+            ):  # `api.GET("/users")`, as openapi-fetch writes it, whatever the client is called
+                return self._by_verb(verb, call, None, context, f"client.{verb}")
+            if self._seems_client(call.func.of, receiver) and (
+                self._is_path(first, context)
+                or (_path_first(call) and self._is_relative(first, context))
+            ):
                 return self._by_verb(verb, call, None, context, f"client.{verb}")
         if self._seems_fetch(call.func, target) and self._is_path(first, context):
             options = args[1] if len(args) > 1 else None
@@ -246,18 +259,20 @@ class CallFinder:
     ) -> tuple[MethodValue, Expr | None, Made | None, str] | None:
         args, named = call.args, call.named
         if verb in _VERBS:
-            first = args[0] if args else named.get("url")
+            first = passed_on(call, "url", 0)
             record = self._project.value(first, context) if isinstance(first, Obj) else None
             if isinstance(record, Record):
                 return self._described(record, made, via, _VERBS[verb])
             return _VERBS[verb], first, made, via
-        if verb in ("request", "stream", "build_request"):
+        if verb in _BY_ARGUMENT:
             if len(args) == 1 and isinstance(
                 record := self._project.value(args[0], context), Record
             ):
                 return self._described(record, made, via, None)
+            if _path_first(call):
+                return self._method(named["method"], context), args[0], made, via
             method = args[0] if args else named.get("method")
-            url = args[1] if len(args) > 1 else named.get("url")
+            url = passed_on(call, "url", 1)
             return self._method(method, context), url, made, via
         return None
 
@@ -320,11 +335,7 @@ class CallFinder:
         if isinstance(value, External):  # a declared field: `private http: HttpClient`
             return "." in value.name and value.name.rsplit(".", 1)[-1] in _CLIENT_TYPES
         if isinstance(value, (Instance, ClassValue)):
-            return any(
-                isinstance(base := self._project.value(b, value.context), External)
-                and base.name in _CLIENTS
-                for b in value.cls.bases
-            )
+            return self._project.library_base(value) in _CLIENTS
         return False
 
     def _seems_client(self, receiver: Expr | None, value: Value | None) -> bool:
@@ -355,6 +366,12 @@ class CallFinder:
                 return True
         return False
 
+    def _is_relative(self, expr: Expr | None, context: Context) -> bool:
+        return any(
+            option and isinstance(option[0], str) and re.match(r"^[\w.-]+/", option[0])
+            for option in self._texts(expr, context)
+        )
+
     # --- helpers ------------------------------------------------------------------------------
 
     def _bind(
@@ -383,17 +400,8 @@ class CallFinder:
         self, hole: Hole, context: Context, call: Call, target: FunctionValue
     ) -> tuple[Expr | None, Context, bool]:
         """The expression passed for a parameter, where it is written, and whether it is there."""
-        params = target.function.params
-        if params and params[0].name in ("self", "cls"):
-            params = params[1:]
-        for index, param in enumerate(params):
-            if param.name == hole.name:
-                if param.name in call.named:
-                    return call.named[param.name], context, True
-                if index < len(call.args):
-                    return call.args[index], context, True
-                return param.default, target.context, False
-        return None, context, False
+        expr, given = argument(target.function, call, hole.name)
+        return expr, context if given or expr is None else target.context, given
 
     def _argument(
         self, hole: Hole, context: Context, call: Call, target: FunctionValue
@@ -429,6 +437,12 @@ _SERVER = re.compile(r"(Router|FastAPI|Flask|Blueprint|express|fastify|Hono|Test
 def _receiver(call: Call) -> str:
     of = call.func.of if isinstance(call.func, Attr) else None
     return of.id if isinstance(of, Name) else of.name.lstrip("#") if isinstance(of, Attr) else ""
+
+
+def _path_first(call: Call) -> bool:
+    """`client.request("api/users/", method="GET")`, as some generated Python clients write it."""
+    verb = call.func.name if isinstance(call.func, Attr) else ""
+    return verb in _BY_ARGUMENT and len(call.args) == 1 and "method" in call.named
 
 
 def _of(value: Parameter) -> str:

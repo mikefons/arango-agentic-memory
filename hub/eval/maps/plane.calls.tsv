@@ -1,0 +1,69 @@
+group	place	from	to	route
+plane-web	plane:apps/web/components/issues/parent-select-root.tsx:48	plane:apps/web	-	not a call
+plane-web	plane:apps/web/services/app_config.service.ts:21	plane:apps/web	-	no such route
+plane-web	plane:apps/web/services/estimate.service.ts:23	plane:apps/web	plane:apps/api	GET /api/workspaces/{}/estimates
+plane-web	plane:apps/web/services/estimate.service.ts:100	plane:apps/web	plane:apps/api	PATCH /api/workspaces/{}/projects/{}/estimates/{}/estimate-points/{}
+plane-web	plane:apps/web/services/file.service.ts:126	plane:apps/web	-	no such route
+plane-web	plane:apps/web/services/file.service.ts:241	plane:apps/web	plane:apps/api	POST /api/assets/v2/workspaces/{}/restore/{}
+plane-web	plane:apps/web/services/issue/issue.service.ts:227	plane:apps/web	plane:apps/api	PATCH /api/workspaces/{}/projects/{}/issues/{}
+plane-web	plane:apps/web/services/issue/issue.service.ts:235	plane:apps/web	plane:apps/api	DELETE /api/workspaces/{}/projects/{}/issues/{}
+plane-web	plane:apps/web/services/issue/issue.service.ts:330	plane:apps/web	plane:apps/api	DELETE /api/workspaces/{}/projects/{}/issues/{}/issue-links/{}
+plane-web	plane:apps/web/services/issue/issue.service.ts:340	plane:apps/web	-	no such route
+plane-web	plane:apps/web/services/issue/issue.service.ts:403	plane:apps/web	plane:apps/api	POST /api/workspaces/{}/projects/{}/issues/{}/subscribe
+plane-web	plane:apps/web/services/issue/issue_reaction.service.ts:39	plane:apps/web	plane:apps/api	GET /api/workspaces/{}/projects/{}/issues/{}/reactions
+plane-web	plane:apps/web/services/module.service.ts:43	plane:apps/web	plane:apps/api	PUT /api/workspaces/{}/projects/{}/modules/{}
+plane-web	plane:apps/web/services/project/project-publish.service.ts:45	plane:apps/web	plane:apps/api	PATCH /api/workspaces/{}/projects/{}/project-deploy-boards/{}
+plane-web	plane:apps/web/services/project/project-state.service.ts:20	plane:apps/web	plane:apps/api	POST /api/workspaces/{}/projects/{}/states
+plane-web	plane:apps/web/services/project/project-state.service.ts:44	plane:apps/web	plane:apps/api	GET /api/workspaces/{}/projects/{}/intake-state
+plane-web	plane:apps/web/services/project/project.service.ts:55	plane:apps/web	plane:apps/api	GET /api/workspaces/{}/projects/details
+plane-web	plane:apps/web/services/project/project.service.ts:84	plane:apps/web	plane:apps/api	PATCH /api/workspaces/{}/projects/{}
+plane-web	plane:apps/web/services/project/project.service.ts:101	plane:apps/web	plane:apps/api	GET /api/workspaces/{}/projects/{}/user-properties
+plane-web	plane:apps/web/services/user.service.ts:131	plane:apps/web	plane:apps/api	PATCH /api/users/me/tour-completed
+plane-web	plane:apps/web/services/user.service.ts:141	plane:apps/web	plane:apps/api	PATCH /api/users/me/notification-preferences
+plane-web	plane:apps/web/services/workspace-notification.service.ts:86	plane:apps/web	plane:apps/api	POST /api/workspaces/{}/users/notifications/{}/archive
+plane-web	plane:apps/web/services/workspace.service.ts:87	plane:apps/web	plane:apps/api	POST /api/workspaces/{}/invitations/{}/join
+plane-web	plane:apps/web/services/workspace.service.ts:264	plane:apps/web	plane:apps/api	GET /api/workspaces/{}/views
+plane-web	plane:apps/web/services/workspace.service.ts:338	plane:apps/web	plane:apps/api	GET /api/workspaces/{}/entity-search
+plane-services	plane:packages/services/src/ai/ai.service.ts:68	plane:packages/services	-	no such route
+plane-services	plane:packages/services/src/cycle/cycle-archive.service.ts:45	plane:packages/services	plane:apps/api	GET /api/workspaces/{}/projects/{}/archived-cycles/{}
+plane-services	plane:packages/services/src/cycle/cycle.service.ts:105	plane:packages/services	plane:apps/api	GET /api/workspaces/{}/projects/{}/cycles/{}
+plane-services	plane:packages/services/src/developer/api-token.service.ts:64	plane:packages/services	plane:apps/api	DELETE /api/users/api-tokens/{}
+plane-services	plane:packages/services/src/developer/webhook.service.ts:58	plane:packages/services	plane:apps/api	POST /api/workspaces/{}/webhooks
+plane-services	plane:packages/services/src/file/file.service.ts:36	plane:packages/services	-	run time
+plane-services	plane:packages/services/src/file/sites-file.service.ts:113	plane:packages/services	plane:apps/api	POST /api/public/assets/v2/anchor/{}/restore/{}
+plane-services	plane:packages/services/src/instance/instance.service.ts:41	plane:packages/services	plane:apps/api	GET /api/instances
+plane-services	plane:packages/services/src/module/module.service.ts:38	plane:packages/services	plane:apps/api	GET /api/workspaces/{}/projects/{}/modules/{}
+plane-services	plane:packages/services/src/module/operations.service.ts:102	plane:packages/services	plane:apps/api	DELETE /api/workspaces/{}/projects/{}/modules/{}/issues/{}
+plane-services	plane:packages/services/src/workspace/instance-workspace.service.ts:51	plane:packages/services	plane:apps/api	GET /api/instances/workspace-slug-check
+plane-services	plane:packages/services/src/workspace/member.service.ts:33	plane:packages/services	plane:apps/api	GET /api/workspaces/{}/workspace-members/me
+plane-services	plane:packages/services/src/workspace/member.service.ts:63	plane:packages/services	plane:apps/api	PATCH /api/workspaces/{}/members/{}
+plane-services	plane:packages/services/src/workspace/view.service.ts:29	plane:packages/services	plane:apps/api	PATCH /api/workspaces/{}/views/{}
+plane-services	plane:packages/services/src/workspace/workspace.service.ts:139	plane:packages/services	plane:apps/api	GET /api/workspaces/{}/search
+plane-live	plane:apps/live/src/services/page/core.service.ts:43	plane:apps/live	plane:apps/api	GET /api/workspaces/{}/projects/{}/pages/{}/description
+plane-live	plane:apps/live/src/services/page/core.service.ts:91	plane:apps/live	plane:apps/api	PATCH /api/workspaces/{}/projects/{}/pages/{}
+plane-live	plane:apps/live/src/services/page/core.service.ts:120	plane:apps/live	plane:apps/api	PATCH /api/workspaces/{}/projects/{}/pages/{}/description
+plane-live	plane:apps/live/src/services/page/core.service.ts:140	plane:apps/live	-	no such route
+plane-live	plane:apps/live/src/services/page/core.service.ts:175	plane:apps/live	plane:apps/api	GET /api/assets/v2/workspaces/{}/projects/{}/{}|GET /api/assets/v2/workspaces/{}/{}
+plane-live	plane:apps/live/src/services/pdf-export/pdf-export.service.ts:61	plane:apps/live	-	run time
+plane-live	plane:apps/live/src/services/user.service.ts:59	plane:apps/live	plane:apps/api	GET /api/workspaces/{}/pages/{}/live-access
+plane-live	plane:apps/live/src/services/user.service.ts:71	plane:apps/live	plane:apps/api	GET /api/workspaces/{}/workspace-members/me
+plane-mcp	plane:apps/mcp/plane_mcp/tools/cycle.py:264	plane:apps/mcp	plane:apps/api	GET /api/v1/workspaces/{}/projects/{}/cycles/{}
+plane-mcp	plane:apps/mcp/plane_mcp/tools/cycle.py:308	plane:apps/mcp	plane:apps/api	DELETE /api/v1/workspaces/{}/projects/{}/cycles/{}/cycle-issues/{}
+plane-mcp	plane:apps/mcp/plane_mcp/tools/cycle.py:332	plane:apps/mcp	plane:apps/api	DELETE /api/v1/workspaces/{}/projects/{}/archived-cycles/{}/unarchive
+plane-mcp	plane:apps/mcp/plane_mcp/tools/label.py:74	plane:apps/mcp	plane:apps/api	POST /api/v1/workspaces/{}/projects/{}/labels
+plane-mcp	plane:apps/mcp/plane_mcp/tools/member.py:70	plane:apps/mcp	plane:apps/api	GET /api/v1/users/me
+plane-mcp	plane:apps/mcp/plane_mcp/tools/member.py:86	plane:apps/mcp	plane:apps/api	GET /api/v1/workspaces/{}/projects/{}/project-members-lite
+plane-mcp	plane:apps/mcp/plane_mcp/tools/module.py:275	plane:apps/mcp	plane:apps/api	DELETE /api/v1/workspaces/{}/projects/{}/modules/{}/module-issues/{}
+plane-mcp	plane:apps/mcp/plane_mcp/tools/state.py:91	plane:apps/mcp	plane:apps/api	GET /api/v1/workspaces/{}/projects/{}/states
+plane-mcp	plane:apps/mcp/plane_mcp/tools/sticky.py:80	plane:apps/mcp	plane:apps/api	POST /api/v1/workspaces/{}/stickies
+plane-mcp	plane:apps/mcp/plane_mcp/tools/sticky.py:97	plane:apps/mcp	plane:apps/api	PATCH /api/v1/workspaces/{}/stickies/{}
+plane-mcp	plane:apps/mcp/plane_mcp/tools/sticky.py:107	plane:apps/mcp	plane:apps/api	DELETE /api/v1/workspaces/{}/stickies/{}
+plane-mcp	plane:apps/mcp/plane_mcp/tools/workitem.py:241	plane:apps/mcp	plane:apps/api	GET /api/v1/workspaces/{}/projects/{}/work-items
+plane-mcp	plane:apps/mcp/plane_mcp/tools/workitem.py:434	plane:apps/mcp	plane:apps/api	DELETE /api/v1/workspaces/{}/projects/{}/work-items/{}
+plane-mcp	plane:apps/mcp/plane_mcp/tools/workitem.py:451	plane:apps/mcp	plane:apps/api	PATCH /api/v1/workspaces/{}/projects/{}/work-items/{}
+plane-mcp	plane:apps/mcp/plane_mcp/tools/workitem_relation.py:84	plane:apps/mcp	plane:apps/api	POST /api/v1/workspaces/{}/projects/{}/work-items/{}/relations
+plane-api	plane:apps/api/plane/authentication/adapter/oauth.py:78	plane:apps/api	-	external
+plane-api	plane:apps/api/plane/authentication/adapter/oauth.py:89	plane:apps/api	-	external
+plane-api	plane:apps/api/plane/authentication/provider/oauth/github.py:116	plane:apps/api	-	external
+plane-api	plane:apps/api/plane/authentication/provider/oauth/github.py:148	plane:apps/api	-	external
+plane-api	plane:apps/api/plane/license/management/commands/register_instance.py:37	plane:apps/api	-	external

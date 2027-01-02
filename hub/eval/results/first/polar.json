@@ -1,0 +1,392 @@
+{
+  "system": "polar",
+  "unowned": 7,
+  "packages found": "56/56 = 100.0%",
+  "packages missed": [],
+  "packages confirmed correct": "25/26 = 96.2%",
+  "packages confirmed wrong": [
+    [
+      "polar:sdk/generator/cli_commands/template",
+      "polar:sdk/typescript",
+      "npm:@polar-sh/sdk"
+    ]
+  ],
+  "packages likely correct": "31/31 = 100.0%",
+  "packages likely wrong": [],
+  "packages candidate correct": "0/0",
+  "packages candidate wrong": [],
+  "routes found": "0/46 = 0.0%",
+  "routes found by group": {
+    "polar-web": {
+      "call seen, no link": 35
+    },
+    "polar-other": {
+      "call not seen": 10,
+      "call seen, no link": 1
+    }
+  },
+  "routes missed": [
+    [
+      "polar:clients/apps/web/src/app/(embed)/embed/payment-method/page.tsx:102",
+      "GET /v1/customer-portal/subscriptions",
+      "call seen, no link",
+      [
+        "('GET', '/v1/customer-portal/subscriptions')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/app/(main)/[organization]/portal/orders/[id]/page.tsx:76",
+      "GET /v1/customer-portal/orders/{}",
+      "call seen, no link",
+      [
+        "('GET', '/v1/customer-portal/orders/{}')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/app/(main)/dashboard/[organization]/(header)/customers/[customerId]/getCustomer.ts:22",
+      "GET /v1/customers/{}",
+      "call seen, no link",
+      [
+        "('GET', '/v1/customers/{}')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/app/(main)/dashboard/[organization]/(header)/products/checkout-links/[checkoutLinkId]/page.tsx:51",
+      "GET /v1/checkout-links/{}",
+      "call seen, no link",
+      [
+        "('GET', '/v1/checkout-links/{}')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/app/(main)/invitations/[token]/page.tsx:25",
+      "GET /v1/organization-invitations/{}",
+      "call seen, no link",
+      [
+        "('GET', '/v1/organization-invitations/{}')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/components/Customer/CustomerPage/CustomerHeader.tsx:62",
+      "GET /v1/customers/{}/members",
+      "call seen, no link",
+      [
+        "('GET', '/v1/customers/{}/members')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/components/Finance/Account/sections/PayoutAccountSection.tsx:61",
+      "POST /v1/payout-accounts/{}/onboarding-link",
+      "call seen, no link",
+      [
+        "('POST', '/v1/payout-accounts/{}/onboarding-link')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/oauth-accounts.ts:35",
+      "DELETE /v1/users/me/oauth-accounts/{}",
+      "call seen, no link",
+      [
+        "('DELETE', '/v1/users/me/oauth-accounts/{}')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/benefits.ts:58",
+      "GET /v1/benefits",
+      "call seen, no link",
+      [
+        "('GET', '/v1/benefits')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/benefits.ts:173",
+      "POST /v1/benefits",
+      "call seen, no link",
+      [
+        "('POST', '/v1/benefits')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/benefits.ts:262",
+      "GET /v1/benefit-grants",
+      "call seen, no link",
+      [
+        "('GET', '/v1/benefit-grants')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/billing.ts:136",
+      "POST /v1/organizations/{}/subscription/uncancel",
+      "call seen, no link",
+      [
+        "('POST', '/v1/organizations/{}/subscription/uncancel')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/billing.ts:199",
+      "POST /v1/organizations/{}/payment-methods/{}/default",
+      "call seen, no link",
+      [
+        "('POST', '/v1/organizations/{}/payment-methods/{}/default')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/checkouts.ts:54",
+      "POST /v1/checkouts/client/{}/opened",
+      "call seen, no link",
+      [
+        "('POST', '/')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/customerPortal.ts:537",
+      "POST /v1/customer-portal/subscriptions/{}/revoke",
+      "call seen, no link",
+      [
+        "('POST', '/v1/customer-portal/subscriptions/{}/revoke')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/customerPortal.ts:723",
+      "POST /v1/customer-portal/orders",
+      "call seen, no link",
+      [
+        "('POST', '/v1/customer-portal/orders')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/event_types.ts:19",
+      "GET /v1/event-types",
+      "call seen, no link",
+      [
+        "('GET', '/v1/event-types')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/federationPolicies.ts:43",
+      "PATCH /v1/organizations/{}/federation-policies/{}",
+      "call seen, no link",
+      [
+        "('PATCH', '/v1/organizations/{}/federation-policies/{}')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/license_keys.ts:79",
+      "GET /v1/license-keys/{}",
+      "call seen, no link",
+      [
+        "('GET', '/v1/license-keys/{}')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/merchantMigrations.ts:79",
+      "POST /v1/merchant-migrations/{}/precheck",
+      "call seen, no link",
+      [
+        "('POST', '/v1/merchant-migrations/{}/precheck')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/merchantMigrations.ts:141",
+      "GET /v1/merchant-migrations/{}/pan-transfer",
+      "call seen, no link",
+      [
+        "('GET', '/v1/merchant-migrations/{}/pan-transfer')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/merchantMigrations.ts:227",
+      "POST /v1/merchant-migrations/{}/pan-transfer",
+      "call seen, no link",
+      [
+        "('POST', '/v1/merchant-migrations/{}/pan-transfer')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/merchantMigrations.ts:260",
+      "POST /v1/merchant-migrations/{}/pan-transfer/steps/{}/complete",
+      "call seen, no link",
+      [
+        "('POST', '/v1/merchant-migrations/{}/pan-transfer/steps/{}/complete')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/metrics.ts:49",
+      "POST /v1/metrics/dashboards",
+      "call seen, no link",
+      [
+        "('POST', '/v1/metrics/dashboards')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/oauth.ts:35",
+      "POST /v1/oauth2/register",
+      "call seen, no link",
+      [
+        "('POST', '/v1/oauth2/register')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/oauth.ts:72",
+      "DELETE /v1/oauth2/register/{}",
+      "call seen, no link",
+      [
+        "('DELETE', '/v1/oauth2/register/{}')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/org.ts:67",
+      "DELETE /v1/organizations/{}/members/{}",
+      "call seen, no link",
+      [
+        "('DELETE', '/v1/organizations/{}/members/{}')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/org.ts:327",
+      "PATCH /v1/organization-access-tokens/{}",
+      "call seen, no link",
+      [
+        "('PATCH', '/v1/organization-access-tokens/{}')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/org.ts:527",
+      "GET /v1/support-cases/{}",
+      "call seen, no link",
+      [
+        "('GET', '/v1/support-cases/{}')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/products.ts:251",
+      "POST /v1/products/{}/benefits",
+      "call seen, no link",
+      [
+        "('POST', '/v1/products/{}/benefits')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/subscriptions.ts:200",
+      "POST /v1/subscriptions/{}/change-preview",
+      "call seen, no link",
+      [
+        "('POST', '/v1/subscriptions/{}/change-preview')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/supportCases.ts:20",
+      "GET /v1/support-cases",
+      "call seen, no link",
+      [
+        "('GET', '/v1/support-cases')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/hooks/queries/webhooks.ts:105",
+      "PATCH /v1/webhooks/endpoints/{}",
+      "call seen, no link",
+      [
+        "('PATCH', '/v1/webhooks/endpoints/{}')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/proxy.ts:141",
+      "GET /v1/checkouts/client/{}/embed-policy|GET /v1/customer-portal/customers/me/embed-policy",
+      "call seen, no link",
+      [
+        "('GET', '/')"
+      ]
+    ],
+    [
+      "polar:clients/apps/web/src/utils/order.ts:11",
+      "GET /v1/orders/{}",
+      "call seen, no link",
+      [
+        "('GET', '/v1/orders/{}')"
+      ]
+    ],
+    [
+      "polar:clients/apps/app/hooks/polar/checkout_links.ts:16",
+      "GET /v1/checkout-links/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "polar:clients/apps/app/hooks/polar/checkout_links.ts:87",
+      "PATCH /v1/checkout-links/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "polar:clients/apps/app/hooks/polar/custom_fields.ts:18",
+      "GET /v1/custom-fields",
+      "call not seen",
+      []
+    ],
+    [
+      "polar:clients/apps/app/hooks/polar/discounts.ts:18",
+      "GET /v1/discounts",
+      "call not seen",
+      []
+    ],
+    [
+      "polar:clients/apps/app/hooks/polar/notifications.ts:117",
+      "POST /v1/notifications/read",
+      "call not seen",
+      []
+    ],
+    [
+      "polar:clients/apps/app/hooks/polar/orders.ts:12",
+      "GET /v1/orders/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "polar:clients/apps/app/hooks/polar/organizationEmail.ts:19",
+      "GET /v1/organizations/{}/email",
+      "call not seen",
+      []
+    ],
+    [
+      "polar:clients/apps/app/hooks/polar/organizations.ts:48",
+      "POST /v1/organizations",
+      "call not seen",
+      []
+    ],
+    [
+      "polar:clients/apps/app/hooks/polar/products.ts:15",
+      "GET /v1/products/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "polar:clients/apps/app/hooks/polar/subscriptions.ts:12",
+      "GET /v1/subscriptions/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "polar:clients/packages/checkout/src/providers/CheckoutProvider.tsx:136",
+      "PATCH /v1/checkouts/client/{}",
+      "call seen, no link",
+      [
+        "('PATCH', '/v1/checkouts/client/{}')"
+      ]
+    ]
+  ],
+  "linked, but the map has no link": [],
+  "routes confirmed": 0,
+  "routes confirmed correct": "0/0",
+  "routes confirmed to judge": [],
+  "routes likely": 0,
+  "routes likely correct": "0/0",
+  "routes likely to judge": [],
+  "routes candidate": 1,
+  "calls without a link": {
+    "not found": 2722,
+    "run time": 21,
+    "external": 16,
+    "no code": 3
+  }
+}

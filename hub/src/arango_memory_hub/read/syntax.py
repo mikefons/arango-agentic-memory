@@ -72,6 +72,20 @@ class Seq(Expr):
 
 
 @dataclass(eq=False, slots=True)
+class Spread(Expr):
+    """`*others` inside a list."""
+
+    of: Expr | None
+
+
+@dataclass(eq=False, slots=True)
+class Passed(Expr):
+    """An argument somewhere in `*args, **kwargs`, which the function passes on."""
+
+    name: str
+
+
+@dataclass(eq=False, slots=True)
 class Either(Expr):
     """One of several, decided when the program runs."""
 

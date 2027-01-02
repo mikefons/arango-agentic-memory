@@ -1,0 +1,3 @@
+from	to	package
+polar:sdk/generator/cli_commands/template	polar:sdk/typescript	npm:@polar-sh/sdk
+label-studio-ml-backend:label_studio_ml/default_configs	label-studio-ml-backend:.	pypi:label-studio-ml

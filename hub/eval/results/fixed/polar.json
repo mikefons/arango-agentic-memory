@@ -1,0 +1,46 @@
+{
+  "system": "polar",
+  "unowned": 7,
+  "packages found": "56/56 = 100.0%",
+  "packages missed": [],
+  "packages confirmed correct": "25/25 = 100.0%",
+  "packages confirmed wrong": [],
+  "packages likely correct": "31/31 = 100.0%",
+  "packages likely wrong": [],
+  "packages candidate correct": "0/0",
+  "packages candidate wrong": [],
+  "routes found": "45/46 = 97.8%",
+  "routes found by group": {
+    "polar-web": {
+      "found": 34,
+      "call seen, no link": 1
+    },
+    "polar-other": {
+      "found": 11
+    }
+  },
+  "routes missed": [
+    [
+      "polar:clients/apps/web/src/proxy.ts:141",
+      "GET /v1/checkouts/client/{}/embed-policy|GET /v1/customer-portal/customers/me/embed-policy",
+      "call seen, no link",
+      [
+        "('GET', '/')"
+      ]
+    ]
+  ],
+  "linked, but the map has no link": [],
+  "routes confirmed": 0,
+  "routes confirmed correct": "0/0",
+  "routes confirmed to judge": [],
+  "routes likely": 795,
+  "routes likely correct": "40/40 = 100.0%",
+  "routes likely to judge": [],
+  "routes candidate": 6,
+  "calls without a link": {
+    "run time": 21,
+    "external": 18,
+    "not found": 38,
+    "no code": 3
+  }
+}

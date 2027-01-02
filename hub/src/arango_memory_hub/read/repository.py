@@ -14,7 +14,14 @@ from ..facts import Dependency, FileFacts, RepositoryFacts, Service
 from ..hub_file import FILE_NAME, HubFile, parse_hub_file
 from ..repo_address import AddressError, canonical_address
 from .files import MAX_BYTES, ReadError, git, list_files
-from .manifests import LOCK_READERS, Lock, Manifest, manifest_reader, with_locked_versions
+from .manifests import (
+    LOCK_READERS,
+    Lock,
+    Manifest,
+    manifest_reader,
+    with_locked_versions,
+    with_setup_name,
+)
 from .services import is_compose, read_cluster, read_compose
 from .source import read_source
 
@@ -63,6 +70,11 @@ def read_repository(
     hashes: dict[str, str] = {}
     failed: set[str] = set()
     folders = folders_of(checkout.paths)
+    listed = set(checkout.paths)
+
+    def read_listed(path: str) -> bytes | None:
+        return checkout.read(path) if path in listed else None
+
     for path in checkout.paths:
         reader, file_name = manifest_reader(path), PurePosixPath(path).name
         lock_reader = LOCK_READERS.get(file_name)
@@ -75,7 +87,10 @@ def read_repository(
         try:
             if reader:
                 hashes[path] = _hash(data)
-                if manifest := reader(path, data):
+                manifest = reader(path, data)
+                if file_name == "setup.py" and not (manifest and manifest.package):
+                    manifest = with_setup_name(path, data, manifest, read_listed)
+                if manifest:
                     manifests.append(manifest)
                 elif not _is_only_settings(file_name, data):
                     failed.add(path)

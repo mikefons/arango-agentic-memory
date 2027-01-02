@@ -1,0 +1,86 @@
+group	place	from	to	route
+ls-sdk	label-studio-sdk:src/label_studio_sdk/annotation_reviews/raw_client.py:600	label-studio-sdk:.	-	no such route
+ls-sdk	label-studio-sdk:src/label_studio_sdk/annotations/raw_client.py:314	label-studio-sdk:.	label-studio:.	DELETE /api/annotations/{}
+ls-sdk	label-studio-sdk:src/label_studio_sdk/comments/raw_client.py:150	label-studio-sdk:.	-	no such route
+ls-sdk	label-studio-sdk:src/label_studio_sdk/export_storage/gcswif/raw_client.py:1317	label-studio-sdk:.	-	no such route
+ls-sdk	label-studio-sdk:src/label_studio_sdk/export_storage/redis/raw_client.py:639	label-studio-sdk:.	label-studio:.	POST /api/storages/export/redis
+ls-sdk	label-studio-sdk:src/label_studio_sdk/export_storage/s3/raw_client.py:155	label-studio-sdk:.	label-studio:.	POST /api/storages/export/s3
+ls-sdk	label-studio-sdk:src/label_studio_sdk/import_storage/azure/raw_client.py:50	label-studio-sdk:.	label-studio:.	GET /api/storages/azure
+ls-sdk	label-studio-sdk:src/label_studio_sdk/import_storage/gcs_sa/raw_client.py:623	label-studio-sdk:.	-	no such route
+ls-sdk	label-studio-sdk:src/label_studio_sdk/import_storage/gcs_sa/raw_client.py:951	label-studio-sdk:.	-	no such route
+ls-sdk	label-studio-sdk:src/label_studio_sdk/import_storage/gcswif/raw_client.py:428	label-studio-sdk:.	-	no such route
+ls-sdk	label-studio-sdk:src/label_studio_sdk/import_storage/redis/raw_client.py:532	label-studio-sdk:.	label-studio:.	GET /api/storages/redis
+ls-sdk	label-studio-sdk:src/label_studio_sdk/import_storage/redis/raw_client.py:901	label-studio-sdk:.	label-studio:.	PATCH /api/storages/redis/{}
+ls-sdk	label-studio-sdk:src/label_studio_sdk/import_storage/s3/raw_client.py:963	label-studio-sdk:.	label-studio:.	DELETE /api/storages/s3/{}
+ls-sdk	label-studio-sdk:src/label_studio_sdk/organizations/raw_client.py:788	label-studio-sdk:.	-	no such route
+ls-sdk	label-studio-sdk:src/label_studio_sdk/organizations/service_accounts/raw_client.py:84	label-studio-sdk:.	-	no such route
+ls-sdk	label-studio-sdk:src/label_studio_sdk/projects/assignments/raw_client.py:417	label-studio-sdk:.	-	no such route
+ls-sdk	label-studio-sdk:src/label_studio_sdk/projects/raw_client.py:2075	label-studio-sdk:.	label-studio:.	GET /api/projects/{}
+ls-sdk	label-studio-sdk:src/label_studio_sdk/projects/stats/raw_client.py:847	label-studio-sdk:.	-	no such route
+ls-sdk	label-studio-sdk:src/label_studio_sdk/projects/stats/raw_client.py:2939	label-studio-sdk:.	-	no such route
+ls-sdk	label-studio-sdk:src/label_studio_sdk/prompts/versions/raw_client.py:196	label-studio-sdk:.	-	no such route
+ls-sdk	label-studio-sdk:src/label_studio_sdk/views/raw_client.py:268	label-studio-sdk:.	label-studio:.	DELETE /api/dm/views/{}
+ls-sdk	label-studio-sdk:src/label_studio_sdk/webhooks/raw_client.py:46	label-studio-sdk:.	label-studio:.	GET /api/webhooks
+ls-sdk	label-studio-sdk:src/label_studio_sdk/webhooks/raw_client.py:117	label-studio-sdk:.	label-studio:.	POST /api/webhooks
+ls-sdk	label-studio-sdk:src/label_studio_sdk/webhooks/raw_client.py:217	label-studio-sdk:.	label-studio:.	GET /api/webhooks/{}
+ls-sdk	label-studio-sdk:src/label_studio_sdk/webhooks/raw_client.py:546	label-studio-sdk:.	label-studio:.	GET /api/webhooks/{}
+ls-legacy	label-studio-sdk:src/label_studio_sdk/_extensions/label_studio_tools/core/utils/io.py:722	label-studio-sdk:.	-	not a call
+ls-legacy	label-studio-sdk:src/label_studio_sdk/_legacy/client.py:407	label-studio-sdk:.	-	not a call
+ls-legacy	label-studio-sdk:src/label_studio_sdk/_legacy/project.py:370	label-studio-sdk:.	label-studio:.	GET /api/projects/{}/model-versions
+ls-legacy	label-studio-sdk:src/label_studio_sdk/_legacy/project.py:822	label-studio-sdk:.	label-studio:.	GET /api/tasks
+ls-legacy	label-studio-sdk:src/label_studio_sdk/_legacy/project.py:899	label-studio-sdk:.	label-studio:.	POST /api/dm/views
+ls-legacy	label-studio-sdk:src/label_studio_sdk/_legacy/project.py:916	label-studio-sdk:.	label-studio:.	DELETE /api/dm/views/{}
+ls-legacy	label-studio-sdk:src/label_studio_sdk/_legacy/project.py:1071	label-studio-sdk:.	label-studio:.	PATCH /api/tasks/{}
+ls-legacy	label-studio-sdk:src/label_studio_sdk/_legacy/project.py:1230	label-studio-sdk:.	label-studio:.	GET /api/annotations/{}
+ls-legacy	label-studio-sdk:src/label_studio_sdk/_legacy/project.py:1253	label-studio-sdk:.	label-studio:.	PATCH /api/annotations/{}
+ls-legacy	label-studio-sdk:src/label_studio_sdk/_legacy/project.py:1746	label-studio-sdk:.	label-studio:.	POST /api/storages/azure
+ls-legacy	label-studio-sdk:src/label_studio_sdk/_legacy/project.py:2004	label-studio-sdk:.	label-studio:.	GET /api/storages
+ls-legacy	label-studio-sdk:src/label_studio_sdk/_legacy/project.py:2249	label-studio-sdk:.	label-studio:.	GET /api/projects/{}/exports
+ls-legacy	label-studio-sdk:src/label_studio_sdk/_legacy/project.py:2325	label-studio-sdk:.	label-studio:.	POST /api/projects/{}/exports
+ls-legacy	label-studio-sdk:src/label_studio_sdk/_legacy/workspaces.py:29	label-studio-sdk:.	-	no such route
+ls-legacy	label-studio-sdk:src/label_studio_sdk/_legacy/workspaces.py:63	label-studio-sdk:.	-	no such route
+ls-web	label-studio:web/apps/labelstudio/src/components/HeidiTips/utils.ts:61	label-studio:web	label-studio:.	GET /heidi-tips
+ls-web	label-studio:web/apps/labelstudio/src/pages/CreateProject/Config/Config.jsx:559	label-studio:web	label-studio:.	POST /api/projects/{}/sample-task
+ls-web	label-studio:web/apps/labelstudio/src/pages/CreateProject/CreateProject.jsx:50	label-studio:web	label-studio:.	PATCH /api/projects/{}
+ls-web	label-studio:web/apps/labelstudio/src/pages/CreateProject/CreateProject.jsx:120	label-studio:web	label-studio:.	DELETE /api/projects/{}
+ls-web	label-studio:web/apps/labelstudio/src/pages/CreateProject/Import/useImportPage.js:25	label-studio:web	label-studio:.	POST /api/projects/{}/reimport
+ls-web	label-studio:web/apps/labelstudio/src/pages/CreateProject/utils/useDraftProject.js:11	label-studio:web	label-studio:.	GET /api/projects
+ls-web	label-studio:web/apps/labelstudio/src/pages/CreateProject/utils/useDraftProject.js:25	label-studio:web	label-studio:.	POST /api/projects
+ls-web	label-studio:web/apps/labelstudio/src/pages/DataManager/DataManager.jsx:54	label-studio:web	label-studio:.	GET /api/ml
+ls-web	label-studio:web/apps/labelstudio/src/pages/DataManager/DataManager.jsx:151	label-studio:web	label-studio:.	POST /api/ml/{}/interactive-annotating
+ls-web	label-studio:web/apps/labelstudio/src/pages/Projects/Projects.jsx:57	label-studio:web	label-studio:.	GET /api/projects
+ls-web	label-studio:web/apps/labelstudio/src/pages/Projects/Projects.jsx:68	label-studio:web	label-studio:.	GET /api/projects
+ls-web	label-studio:web/apps/labelstudio/src/pages/Settings/DangerZone.jsx:81	label-studio:web	label-studio:.	DELETE /api/projects/{}
+ls-web	label-studio:web/apps/labelstudio/src/pages/Settings/PredictionsSettings/PredictionsSettings.jsx:23	label-studio:web	label-studio:.	GET /api/projects/{}/model-versions
+ls-web	label-studio:web/apps/labelstudio/src/pages/Settings/StorageSettings/hooks/useStorageCard.tsx:12	label-studio:web	label-studio:.	GET /api/storages|GET /api/storages/export
+ls-web	label-studio:web/apps/labelstudio/src/pages/WebhookPage/WebhookPage.jsx:63	label-studio:web	label-studio:.	GET /api/webhooks/info
+ls-web	label-studio:web/apps/labelstudio/sw.js:100	label-studio:web	-	run time
+ls-web	label-studio:web/libs/core/src/hooks/useResolveUser.ts:27	label-studio:web/libs/core	label-studio:.	GET /api/users/{}
+ls-web	label-studio:web/libs/core/src/lib/api-proxy/index.ts:239	label-studio:web/libs/core	-	run time
+ls-web	label-studio:web/libs/core/src/lib/utils/ImageCache.ts:215	label-studio:web/libs/core	-	run time
+ls-web	label-studio:web/libs/datamanager/src/mixins/DataStore/DataStore.js:337	label-studio:web/libs/datamanager	-	not a call
+ls-web	label-studio:web/libs/datamanager/src/utils/api-proxy/index.js:255	label-studio:web/libs/datamanager	-	run time
+ls-web	label-studio:web/libs/editor/src/components/TaskSummary/agreement-dashboard/use-task-summary-data.ts:52	label-studio:web/libs/editor	label-studio:.	GET /api/tasks/{}/summary
+ls-web	label-studio:web/libs/editor/src/env/development.js:30	label-studio:web/libs/editor	-	run time
+ls-web	label-studio:web/libs/editor/src/tags/control/Taxonomy/Taxonomy.jsx:433	label-studio:web/libs/editor	-	run time
+ls-web	label-studio:web/tools/unsafe-request-guard/scan.ts:336	label-studio:web	-	not a call
+ls-server	label-studio:label_studio/core/middleware.py:343	label-studio:.	-	not a call
+ls-server	label-studio:label_studio/core/utils/common.py:554	label-studio:.	-	not a call
+ls-server	label-studio:label_studio/core/utils/contextlog.py:103	label-studio:.	-	external
+ls-server	label-studio:label_studio/core/utils/contextlog.py:369	label-studio:.	-	not a call
+ls-server	label-studio:label_studio/core/utils/io.py:484	label-studio:.	-	run time
+ls-server	label-studio:label_studio/core/utils/io.py:491	label-studio:.	-	not a call
+ls-server	label-studio:label_studio/core/views.py:174	label-studio:.	-	external
+ls-server	label-studio:label_studio/data_import/uploader.py:124	label-studio:.	-	run time
+ls-server	label-studio:label_studio/io_storages/gcs/models.py:122	label-studio:.	-	external
+ls-server	label-studio:label_studio/io_storages/react_code_proxy.py:151	label-studio:.	-	not a call
+ls-server	label-studio:label_studio/ml/api_connector.py:199	label-studio:.	label-studio-ml-backend:.	POST /webhook
+ls-server	label-studio:label_studio/ml/api_connector.py:216	label-studio:.	-	no such route
+ls-server	label-studio:label_studio/ml/api_connector.py:236	label-studio:.	label-studio-ml-backend:.	POST /predict
+ls-server	label-studio:label_studio/ml/api_connector.py:239	label-studio:.	label-studio-ml-backend:.	GET /health
+ls-server	label-studio:label_studio/ml/api_connector.py:242	label-studio:.	-	no such route
+ls-server	label-studio:label_studio/ml/api_connector.py:247	label-studio:.	label-studio-ml-backend:.	POST /setup
+ls-server	label-studio:label_studio/ml/api_connector.py:275	label-studio:.	-	no such route
+ls-server	label-studio:label_studio/ml/api_connector.py:278	label-studio:.	-	no such route
+ls-server	label-studio:label_studio/users/step_up.py:88	label-studio:.	-	not a call
+ls-server	label-studio:label_studio/webhooks/utils.py:71	label-studio:.	-	run time

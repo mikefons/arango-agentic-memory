@@ -105,6 +105,25 @@ def test_requirements_files(tmp_path: Path) -> None:
     assert lib.packages == [Package(ecosystem="pypi", name="acme-lib")]
 
 
+def test_a_setup_py_name_kept_elsewhere(tmp_path: Path) -> None:
+    facts = read_repository(
+        make_repo(
+            tmp_path / "r",
+            {
+                "a/setup.py": "import setuptools, kit\nsetuptools.setup(name=kit.NAME)\n",
+                "a/kit/__init__.py": "NAME = 'acme_kit'\n",
+                "b/setup.py": "from setuptools import setup\nNAME = 'other'\nsetup(name=NAME)\n",
+                "c/setup.py": "from setuptools import setup\nsetup(name=read_name())\n",
+                "d/requirements.in": "acme-kit>=1\n",
+            },
+        )
+    )
+    names = {c.path: [p.name for p in c.packages] for c in facts.components}
+    assert (names["a"], names["b"], names.get("c", [])) == (["acme-kit"], ["other"], [])
+    wanted = {f.path: [d.name for d in f.depends] for f in facts.files}
+    assert wanted["d/requirements.in"] == ["acme-kit"]
+
+
 def test_npm_specs_and_hoisted_lock(tmp_path: Path) -> None:
     web = {
         "name": "web",

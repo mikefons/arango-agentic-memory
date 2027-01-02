@@ -9,7 +9,7 @@ from __future__ import annotations
 import posixpath
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Literal
@@ -23,12 +23,15 @@ from .syntax import (
     Expr,
     Func,
     Function,
+    Item,
     Join,
     Lit,
     Module,
     Name,
     Obj,
+    Passed,
     Seq,
+    Spread,
 )
 
 MAX_STEPS = 24  # how far one value is followed
@@ -97,6 +100,8 @@ class ClassValue:
 class Instance:
     cls: Class
     context: Context
+    call: Call | None = None  # the call that made it, and where that was
+    made_in: Context | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,6 +169,7 @@ class Project:
                 for start in range(len(parts)):
                     self._python[".".join(parts[start:])].append(path)
         self._left = MAX_WORK
+        self._open: set[tuple[str, str, str]] = set()  # names being worked out
         self.find_module = lru_cache(maxsize=None)(self._find_module)
 
     # --- imports ------------------------------------------------------------------------------
@@ -263,14 +269,23 @@ class Project:
                 return FunctionValue(module.functions[full], here)
             if full in module.classes:
                 return ClassValue(module.classes[full], here)
-            if assigned:
-                return self._one_of(assigned, here, steps, name)
+            key = (module.path, scope, name)
+            if assigned and key not in self._open:
+                self._open.add(key)
+                try:
+                    known = self._one_of(assigned, here, steps, name)
+                finally:
+                    self._open.discard(key)
+                if known is not None:
+                    return known
             function = module.functions.get(scope)
             for param in function.params if function else ():
                 if param.name == name and function:
                     return Parameter(function, here, name)
                 if name in param.fields and function:
                     return Parameter(function, here, param.name, param.fields[name][0])
+            if assigned:
+                return None
         if name in module.imports:
             source, original = module.imports[name]
             return self._imported(module, source, original, steps)
@@ -337,6 +352,9 @@ class Project:
                 elif known and isinstance(known[0][0], Hole):
                     default = known[0][0].default
             return Texts(((Hole("env", expr.name, default),),))
+        if isinstance(expr, Passed):
+            function = context.module.functions.get(context.scope)
+            return Parameter(function, context, "*" + expr.name) if function else None
         if isinstance(expr, Join):
             return self._joined(expr, context, steps)
         if isinstance(expr, Either):
@@ -344,7 +362,9 @@ class Project:
         if isinstance(expr, Obj):
             return Record(expr, context)
         if isinstance(expr, Seq):
-            return Items(tuple((item, context) for item in expr.items))
+            return Items(tuple(self._items(expr, context, steps)))
+        if isinstance(expr, Item):
+            return self._item(expr, context, steps)
         if isinstance(expr, Func):
             return FunctionValue(context.module.functions[expr.name], context)
         if isinstance(expr, Attr):
@@ -356,6 +376,48 @@ class Project:
             return self.member(self.value(expr.of, context, steps + 1), expr.name, steps + 1)
         if isinstance(expr, Call):
             return self._called(expr, context, steps)
+        return None
+
+    def _items(
+        self, expr: Seq, context: Context, steps: int
+    ) -> Iterator[tuple[Expr | None, Context]]:
+        for item in expr.items:
+            if not isinstance(item, Spread):
+                yield item, context
+                continue
+            inner = self.value(item.of, context, steps + 1)
+            if isinstance(inner, Items):
+                yield from inner.items
+
+    def _item(self, expr: Item, context: Context, steps: int) -> Value | None:
+        """`ROUTES["users"]`, and the parts of `client, user = connect()`."""
+        if not isinstance(expr.key, Lit):
+            return None
+        key, of = expr.key.text, self.value(expr.of, context, steps + 1)
+        if isinstance(of, Record):
+            return self.field(of, key, steps + 1)
+        if not key.isdigit():
+            return None
+        if isinstance(of, Items) and int(key) < len(of.items):
+            item, where = of.items[int(key)]
+            return self.value(item, where, steps + 1)
+        if isinstance(of, Instance) and self.library_base(of, steps) == "typing.NamedTuple":
+            names = list(of.cls.types)
+            return self.member(of, names[int(key)], steps + 1) if int(key) < len(names) else None
+        return None
+
+    def library_base(self, of: Instance | ClassValue, steps: int = 0) -> str | None:
+        """The library class that a class of this repository extends, such as `httpx.Client`."""
+        if steps > MAX_STEPS:
+            return None
+        for base in of.cls.bases:
+            above = self.value(base, of.context, steps + 1)
+            if isinstance(above, External):
+                return above.name
+            if isinstance(above, ClassValue) and (
+                found := self.library_base(above, steps + 1)
+            ):
+                return found
         return None
 
     def member(self, of: Value | None, name: str, steps: int) -> Value | None:
@@ -370,7 +432,21 @@ class Project:
         if isinstance(of, Record):
             return self.field(of, name, steps + 1)
         if isinstance(of, Parameter):
-            return Parameter(of.function, of.context, of.name, name) if not of.field else None
+            if of.field:
+                return None
+            method = self._method_of_type(of, name, steps)
+            return method or Parameter(of.function, of.context, of.name, name)
+        return None
+
+    def _method_of_type(self, of: Parameter, name: str, steps: int) -> FunctionValue | None:
+        """`api.send` where the function takes `api: Client`."""
+        kinds = next((p.type_names for p in of.function.params if p.name == of.name), ())
+        for kind in kinds:
+            cls = self.value(Name(kind), Context(of.context.module, ""), steps + 1)
+            if isinstance(cls, ClassValue):
+                found = self._attribute(cls, name, steps + 1)
+                if isinstance(found, FunctionValue):
+                    return found
         return None
 
     def field(self, record: Record, name: str, steps: int = 0) -> Value | None:
@@ -455,7 +531,7 @@ class Project:
                 return self.value(call.args[0], context, steps + 1)
             return Made(target.name, call, context)
         if isinstance(target, ClassValue):
-            return Instance(target.cls, target.context)
+            return Instance(target.cls, target.context, call, context)
         if isinstance(target, FunctionValue):
             inside = Context(target.context.module, target.function.name)
             found = [
@@ -464,11 +540,43 @@ class Project:
                 if (value := self.value(expr, inside, steps + 2)) is not None
             ]
             if not found:
+                for kind in target.function.return_types:
+                    cls = self.value(Name(kind), target.context, steps + 1)
+                    if isinstance(cls, ClassValue):
+                        return Instance(cls.cls, cls.context)
                 return None
-            merged = _merge(found)
-            # A text made from the function's own arguments is not known here.
-            return None if _has_params(merged) else merged
+            return self._with_arguments(_merge(found), target, call, context, steps)
         return None
+
+    def _with_arguments(
+        self, returned: Value, target: FunctionValue, call: Call, context: Context, steps: int
+    ) -> Value | None:
+        """What a function returned, with this call's arguments in place of its parameters."""
+        key = function_key(target)
+
+        def given(name: str, field: str) -> Value | None:
+            expr, passed = argument(target.function, call, name)
+            value = self.value(expr, context if passed else target.context, steps + 2)
+            return self.member(value, field, steps + 2) if field else value
+
+        if isinstance(returned, Parameter):
+            if returned.function is not target.function:
+                return None
+            return given(returned.name, returned.field)
+        if not isinstance(returned, Texts) or not _has_params(returned):
+            return returned
+        built: list[Text] = []
+        for option in returned.options:
+            starts: list[Text] = [()]
+            for part in option:
+                if isinstance(part, Hole) and part.kind == "param" and part.function == key:
+                    known = self.as_texts(given(part.name, part.field))
+                    more = known or ((Hole("name", part.field or part.name),),)
+                else:
+                    more = ((part,),)
+                starts = [(*head, *tail) for head in starts for tail in more][:MAX_TEXTS]
+            built += starts
+        return Texts(tuple(dict.fromkeys(built))[:MAX_TEXTS])
 
     def _formatted(self, pattern: str, call: Call, context: Context, steps: int) -> Value | None:
         """`"{}/users/{id}".format(base, id=3)`"""
@@ -527,6 +635,29 @@ def _key(function: Function, context: Context) -> str:
 
 def function_key(value: FunctionValue) -> str:
     return _key(value.function, value.context)
+
+
+def passed_on(call: Call, name: str, position: int) -> Expr | None:
+    """An argument by name or position, also when the call only says `*args, **kwargs`."""
+    given = call.named.get(name) or (call.args[position] if position < len(call.args) else None)
+    return given or (Passed(name) if "**" in call.named else None)
+
+
+def argument(function: Function, call: Call, name: str) -> tuple[Expr | None, bool]:
+    """What a call passes for a parameter, or its default. Also whether the call passes it."""
+    params = function.params
+    if params and params[0].name in ("self", "cls"):
+        params = params[1:]
+    if name.startswith("*"):
+        return passed_on(call, name[1:], len(params)), True
+    for index, param in enumerate(params):
+        if param.name == name:
+            if name in call.named:
+                return call.named[name], True
+            if index < len(call.args):
+                return call.args[index], True
+            return param.default, False
+    return None, False
 
 
 def _label(expr: Expr | None) -> str:

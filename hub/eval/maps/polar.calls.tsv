@@ -1,0 +1,61 @@
+group	place	from	to	route
+polar-web	polar:clients/apps/web/src/app/(embed)/embed/payment-method/page.tsx:102	polar:clients/apps/web	polar:server	GET /v1/customer-portal/subscriptions
+polar-web	polar:clients/apps/web/src/app/(main)/[organization]/portal/orders/[id]/page.tsx:76	polar:clients/apps/web	polar:server	GET /v1/customer-portal/orders/{}
+polar-web	polar:clients/apps/web/src/app/(main)/dashboard/[organization]/(header)/customers/[customerId]/getCustomer.ts:22	polar:clients/apps/web	polar:server	GET /v1/customers/{}
+polar-web	polar:clients/apps/web/src/app/(main)/dashboard/[organization]/(header)/products/checkout-links/[checkoutLinkId]/page.tsx:51	polar:clients/apps/web	polar:server	GET /v1/checkout-links/{}
+polar-web	polar:clients/apps/web/src/app/(main)/invitations/[token]/page.tsx:25	polar:clients/apps/web	polar:server	GET /v1/organization-invitations/{}
+polar-web	polar:clients/apps/web/src/components/Customer/CustomerPage/CustomerHeader.tsx:62	polar:clients/apps/web	polar:server	GET /v1/customers/{}/members
+polar-web	polar:clients/apps/web/src/components/Finance/Account/sections/PayoutAccountSection.tsx:61	polar:clients/apps/web	polar:server	POST /v1/payout-accounts/{}/onboarding-link
+polar-web	polar:clients/apps/web/src/hooks/oauth-accounts.ts:35	polar:clients/apps/web	polar:server	DELETE /v1/users/me/oauth-accounts/{}
+polar-web	polar:clients/apps/web/src/hooks/queries/benefits.ts:58	polar:clients/apps/web	polar:server	GET /v1/benefits
+polar-web	polar:clients/apps/web/src/hooks/queries/benefits.ts:173	polar:clients/apps/web	polar:server	POST /v1/benefits
+polar-web	polar:clients/apps/web/src/hooks/queries/benefits.ts:262	polar:clients/apps/web	polar:server	GET /v1/benefit-grants
+polar-web	polar:clients/apps/web/src/hooks/queries/billing.ts:136	polar:clients/apps/web	polar:server	POST /v1/organizations/{}/subscription/uncancel
+polar-web	polar:clients/apps/web/src/hooks/queries/billing.ts:199	polar:clients/apps/web	polar:server	POST /v1/organizations/{}/payment-methods/{}/default
+polar-web	polar:clients/apps/web/src/hooks/queries/checkouts.ts:54	polar:clients/apps/web	polar:server	POST /v1/checkouts/client/{}/opened
+polar-web	polar:clients/apps/web/src/hooks/queries/customerPortal.ts:537	polar:clients/apps/web	polar:server	POST /v1/customer-portal/subscriptions/{}/revoke
+polar-web	polar:clients/apps/web/src/hooks/queries/customerPortal.ts:723	polar:clients/apps/web	polar:server	POST /v1/customer-portal/orders
+polar-web	polar:clients/apps/web/src/hooks/queries/event_types.ts:19	polar:clients/apps/web	polar:server	GET /v1/event-types
+polar-web	polar:clients/apps/web/src/hooks/queries/federationPolicies.ts:43	polar:clients/apps/web	polar:server	PATCH /v1/organizations/{}/federation-policies/{}
+polar-web	polar:clients/apps/web/src/hooks/queries/license_keys.ts:79	polar:clients/apps/web	polar:server	GET /v1/license-keys/{}
+polar-web	polar:clients/apps/web/src/hooks/queries/merchantMigrations.ts:79	polar:clients/apps/web	polar:server	POST /v1/merchant-migrations/{}/precheck
+polar-web	polar:clients/apps/web/src/hooks/queries/merchantMigrations.ts:141	polar:clients/apps/web	polar:server	GET /v1/merchant-migrations/{}/pan-transfer
+polar-web	polar:clients/apps/web/src/hooks/queries/merchantMigrations.ts:227	polar:clients/apps/web	polar:server	POST /v1/merchant-migrations/{}/pan-transfer
+polar-web	polar:clients/apps/web/src/hooks/queries/merchantMigrations.ts:260	polar:clients/apps/web	polar:server	POST /v1/merchant-migrations/{}/pan-transfer/steps/{}/complete
+polar-web	polar:clients/apps/web/src/hooks/queries/metrics.ts:49	polar:clients/apps/web	polar:server	POST /v1/metrics/dashboards
+polar-web	polar:clients/apps/web/src/hooks/queries/oauth.ts:35	polar:clients/apps/web	polar:server	POST /v1/oauth2/register
+polar-web	polar:clients/apps/web/src/hooks/queries/oauth.ts:72	polar:clients/apps/web	polar:server	DELETE /v1/oauth2/register/{}
+polar-web	polar:clients/apps/web/src/hooks/queries/org.ts:67	polar:clients/apps/web	polar:server	DELETE /v1/organizations/{}/members/{}
+polar-web	polar:clients/apps/web/src/hooks/queries/org.ts:327	polar:clients/apps/web	polar:server	PATCH /v1/organization-access-tokens/{}
+polar-web	polar:clients/apps/web/src/hooks/queries/org.ts:527	polar:clients/apps/web	polar:server	GET /v1/support-cases/{}
+polar-web	polar:clients/apps/web/src/hooks/queries/products.ts:251	polar:clients/apps/web	polar:server	POST /v1/products/{}/benefits
+polar-web	polar:clients/apps/web/src/hooks/queries/subscriptions.ts:200	polar:clients/apps/web	polar:server	POST /v1/subscriptions/{}/change-preview
+polar-web	polar:clients/apps/web/src/hooks/queries/supportCases.ts:20	polar:clients/apps/web	polar:server	GET /v1/support-cases
+polar-web	polar:clients/apps/web/src/hooks/queries/webhooks.ts:105	polar:clients/apps/web	polar:server	PATCH /v1/webhooks/endpoints/{}
+polar-web	polar:clients/apps/web/src/proxy.ts:141	polar:clients/apps/web	polar:server	GET /v1/checkouts/client/{}/embed-policy|GET /v1/customer-portal/customers/me/embed-policy
+polar-web	polar:clients/apps/web/src/utils/order.ts:11	polar:clients/apps/web	polar:server	GET /v1/orders/{}
+polar-other	polar:clients/apps/app/hooks/polar/checkout_links.ts:16	polar:clients/apps/app	polar:server	GET /v1/checkout-links/{}
+polar-other	polar:clients/apps/app/hooks/polar/checkout_links.ts:87	polar:clients/apps/app	polar:server	PATCH /v1/checkout-links/{}
+polar-other	polar:clients/apps/app/hooks/polar/custom_fields.ts:18	polar:clients/apps/app	polar:server	GET /v1/custom-fields
+polar-other	polar:clients/apps/app/hooks/polar/discounts.ts:18	polar:clients/apps/app	polar:server	GET /v1/discounts
+polar-other	polar:clients/apps/app/hooks/polar/notifications.ts:117	polar:clients/apps/app	polar:server	POST /v1/notifications/read
+polar-other	polar:clients/apps/app/hooks/polar/orders.ts:12	polar:clients/apps/app	polar:server	GET /v1/orders/{}
+polar-other	polar:clients/apps/app/hooks/polar/organizationEmail.ts:19	polar:clients/apps/app	polar:server	GET /v1/organizations/{}/email
+polar-other	polar:clients/apps/app/hooks/polar/organizations.ts:48	polar:clients/apps/app	polar:server	POST /v1/organizations
+polar-other	polar:clients/apps/app/hooks/polar/products.ts:15	polar:clients/apps/app	polar:server	GET /v1/products/{}
+polar-other	polar:clients/apps/app/hooks/polar/subscriptions.ts:12	polar:clients/apps/app	polar:server	GET /v1/subscriptions/{}
+polar-other	polar:clients/apps/mcp/src/analytics.ts:133	polar:clients/apps/mcp	-	external
+polar-other	polar:clients/apps/mcp/src/outbound.ts:18	polar:clients/apps/mcp	-	not a call
+polar-other	polar:clients/apps/mcp/src/outbound.ts:42	polar:clients/apps/mcp	-	run time
+polar-other	polar:clients/packages/checkout/src/providers/CheckoutProvider.tsx:136	polar:clients/packages/checkout	polar:server	PATCH /v1/checkouts/client/{}
+polar-other	polar:clients/packages/ingestion/src/strategies/LLM/fetch.ts:58	polar:clients/packages/ingestion	-	run time
+polar-py	polar:server/polar/backoffice/home/bufo.py:41	polar:server	-	external
+polar-py	polar:server/polar/backoffice/home/bufo.py:49	polar:server	-	external
+polar-py	polar:server/polar/integrations/linear/client.py:48	polar:server	-	external
+polar-py	polar:server/polar/integrations/slack/client.py:173	polar:server	-	external
+polar-py	polar:server/polar/kit/http.py:230	polar:server	-	run time
+polar-py	polar:server/polar/mcp_event/service.py:156	polar:server	-	run time
+polar-py	polar:server/polar/observability/remote_write.py:149	polar:server	-	external
+polar-py	polar:server/polar/observability/slo_report/client.py:83	polar:server	-	external
+polar-py	polar:server/polar/tax/calculation/numeral.py:259	polar:server	-	external
+polar-py	polar:server/polar/tax/calculation/numeral.py:397	polar:server	-	external
