@@ -1,0 +1,10 @@
+from	to	package
+flagsmith:api	flagsmith-engine:.	pypi:flagsmith-flag-engine
+flagsmith:api	flagsmith-python-client:.	pypi:flagsmith
+flagsmith:api	flagsmith-common:.	pypi:flagsmith-common
+flagsmith:mcp	flagsmith-common:.	pypi:flagsmith-common
+flagsmith:frontend	flagsmith-js-client:lib/flagsmith	npm:@flagsmith/flagsmith
+edge-proxy:.	flagsmith-engine:.	pypi:flagsmith-flag-engine
+edge-proxy:.	flagsmith-python-client:.	pypi:flagsmith
+flagsmith-common:.	flagsmith-engine:.	pypi:flagsmith-flag-engine
+flagsmith-python-client:.	flagsmith-engine:.	pypi:flagsmith-flag-engine

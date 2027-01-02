@@ -1,0 +1,339 @@
+{
+  "system": "flagsmith",
+  "unowned": 0,
+  "packages found": "9/9 = 100.0%",
+  "packages missed": [],
+  "packages confirmed correct": "9/9 = 100.0%",
+  "packages confirmed wrong": [],
+  "packages likely correct": "0/0",
+  "packages likely wrong": [],
+  "packages candidate correct": "0/0",
+  "packages candidate wrong": [],
+  "routes found": "0/46 = 0.0%",
+  "routes found by group": {
+    "fs-web": {
+      "call not seen": 32
+    },
+    "fs-js": {
+      "candidate only": 1,
+      "call not seen": 4
+    },
+    "fs-node": {
+      "call not seen": 1,
+      "candidate only": 1
+    },
+    "fs-python": {
+      "call not seen": 4,
+      "candidate only": 1
+    },
+    "fs-edge": {
+      "call seen, no link": 1
+    },
+    "fs-mcp": {
+      "call seen, no link": 1
+    }
+  },
+  "routes missed": [
+    [
+      "flagsmith:frontend/common/services/useAuditLog.ts:25",
+      "GET /api/v1/audit",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useAvailablePermissions.ts:17",
+      "GET /api/v1/organisations/permissions|GET /api/v1/projects/permissions|GET /api/v1/environments/permissions",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useChangeRequest.ts:118",
+      "GET /api/v1/environments/{}/list-change-requests",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useCohort.ts:96",
+      "POST /api/v1/environments/{}/cohorts/{}/sync-csv",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useCohort.ts:119",
+      "PATCH /api/v1/environments/{}/cohorts/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useEmailActivation.ts:26",
+      "POST /api/v1/auth/users/resend_activation",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useEnvironment.ts:32",
+      "GET /api/v1/environments",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useEnvironmentOnboardingStatus.ts:19",
+      "GET /api/v1/environments/{}/onboarding-status",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useExperiment.ts:148",
+      "POST /api/v1/environments/{}/experiments/{}/exposures/refresh",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useFeatureVersion.ts:261",
+      "GET /api/v1/environments/{}/features/{}/versions",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useFeatureVersion.ts:285",
+      "POST /api/v1/environments/{}/features/{}/versions/{}/publish",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useFlagsmithProjectImport.ts:22",
+      "POST /api/v1/features/feature-import/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useGithubIntegration.ts:27",
+      "POST /api/v1/organisations/{}/integrations/github",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useGroup.ts:139",
+      "POST /api/v1/organisations/{}/groups/{}/remove-users",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useIdentity.ts:48",
+      "DELETE /api/v1/environments/{}/identities/{}|DELETE /api/v1/environments/{}/edge-identities/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useMetadataField.ts:164",
+      "GET /api/v1/metadata/fields/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useMetric.ts:50",
+      "GET /api/v1/environments/{}/experiment-metrics",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useMultivariateOption.ts:84",
+      "DELETE /api/v1/projects/{}/features/{}/mv-options/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useOnboardingSupportOptIn.ts:17",
+      "POST /api/v1/onboarding/request/send",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useProject.ts:44",
+      "GET /api/v1/projects",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useProjectChangeRequest.ts:77",
+      "POST /api/v1/projects/{}/change-requests",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useProjectChangeRequest.ts:101",
+      "GET /api/v1/projects/{}/change-requests/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useProjectFlag.ts:193",
+      "POST /api/v1/projects/{}/features/{}/remove-owners",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useServersideEnvironmentKey.ts:28",
+      "DELETE /api/v1/environments/{}/api-keys/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useTag.ts:43",
+      "PUT /api/v1/projects/{}/tags/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useUserPermissions.ts:40",
+      "GET /api/v1/organisations/{}/user-detailed-permissions/{}|GET /api/v1/projects/{}/user-detailed-permissions/{}|GET /api/v1/environments/{}/user-detailed-permissions/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useUserWithRole.ts:13",
+      "DELETE /api/v1/organisations/{}/users/{}/roles/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useWebhooks.ts:16",
+      "POST /api/v1/environments/{}/webhooks",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/services/useWebhooks.ts:24",
+      "DELETE /api/v1/environments/{}/webhooks/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/stores/account-store.js:180",
+      "POST /api/v1/auth/{}/activate",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/stores/feature-list-store.ts:937",
+      "GET /api/v1/projects/{}/features/{}",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith:frontend/common/stores/organisation-store.js:133",
+      "GET /api/v1/organisations/{}/users",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith-js-client:event-processor.ts:292",
+      "POST /api/v1/events",
+      "candidate only",
+      [
+        "('POST', '/v1/events')"
+      ]
+    ],
+    [
+      "flagsmith-js-client:flagsmith-core.ts:218",
+      "POST /api/v1/identities",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith-js-client:flagsmith-core.ts:235",
+      "GET /api/v1/identities",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith-js-client:flagsmith-core.ts:245",
+      "GET /api/v1/flags",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith-js-client:flagsmith-core.ts:260",
+      "POST /api/v1/analytics/flags",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith-nodejs-client:sdk/analytics.ts:67",
+      "POST /api/v1/analytics/flags",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith-nodejs-client:sdk/events.ts:458",
+      "POST /api/v1/events",
+      "candidate only",
+      [
+        "('POST', '/v1/events')"
+      ]
+    ],
+    [
+      "flagsmith-python-client:flagsmith/analytics.py:81",
+      "POST /api/v1/analytics/flags",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith-python-client:flagsmith/analytics.py:432",
+      "POST /api/v1/events",
+      "candidate only",
+      [
+        "('POST', '/v1/events')"
+      ]
+    ],
+    [
+      "flagsmith-python-client:flagsmith/flagsmith.py:494",
+      "GET /api/v1/environment-document",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith-python-client:flagsmith/flagsmith.py:566",
+      "GET /api/v1/flags",
+      "call not seen",
+      []
+    ],
+    [
+      "flagsmith-python-client:flagsmith/flagsmith.py:594",
+      "POST /api/v1/identities",
+      "call not seen",
+      []
+    ],
+    [
+      "edge-proxy:src/edge_proxy/environments.py:238",
+      "GET /api/v1/environment-document",
+      "call seen, no link",
+      [
+        "('GET', '/api/v1/environment-document')"
+      ]
+    ],
+    [
+      "flagsmith:mcp/src/flagsmith_mcp/oauth.py:61",
+      "GET /api/v1/organisations",
+      "call seen, no link",
+      [
+        "('GET', '/api/v1/organisations')"
+      ]
+    ]
+  ],
+  "linked, but the map has no link": [],
+  "routes confirmed": 1,
+  "routes confirmed correct": "0/1 = 0.0%",
+  "routes confirmed to judge": [],
+  "routes likely": 0,
+  "routes likely correct": "0/0",
+  "routes likely to judge": [],
+  "routes candidate": 16,
+  "calls without a link": {
+    "external": 32,
+    "run time": 11,
+    "no code": 2,
+    "not found": 20,
+    "no such route": 1
+  }
+}

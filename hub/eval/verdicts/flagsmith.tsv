@@ -1,0 +1,2 @@
+from	to	route	correct	place	why
+edge-proxy:.	flagsmith:.	GET /api/v1/environment-document	no	src/edge_proxy/environments.py:238	right route and repository, wrong component: the root folder only holds the API description, the service is api

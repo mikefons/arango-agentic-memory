@@ -12,5 +12,14 @@
   },
   "dify": {
     "dify": ["https://github.com/langgenius/dify", "fb80c51c13c98d4cfe8633a3cfaa1cd8967867dc"]
+  },
+  "flagsmith": {
+    "flagsmith": ["https://github.com/Flagsmith/flagsmith", "faa6b824b99b1db45aeaf839b4fd202a9cb5f56d"],
+    "edge-proxy": ["https://github.com/Flagsmith/edge-proxy", "d70683fe40474f8bd763cffd7924f62823c2d462"],
+    "flagsmith-python-client": ["https://github.com/Flagsmith/flagsmith-python-client", "faa19bcf6ef825f3860c62eb9c26b926e56ac0d3"],
+    "flagsmith-nodejs-client": ["https://github.com/Flagsmith/flagsmith-nodejs-client", "73f9c5fa764f2e2efa00386f45eda44454c261ea"],
+    "flagsmith-js-client": ["https://github.com/Flagsmith/flagsmith-js-client", "976be28e1a3718ddcb36e9e5afc90f4429cb601f"],
+    "flagsmith-engine": ["https://github.com/Flagsmith/flagsmith-engine", "074716d99fe2d667ec62d6333b651ca8c0bf854a"],
+    "flagsmith-common": ["https://github.com/Flagsmith/flagsmith-common", "8fbeb54bf056d2eb72c11babe0c92bf5176943c3"]
   }
 }

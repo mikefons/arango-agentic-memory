@@ -3,8 +3,9 @@
 The scanner's links, compared with maps made by hand on public systems. The targets are in
 [CODE_GRAPH.md](../../docs/CODE_GRAPH.md).
 
-**Result, 2027-01-01: not passed.** Package links meet every target. Route links are correct when they
-are made, but too many are missed: on Label Studio, and on all of Dify, the system kept aside as a fair check.
+**Result, 2027-01-01: not passed.** Package links meet every target. Nearly all route links that are
+made are correct, but too many are missed: on Label Studio, and on **both** systems used as a fair
+check. Dify and Flagsmith each scored zero on their first scan.
 
 | System | Packages found (≥ 95%) | Package links correct | Routes found (≥ 80%) | Likely route links correct (≥ 90%) |
 |---|---|---|---|---|
@@ -12,16 +13,19 @@ are made, but too many are missed: on Label Studio, and on all of Dify, the syst
 | Polar | 56 of 56 | 56 of 56 | 45 of 46, 98% | 40 of 40 |
 | Label Studio, its SDK and ML backend | 31 of 31 | 31 of 31 | **30 of 45, 67%** | 39 of 40 |
 | Dify (fair check, first scan) | 71 of 71 | 71 of 71 | **0 of 42** | 2 of 2 |
+| Flagsmith (second fair check, first scan) | 9 of 9 | 9 of 9 | **0 of 46** | none made |
 
-No system produced a *confirmed* route link, so the 98% target for those was **not tested**. A route link is
-confirmed only when settings or a hub file say which service is meant.
+Only one *confirmed* route link was made on any system, on Flagsmith, and it names the **wrong component**: the
+98% target for those is not met there, and hardly tested. A route link is confirmed only when settings, an API
+description or a hub file say which service is meant.
 
 ## Read the first three rows with care
 
 They were scored after fixing what the first scan got wrong, on the same systems. The first scan found 2 of
 55, 0 of 46 and 2 of 45 routes, and 3 of 31 of Label Studio's packages (`results/first/`). The fixes are
 general, with no rule for one project, but only Dify shows how the scanner does on code it was not
-improved on. That row is its first and only fair scan.
+improved on. That row is its first and only fair scan. Flagsmith's row is the same kind of check, made after the
+second round below.
 
 Support for clients that take the path first (`client.request("api/x", method="GET")`) was also added before the
 first scan, because it was seen in Label Studio's SDK while choosing the systems.
@@ -45,6 +49,35 @@ system that nobody has scanned, mapped by hand and committed beforehand.
 
 Known gaps in the new readers: calls made *from* Go, Go routes registered from a table or through a project's own
 router type, and contracts other than oRPC and ts-rest.
+
+## Third round: Flagsmith, mapped before its first scan
+
+Seven repositories nobody had scanned. Choices made while mapping, before any result was known:
+
+- A client library's call is mapped to Flagsmith's own API, also where the library's default address is a hosted
+  service with closed code: the API declares the same paths. The edge proxy answers some of them too. A link only
+  to the proxy does not count as found.
+- A route counts when the public code registers its path, also when the view behind it is in a private package
+  (change requests, roles). A path registered only inside a private package (SAML) is "no such route".
+- "run time" marks a shared helper whose address comes from its callers.
+
+**Result: packages 9 of 9, routes 0 of 46** (`results/third/`). The scanner was not changed after that scan.
+
+The server side was read well: the scanner lists all 46 mapped routes, in a Django project it had never seen. The
+calling side was not:
+
+| Cause | Calls missed |
+|---|---|
+| **RTK Query**: `builder.query({ query: () => ({ url: "…" }) })` is not read as a call | 29 |
+| The project's **own helper**: `data.get(url)`, `this.getJSON(url)`, `self._get_json_response(url=…)` | 10 |
+| The address is built in the constructor and kept on the object | 2 |
+| Call read, but the repository's **API description** counts as one more server for the same route, so the link is only a candidate | 3 |
+| Call read, but linked to the folder that holds the API description, not to the service (the wrong confirmed link) | 1 |
+| Call read, but the caller ships its own copy of the API description, so it seems to call itself | 1 |
+
+**What two fair checks say together.** Package links held up on all five systems. Reading servers needed new work
+for Dify and none for Flagsmith. Calls are the weak side: each team wraps them in its own way, so a new system can
+score zero until somebody adds a reader for its style. Scores after such a fix say little about the next system.
 
 ## What the first round missed
 

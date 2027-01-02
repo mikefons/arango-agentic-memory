@@ -53,6 +53,17 @@ GROUPS: dict[str, tuple[str, list[str], tuple[str, ...], str, int]] = {
                      10),
     "dify-agent": ("dify", ["dify-agent/src"], _PY, rf"client\.({_VERB}|stream\()", 10),
     "dify-api": ("dify", ["api"], _PY, rf"(client|requests|httpx|ssrf_proxy)\.{_VERB}", 10),
+    # Flagsmith's web app mostly states calls as `query: () => ({ url: "…" })`.
+    "fs-web": ("flagsmith", ["frontend"], _TS,
+               r"\burl: *(?!string)|\bdata\.(get|post|put|patch|delete)\(|\bfetch\(", 40),
+    "fs-js": ("flagsmith-js-client", ["."], _TS, r"[fF]etch\(|getJSON\(", 10),
+    "fs-node": ("flagsmith-nodejs-client", ["."], _TS, r"[fF]etch\(", 10),
+    "fs-python": ("flagsmith-python-client", ["flagsmith"], _PY,
+                  rf"(session|requests)\.{_VERB}|_get_json_response\(", 10),
+    "fs-edge": ("edge-proxy", ["src"], _PY, rf"client\.{_VERB}", 5),
+    "fs-mcp": ("flagsmith", ["mcp"], _PY, rf"client\.{_VERB}", 5),
+    "fs-common": ("flagsmith-common", ["src"], _PY, rf"(session|requests)\.{_VERB}", 5),
+    "fs-api": ("flagsmith", ["api"], _PY, rf"(session|requests)\.{_VERB}", 8),
 }  # fmt: skip
 
 
