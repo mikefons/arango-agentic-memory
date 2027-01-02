@@ -80,7 +80,7 @@ services:
 
   # Optional: the project hub (docs/CODE_GRAPH.md), an add-on with its own image and its own
   # `hub_*` collections. `docker compose --profile hub up` → http://localhost:8090. It gets only
-  # the database settings, not the rest of .env.
+  # the database and sign-in settings, not the rest of .env.
   hub:
     profiles: ["hub"]
     build:
@@ -95,6 +95,17 @@ services:
       HUB_DATABASE: ${HUB_DATABASE:-}
       HUB_DB_USER: ${HUB_DB_USER:-}
       HUB_DB_PASSWORD: ${HUB_DB_PASSWORD:-}
+      # Without a value these are passed on only if they are set. The hub signs callers in as the
+      # core does, so it must never be open beside a core that is not.
+      API_KEYS:
+      OIDC_ISSUER:
+      OIDC_AUDIENCE:
+      OIDC_JWKS_URI:
+      OIDC_ALGORITHMS:
+      OIDC_TENANT_CLAIM:
+      OIDC_SCOPE_CLAIM:
+      OIDC_AGENT_CLAIM:
+      OIDC_LEEWAY_SECONDS:
     ports:
       - "127.0.0.1:8090:8090"
     depends_on:

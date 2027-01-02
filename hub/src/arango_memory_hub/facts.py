@@ -6,10 +6,11 @@ later phases they arrive over the network.
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import PurePosixPath
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 FACTS_VERSION: Literal[1] = 1
 
@@ -132,6 +133,19 @@ class FileFacts(Fact):
     rewrites: list[Rewrite] = []
     hosts: list[str] = []  # servers that an OpenAPI file names
 
+    def packed(self) -> tuple[str, str]:
+        """These facts as text, and a hash of it. The hub asks only for hashes it does not have.
+
+        It is a hash of the facts and not of the file, because facts also depend on other files:
+        a router's prefix, for example, can be set somewhere else.
+        """
+        text = self.model_dump_json(exclude_defaults=True)
+        return text, hashlib.sha256(text.encode()).hexdigest()
+
+    def matters(self) -> bool:
+        """Whether the linker has any use for this file."""
+        return bool(self.depends or self.serves or self.calls or self.rewrites or self.hosts)
+
 
 class Component(Fact):
     """A service, library or app. `path` is its folder; `id` outlives a move of that folder."""
@@ -159,15 +173,31 @@ class StatedCall(Fact):
     routes: list[StatedRoute] = []  # empty: any route
 
 
-class RepositoryFacts(Fact):
+class RepositoryHead(Fact):
+    """Everything about a repository except its files."""
+
     facts_version: Literal[1] = FACTS_VERSION
-    repository: Name
-    commit: str | None = None
-    components: list[Component]
-    services: list[Service] = []
-    files: list[FileFacts]
+    commit: Annotated[str, Field(pattern=r"^[0-9a-f]{40,64}$")] | None = None
+    components: list[Component] = Field(max_length=5_000)
+    services: list[Service] = Field(default=[], max_length=10_000)
     # From `.arango-hub.yml`. They hold for the whole repository.
     rewrites: list[Rewrite] = []
     stated_services: dict[str, str] = {}
     stated_calls: list[StatedCall] = []
     skipped: dict[str, int] = {}
+
+    @model_validator(mode="after")
+    def _components_differ(self) -> Self:
+        for values in ([c.id for c in self.components], [c.path for c in self.components]):
+            if len(set(values)) < len(values):
+                raise ValueError("two components have the same id or folder")
+        return self
+
+
+class RepositoryFacts(RepositoryHead):
+    repository: Name
+    files: list[FileFacts]
+
+    def head(self) -> RepositoryHead:
+        fields = {name: getattr(self, name) for name in RepositoryHead.model_fields}
+        return RepositoryHead.model_construct(**fields)

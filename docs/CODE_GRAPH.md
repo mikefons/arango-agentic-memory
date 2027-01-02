@@ -4,7 +4,7 @@
 [Gate 0](#gates) was **not passed**: package links are good enough, route links are not. So teams now
 [state their service links](#stated-service-links), and Gate 0 was changed and measured again. The
 maintainer accepted it as **passed** on 2027-01-01. Of phase 1, only CG-1a
-is approved, once phase 0 is merged. The rest is still a proposal; two core changes are approved for phase 1.
+is approved, and its server side is built (2027-01-02). The rest is still a proposal; two core changes are approved for phase 1.
 First written 2026-12-30 against `main` at 792e6dc (0.13.0); rewritten 2026-12-31 around coordination across projects.
 **Work package prefix:** `CG-*`. Companion to [ROADMAP.md](ROADMAP.md) and [DESIGN.md](DESIGN.md).
 
@@ -836,10 +836,16 @@ start run ─▶ send file list with hashes ─▶ hub replies "send these" ─�
 ```
 
 - **Same result either way.** Every run declares the full file list, so an incremental run ends in the
-  same state as a full one. A test must prove this.
+  same state as a full one. A test proves this with random edits.
+- **The client reads the whole checkout and sends only what is new.** A file's facts also depend on other
+  files, such as a router's prefix that is set elsewhere. So the hash is of a file's facts, not of the file.
 - **Resumable.** Uploaded facts wait in `hub_staging`. A repeated batch replaces itself.
-- **One run per repository at a time.** A newer commit replaces an older waiting run.
+- **The latest run of a repository counts.** Starting one replaces any that is still open.
+- **Publishing is one transaction.** Readers see the old map or the new one. If another repository
+  published in between, the work starts again from the new state.
 - **Other repositories are re-linked too** when a route or package they use appears, changes or goes away.
+  Each run links the whole tenant again and writes only what differs. With 13 real repositories and 24,000
+  files this took one to three seconds.
 
 | Trigger | Who | Phase |
 |---|---|---|
