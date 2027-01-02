@@ -5,7 +5,8 @@ It is being built to map how several repositories depend on each other and to he
 working on them coordinate. The plan is in
 [CODE_GRAPH.md](https://github.com/mikefons/arango-agentic-memory/blob/main/docs/CODE_GRAPH.md).
 
-**Status: early development, not released.** Phase 0 builds the map reader and measures how accurate it is.
+**Status: early development, not released.** It can read repositories and keep one map of them.
+Questions to the map, live work and notices come next.
 
 The hub runs as its own process, keeps its data in its own `hub_*` collections, and can be removed without
 a trace. The memory core does not know it exists.
@@ -16,11 +17,50 @@ a trace. The memory core does not know it exists.
 |---|---|
 | `arango-memory-hub scan PATH...` | Shows the components of some checkouts and how they depend on each other. Stores nothing and needs no database, only the `reader` extra |
 | `arango-memory-hub suggest PATH...` | Prints service links you could state, with a call that supports each. Changes nothing |
+| `arango-memory-hub index PATH` | Sends a checkout's facts, never its source, to the hub at `HUB_URL` and updates the map. `--dry-run` sends nothing and shows what would be sent; `--json` shows all of it |
+| `arango-memory-hub status` | Lists the hub's repositories, how recent each is, and entries in `.arango-hub.yml` that do not hold |
 | `arango-memory-hub serve` | Runs the hub on port 8090 and creates its collections if they are missing |
 | `arango-memory-hub migrate` | Creates or upgrades the collections, for when the running hub's login may not |
 | `arango-memory-hub uninstall` | Lists what would be deleted. `--yes` deletes the `hub_*` collections |
 
 `docker compose --profile hub up` runs it beside the core.
+
+## Keep the map current
+
+```bash
+export HUB_URL=https://hub.example.com HUB_TOKEN=...   # a key with write access
+arango-memory-hub index .
+```
+
+`index` needs the `reader` extra. It refuses uncommitted changes and commits that are not on the remote's default
+branch, because the map shows what everyone has; `--anyway` overrides that. `HUB_URL` and `HUB_TOKEN` are read from
+the environment only, never from a `.env` file, and the token is not sent over plain `http` except to this machine.
+
+On GitHub, in each repository:
+
+```yaml
+name: Project hub
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency: project-hub
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: mikefons/arango-agentic-memory/hub@COMMIT   # a full commit SHA
+        with:
+          hub-url: https://hub.example.com
+          token: ${{ secrets.HUB_TOKEN }}
+```
+
+The action runs on the default branch only, and refuses `pull_request_target`, where code from a fork could run beside
+your secrets. With `dry-run: true` it works on any event and needs no secret.
 
 ## State which services you call
 

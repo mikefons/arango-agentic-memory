@@ -4,7 +4,7 @@
 [Gate 0](#gates) was **not passed**: package links are good enough, route links are not. So teams now
 [state their service links](#stated-service-links), and Gate 0 was changed and measured again. The
 maintainer accepted it as **passed** on 2027-01-01. Of phase 1, only CG-1a
-is approved, and its server side is built (2027-01-02). The rest is still a proposal; two core changes are approved for phase 1.
+is approved, and it is built (2027-01-02). The rest is still a proposal; two core changes are approved for phase 1.
 First written 2026-12-30 against `main` at 792e6dc (0.13.0); rewritten 2026-12-31 around coordination across projects.
 **Work package prefix:** `CG-*`. Companion to [ROADMAP.md](ROADMAP.md) and [DESIGN.md](DESIGN.md).
 
