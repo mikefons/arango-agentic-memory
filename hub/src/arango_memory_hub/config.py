@@ -19,6 +19,8 @@ class HubSettings(BaseSettings):
     # A database login of the hub's own (docs/CODE_GRAPH.md section 2). Unset: the core's login.
     db_user: str | None = None
     db_password: SecretStr | None = None
+    # How long changes to the map and finished runs are kept.
+    history_days: int = Field(default=365, ge=1)
 
     @model_validator(mode="after")
     def _login_is_complete(self) -> HubSettings:

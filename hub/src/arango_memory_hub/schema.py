@@ -14,7 +14,7 @@ from arango.database import StandardDatabase
 from arango.exceptions import ArangoServerError
 
 PREFIX = "hub_"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 META_COLLECTION = "hub_meta"
 DOCUMENT_COLLECTIONS: tuple[str, ...] = (
@@ -28,6 +28,8 @@ DOCUMENT_COLLECTIONS: tuple[str, ...] = (
     "hub_map_links",
     "hub_link_choices",
     "hub_changes",
+    "hub_runs",
+    "hub_staging",
 )
 EDGE_COLLECTIONS: tuple[str, ...] = ("hub_links",)
 COLLECTIONS = DOCUMENT_COLLECTIONS + EDGE_COLLECTIONS
@@ -41,8 +43,25 @@ _EDGE_DEFINITIONS = [
     }
 ]
 
+_BY_REPO = {"name": "idx_hub_repo", "fields": ["tenant_id", "repo"]}
+# Clean-up only. ArangoDB removes expired documents some time later, so queries check the time.
+_EXPIRES = {"name": "idx_hub_expires", "type": "ttl", "fields": ["expires_at"], "expireAfter": 0}
+
 _INDEXES: dict[str, list[dict[str, Any]]] = {
+    "hub_repos": [{"name": "idx_hub_tenant", "fields": ["tenant_id"]}],
+    "hub_components": [_BY_REPO],
+    "hub_packages": [{"name": "idx_hub_tenant", "fields": ["tenant_id"]}],
+    "hub_contracts": [_BY_REPO],
+    "hub_files": [_BY_REPO],
+    "hub_map_links": [
+        {"name": "idx_hub_to", "fields": ["tenant_id", "to"]},
+        {"name": "idx_hub_from", "fields": ["tenant_id", "from"]},
+    ],
+    "hub_changes": [{"name": "idx_hub_time", "fields": ["tenant_id", "at"]}, _EXPIRES],
+    "hub_runs": [_BY_REPO, _EXPIRES],
+    "hub_staging": [_BY_REPO, _EXPIRES],
     "hub_links": [
+        {"name": "idx_hub_tenant", "fields": ["tenant_id"]},
         {
             "name": "idx_hub_used_by",
             "fields": ["_to", "kind"],

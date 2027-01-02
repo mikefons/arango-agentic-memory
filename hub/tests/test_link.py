@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import itertools
 import json
+import random
 from pathlib import Path
 
 import pytest
 
 from arango_memory_hub.cli import main
-from arango_memory_hub.facts import RepositoryFacts
+from arango_memory_hub.facts import Component, Place, RepositoryFacts, Serve
 from arango_memory_hub.hub_file import HubFile, parse_hub_file
-from arango_memory_hub.link import LinkedMap, link
+from arango_memory_hub.link import LinkedMap, _fit, _Part, _Routes, link
 from arango_memory_hub.read.repository import read_repository
 
 from .repo_builder import make_repo
@@ -334,3 +335,22 @@ def test_a_host_under_the_components_own_home_page(tmp_path: Path) -> None:
         package = json.dumps({"name": "sdk", "homepage": page})
         sdk = read(tmp_path, f"sdk{len(page)}", {"package.json": package, "src/a.ts": code})
         assert short(link([sdk, api]), sdk, api) == expected, page
+
+
+def test_the_route_index_misses_nothing() -> None:
+    dice = random.Random(1)
+
+    def path(*more: str) -> str:
+        words = ["a", "b", "{}", "b.json", *more]
+        return "/" + "/".join(dice.choice(words) for _ in range(dice.randrange(6)))
+
+    component = Component(id="x", path=".", name="x", kind="app", found_by=[])
+    part = _Part(RepositoryFacts(repository="r", components=[component], files=[]), component)
+    here = Place(path="a", start=1, end=1)
+    routes = {path("{}.json", "a-{}") for _ in range(300)}
+    routes |= {f"{r.rstrip('/')}/{{*}}" for r in sorted(routes)[:30]}
+    index = _Routes((part, Serve(path=r, framework="f", registration=here)) for r in sorted(routes))
+    for _ in range(500):
+        asked = path("c", "{}.json")
+        near = {serve.path for _, serve, _ in index.near(asked.strip("/").split("/"))}
+        assert {r for r in routes if _fit(asked, r)} <= near, asked

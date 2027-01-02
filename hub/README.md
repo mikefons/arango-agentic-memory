@@ -56,6 +56,10 @@ The hub reads the core's `ARANGO_*` connection settings and these:
 | `HUB_HOST`, `HUB_PORT` | `127.0.0.1`, `8090` | Where it listens |
 | `HUB_DATABASE` | the core's database | Where the `hub_*` collections live |
 | `HUB_DB_USER`, `HUB_DB_PASSWORD` | the core's login | A database login of its own |
+| `HUB_HISTORY_DAYS` | `365` | How long changes to the map are kept |
+
+**Sign-in works as in the core**, with the same `API_KEYS` and `OIDC_*` settings. Give both the same values.
+Without them, anyone who can reach the hub can read and change the map.
 
 ## Development
 

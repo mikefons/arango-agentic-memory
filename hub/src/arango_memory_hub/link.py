@@ -38,6 +38,7 @@ Certainty = Literal["confirmed", "likely", "candidate"]
 _RANK: dict[Certainty, int] = {"confirmed": 0, "likely": 1, "candidate": 2}
 MAX_PLACES = 20
 _MAX_HOPS = 4  # rewrites that lead to other rewrites
+_MAX_PREFIX = 3  # segments of a route that a base address may hold
 
 # Every service has these, so the path says nothing about which one is meant.
 _COMMON = {
@@ -160,6 +161,38 @@ class _Target:
 
 
 _NO_CODE = _Target(None, "no code")
+_Entry = tuple[_Part, Serve, list[str]]
+
+
+class _Routes:
+    """Finds the routes that a path may reach, without comparing it with all of them: a tenant
+    can have thousands of calls and of routes. They are grouped by length and last segment."""
+
+    def __init__(self, serves: Iterable[tuple[_Part, Serve]]) -> None:
+        # Length → last segment, or "" when that is not fixed → routes.
+        self._groups: dict[int, dict[str, list[_Entry]]] = defaultdict(lambda: defaultdict(list))
+        self._open: list[_Entry] = []  # they end in `{*}`, so any length
+        for part, serve in serves:
+            segments = serve.path.strip("/").split("/")
+            if "{*}" in segments:
+                self._open.append((part, serve, segments))
+            else:
+                last = "" if "{" in segments[-1] else segments[-1]
+                self._groups[len(segments)][last].append((part, serve, segments))
+
+    def near(self, asked: Sequence[str]) -> Iterator[_Entry]:
+        for length in range(len(asked), len(asked) + _MAX_PREFIX + 1):
+            groups = self._groups.get(length)
+            if groups is None:
+                continue
+            if asked[-1] == "{}":  # not known, so it may be any of them
+                for group in groups.values():
+                    yield from group
+            else:
+                yield from groups.get("", ())
+                if asked[-1]:
+                    yield from groups.get(asked[-1], ())
+        yield from self._open
 
 
 def link(repositories: Sequence[RepositoryFacts]) -> LinkedMap:
@@ -169,12 +202,24 @@ def link(repositories: Sequence[RepositoryFacts]) -> LinkedMap:
     return _Linker(sorted(repositories, key=lambda r: r.repository)).run()
 
 
+def served(repository: RepositoryFacts, component: Component) -> list[Serve]:
+    """An OpenAPI file counts only for a service whose routes the code does not show. In a
+    client library, it describes the server that the library calls."""
+    mine = [s for f in repository.files if f.component == component.path for s in f.serves]
+    code = [s for s in mine if s.source == "code"]
+    return code or (mine if component.kind == "service" else [])
+
+
 class _Linker:
     def __init__(self, repositories: Sequence[RepositoryFacts]) -> None:
         self._repositories = repositories
         self._parts = [_Part(r, c) for r in repositories for c in r.components]
         self._at = {(p.repository.repository, p.component.path): p for p in self._parts}
-        self._routes = {p.ref: list(self._served(p)) for p in self._parts}
+        self._routes = {p.ref: served(p.repository, p.component) for p in self._parts}
+        self._near = {ref: _Routes((p, s) for s in self._routes[ref])
+                      for p in self._parts for ref in [p.ref]}  # fmt: skip
+        self._near_all = _Routes((p, s) for p in self._parts for s in self._routes[p.ref])
+        self._anywhere: dict[tuple[str | None, str], list[_Found]] = {}
         self._hosts: dict[str, set[Ref]] = defaultdict(set)
         for repository in repositories:
             for file in repository.files:
@@ -224,16 +269,6 @@ class _Linker:
 
     def _owner(self, repository: RepositoryFacts, file: FileFacts) -> _Part | None:
         return self._at.get((repository.repository, file.component or ""))
-
-    def _served(self, part: _Part) -> Iterator[Serve]:
-        """An OpenAPI file counts only for a service whose routes the code does not show. In a
-        client library, it describes the server that the library calls."""
-        mine = [
-            s for f in part.repository.files if f.component == part.component.path
-            for s in f.serves
-        ]  # fmt: skip
-        code = [s for s in mine if s.source == "code"]
-        yield from code or (mine if part.component.kind == "service" else [])
 
     # --- what teams state ---------------------------------------------------------------------
 
@@ -419,9 +454,7 @@ class _Linker:
             self._internal += 1
             return
         found = _best(
-            m for other in self._parts if other.ref != part.ref
-            for m in self._matches(other, call.method, path)
-            if _has_words(m.serve.path)
+            m for m in self._matches_anywhere(call.method, path) if m.part is not part
         )  # fmt: skip
         if not found:
             if own:
@@ -504,15 +537,19 @@ class _Linker:
     def _matches(
         self, part: _Part, method: str | None, path: str, *, exactly: bool = False
     ) -> list[_Found]:
-        found = []
-        for serve in self._routes[part.ref]:
-            answers = {method, "GET"} if method == "HEAD" else {method}
-            if method and serve.method and serve.method not in answers:
-                continue
-            fit = _fit(path, serve.path)
-            if fit is not None and (fit[0] or not exactly):
-                found.append(_Found(part, serve, exact=fit[0], vague=fit[1]))
-        return _best(found)
+        found = _reached(self._near[part.ref], method, path)
+        return _best(m for m in found if m.exact or not exactly)
+
+    def _matches_anywhere(self, method: str | None, path: str) -> list[_Found]:
+        """The best match in each component, if its path says anything."""
+        if (method, path) not in self._anywhere:
+            groups: dict[int, list[_Found]] = defaultdict(list)
+            for match in _reached(self._near_all, method, path):
+                groups[id(match.part)].append(match)
+            self._anywhere[method, path] = [
+                m for group in groups.values() for m in _best(group) if _has_words(m.serve.path)
+            ]
+        return self._anywhere[method, path]
 
     # --- which service a base address means -----------------------------------------------------
 
@@ -631,6 +668,17 @@ def _names(part: _Part) -> set[str]:
     return names
 
 
+def _reached(routes: _Routes, method: str | None, path: str) -> Iterator[_Found]:
+    answers = {method, "GET"} if method == "HEAD" else {method}
+    asked = path.strip("/").split("/")
+    for part, serve, segments in routes.near(asked):
+        if method and serve.method and serve.method not in answers:
+            continue
+        fit = _fit_segments(asked, segments)
+        if fit is not None:
+            yield _Found(part, serve, exact=fit[0], vague=fit[1])
+
+
 def _is_local(host: str) -> bool:
     return host.partition(":")[0] in ("localhost", "127", "127.0.0.1", "0.0.0.0", "::1") or (
         host.startswith(("host.docker.internal", "["))
@@ -663,12 +711,15 @@ def _has_words(path: str) -> bool:
 
 def _fit(path: str, route: str) -> tuple[bool, bool] | None:
     """(whole route, something left open) if a call to `path` can reach `route`."""
-    asked, served = path.strip("/").split("/"), route.strip("/").split("/")
+    return _fit_segments(path.strip("/").split("/"), route.strip("/").split("/"))
+
+
+def _fit_segments(asked: Sequence[str], served: Sequence[str]) -> tuple[bool, bool] | None:
     if (vague := _segments(asked, served)) is not None:
         return True, vague
     missing = len(served) - len(asked)
     # A base address often holds the first part: `https://host/api/v1`.
-    if 0 < missing <= 3 and not any("{" in s for s in served[:missing]):
+    if 0 < missing <= _MAX_PREFIX and not any("{" in s for s in served[:missing]):
         vague = _segments(asked, served[missing:])
         if vague is False and asked[0] == served[missing]:
             return False, False
