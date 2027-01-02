@@ -3,7 +3,8 @@
 **Status:** phase 0 (prove the map) was approved and built on 2027-01-01. The first
 [Gate 0](#gates) was **not passed**: package links are good enough, route links are not. So teams now
 [state their service links](#stated-service-links), and Gate 0 was changed and measured again. The
-maintainer accepted it as **passed** on 2027-01-01. Later phases are still proposals; two core changes are approved for phase 1.
+maintainer accepted it as **passed** on 2027-01-01. Of phase 1, only CG-1a
+is approved, once phase 0 is merged. The rest is still a proposal; two core changes are approved for phase 1.
 First written 2026-12-30 against `main` at 792e6dc (0.13.0); rewritten 2026-12-31 around coordination across projects.
 **Work package prefix:** `CG-*`. Companion to [ROADMAP.md](ROADMAP.md) and [DESIGN.md](DESIGN.md).
 
@@ -1810,6 +1811,7 @@ the maintainer approves it.
 | D9 | Start building phase 0 | Yes, on 2027-01-01. Phase 0 only; Gate 0 decides what follows |
 | D14 | Service links | Teams state them in `calls`; what the scanner finds never warns; new Gate 0 and two new Gate 1 conditions; build CG-0f (2027-01-01) |
 | D15 | Is [Gate 0](#gate-0-measured-again) passed? | Yes (2027-01-01), with the borderline case known |
+| D16 | Start phase 1 | CG-1a only (2027-01-02), after the phase 0 pull requests are merged. Each later package is asked for separately |
 | D10 | Core changes | [CC-2](#cc-2-who-the-caller-is) and [CC-3](#cc-3-read-memories-by-id) approved, to be built only once phase 1 is approved. [CC-1](#cc-1-a-purge-that-covers-add-ons) and [CC-4](#cc-4-a-supported-interface-for-add-ons) are decided later |
 | D11 | Budget for the coordination test | One situation first, asked for when phase 1 reaches it; then a fixed limit that the runner enforces |
 | D12 | Who runs the GitHub App | Each organization runs its own |
@@ -1818,7 +1820,6 @@ the maintainer approves it.
 
 | # | Decision | Recommendation | Needed before |
 |---|---|---|---|
-| D16 | Start phase 1 | Merge the phase 0 pull requests first | CG-1a |
 | D10 | CC-1, a purge that covers add-ons | Decide before hosting for others | CG-2a |
 | D10 | CC-4, a supported interface | Wait for what CG-1b shows | After CG-1b |
 
